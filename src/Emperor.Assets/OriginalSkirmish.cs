@@ -5,7 +5,7 @@ namespace Emperor.Assets;
 
 /// <summary>
 /// Sets up a two-player game on an original map: Atreides (player 0) against Harkonnen (player 1).
-/// The original starts with a construction vehicle; ours starts with the construction yard already standing.
+/// Each side starts with a construction vehicle and an escort.
 /// </summary>
 public sealed class OriginalSkirmish
 {
@@ -30,7 +30,7 @@ public sealed class OriginalSkirmish
     }
 
     /// <param name="data">Folder with the extracted archives.</param>
-    /// <param name="fullBase">Start with a working base and harvesters instead of just the construction yard.</param>
+    /// <param name="fullBase">Start with a working base and harvesters instead of a construction vehicle.</param>
     public static OriginalSkirmish Create(string data, string mapId, bool fullBase = false)
     {
         if (!Maps(data).TryGetValue(mapId, out string? folder)) throw new ArgumentException($"There is no map {mapId}.");
@@ -50,11 +50,24 @@ public sealed class OriginalSkirmish
         string[][] escorts = [["ATInfantry", "ATInfantry", "ATInfantry", "ATTrike", "ATTrike"], ["HKLightInf", "HKLightInf", "HKLightInf", "HKBuzzsaw", "HKBuzzsaw"]];
         for (int i = 0; i < 2; i++)
         {
-            Player player = world.AddPlayer(5000);
-            foreach (string building in fullBase ? new[] { "ConYard", "Refinery", "Barracks", "Factory", "SmWindtrap" } : ["ConYard"])
-                Place(world, player, rules.Building(houses[i] + building), starts[i]);
+            BuildingType yard = rules.Building(houses[i] + "ConYard");
+            Player player = world.AddPlayer(5000, yard);
+            Cell? keepFree = null;
+            if (fullBase)
+            {
+                foreach (string building in new[] { "ConYard", "Refinery", "Barracks", "Factory", "SmWindtrap" })
+                    Place(world, player, rules.Building(houses[i] + building), starts[i]);
+            }
+            else
+            {
+                // Where it can be deployed at once, and with room for more buildings around it.
+                keepFree = Placement.Find(world, yard, starts[i], 2, 40) ?? Placement.Find(world, yard, starts[i], 0, 40) ??
+                    throw new InvalidDataException($"No room for {yard.Name} near {starts[i]}.");
+                world.AddUnit(player, yard.PacksInto!, new Cell(keepFree.Value.X + yard.Width / 2, keepFree.Value.Y + yard.Height / 2));
+            }
             foreach (string unit in (fullBase ? new[] { "Harvester", "Harvester" } : []).Concat(escorts[i]))
-                Place(world, player, rules.Unit(unit), starts[i]);
+                Place(world, player, rules.Unit(unit), starts[i], c => keepFree is not { } k ||
+                    c.X < k.X || c.Y < k.Y || c.X >= k.X + yard.Width || c.Y >= k.Y + yard.Height);
         }
         return new OriginalSkirmish { World = world, Map = file, Name = Path.GetFileName(folder), Folder = folder, Starts = starts };
     }
@@ -71,11 +84,11 @@ public sealed class OriginalSkirmish
         throw new InvalidDataException($"No room for {type.Name} near {near}.");
     }
 
-    private static void Place(World world, Player player, UnitType type, Cell near)
+    private static void Place(World world, Player player, UnitType type, Cell near, Func<Cell, bool> allowed)
     {
         foreach (Cell c in Placement.Around(near, 40))
         {
-            if (!world.Map.CanPass(c, type.MoveClass) || world.Map.BuildingAt(c) != 0) continue;
+            if (!world.Map.CanPass(c, type.MoveClass) || world.Map.BuildingAt(c) != 0 || !allowed(c)) continue;
             // Leave as much room as the unit looks like it needs.
             if (Placement.Around(c, type.Size).Any(n => world.Map.Contains(n) && world.OccupantAt(n) != 0)) continue;
             world.AddUnit(player, type, c);

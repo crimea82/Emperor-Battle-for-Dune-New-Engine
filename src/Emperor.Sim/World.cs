@@ -11,6 +11,8 @@ public sealed class World
 
     public const int MaxQueue = 10;
     public const int MaxPlacementDistance = 6; // tiles from an own building; MaxBuildingPlacementTileDist in the original rules
+    /// <summary>For turning a vehicle into a yard or back: the length of the original animations.</summary>
+    public const int DeployTicks = 191;
     private const int LowPowerSlowdown = 2;    // our own choice; the original's effect on production is unknown
     private const int MaxExitDistance = 3; // how far from a blocked exit a new unit may appear, in tiles
     private const int RepathAfter = 10;   // ticks blocked before looking for a way around
@@ -48,9 +50,10 @@ public sealed class World
 
     // ---- Setup ----
 
-    public Player AddPlayer(long credits = 0)
+    /// <param name="yard">What the player's construction vehicles become.</param>
+    public Player AddPlayer(long credits = 0, BuildingType? yard = null)
     {
-        var player = new Player { Id = players.Count, Credits = credits };
+        var player = new Player { Id = players.Count, Credits = credits, Yard = yard };
         players.Add(player);
         return player;
     }
@@ -65,10 +68,11 @@ public sealed class World
         return unit;
     }
 
-    public bool CanPlace(BuildingType type, Cell origin)
+    /// <param name="ignore">Id of a unit that will not be in the way.</param>
+    public bool CanPlace(BuildingType type, Cell origin, int ignore = 0)
     {
         foreach (Cell c in Footprint(type, origin))
-            if (!IsFree(type, origin, c)) return false;
+            if (!IsFree(type, origin, c, ignore)) return false;
         return IsOpen(type.Dock) && IsOpen(type.Exit);
 
         bool IsOpen(Cell? door) => door is not { } c ||
@@ -76,9 +80,14 @@ public sealed class World
     }
 
     /// <summary>Whether one tile of a new building's footprint could be used. Units may stand where it leaves the ground open.</summary>
-    public bool IsFree(BuildingType type, Cell origin, Cell c) =>
-        Map.IsBuildable(c) && (OccupantAt(c) == 0 || !type.Blocks(c.X - origin.X, c.Y - origin.Y)) &&
+    public bool IsFree(BuildingType type, Cell origin, Cell c, int ignore = 0) =>
+        Map.IsBuildable(c) && (OccupantAt(c) == 0 || OccupantAt(c) == ignore || !type.Blocks(c.X - origin.X, c.Y - origin.Y)) &&
         !buildings.Exists(b => b.DockCell == c || b.ExitCell == c);
+
+    /// <summary>Top-left tile of the yard that a vehicle on this tile would become.</summary>
+    public static Cell DeployOrigin(BuildingType yard, Cell cell) => new(cell.X - yard.Width / 2, cell.Y - yard.Height / 2);
+
+    public bool CanDeploy(Unit unit) => unit.Type.Deploys && players[unit.Owner].Yard is { } yard && CanPlace(yard, DeployOrigin(yard, unit.Cell), unit.Id);
 
     /// <summary>Players may only build close to what they already have.</summary>
     public bool IsNearBase(int player, BuildingType type, Cell origin) => buildings.Exists(b => b.Owner == player &&
@@ -116,12 +125,15 @@ public sealed class World
             Think(unit);
             Move(unit);
         }
+        DeployVehicles();
         foreach (Building building in buildings)
         {
-            Produce(building);
+            if (building.SetupLeft > 0) building.SetupLeft--;
+            else if (building.PackingLeft == 0) Produce(building);
             if (building.OwesUnit && TryDeliver(building, building.Type.FreeUnit!)) building.OwesUnit = false;
             if (building.Type.Weapon != null) Defend(building);
         }
+        PackYards();
         ApplyHits();
         Tick++;
     }
@@ -139,7 +151,7 @@ public sealed class World
     private void Apply(BuildingCommand command)
     {
         Building? building = buildings.Find(b => b.Id == command.Building);
-        if (building == null || building.Owner != command.Player || building.Type.ItemCount == 0) return;
+        if (building == null || building.Owner != command.Player || building.Type.ItemCount == 0 || building.PackingLeft > 0) return;
         switch (command)
         {
             case TrainCommand train when train.Item >= 0 && train.Item < building.Type.ItemCount && building.Items.Count < MaxQueue:
@@ -150,6 +162,13 @@ public sealed class World
                 building.Items.RemoveAt(0);
                 building.Progress = building.Paid = 0;
                 AddBuilding(players[command.Player], type, place.Origin).OwesUnit = type.FreeUnit != null;
+                break;
+            case PackCommand pack when building.Type.PacksInto != null && building.SetupLeft == 0 && Map.Contains(pack.Goal):
+                players[building.Owner].Credits += building.Paid;
+                building.Items.Clear();
+                building.Progress = building.Paid = 0;
+                building.PackingLeft = DeployTicks;
+                building.PackGoal = pack.Goal;
                 break;
             case CancelTrainCommand cancel:
                 int index = building.Items.LastIndexOf(cancel.Item);
@@ -185,6 +204,10 @@ public sealed class World
                 Halt(unit);
                 unit.AutoHarvest = false;
                 Engage(unit, target, pursue: true);
+                break;
+            case DeployCommand when unit.Type.Deploys:
+                Halt(unit);
+                unit.Activity = Activity.Deploying; // a step in progress is finished first
                 break;
             case HarvestCommand when unit.Type.IsHarvester:
                 Halt(unit);
@@ -317,6 +340,53 @@ public sealed class World
         unit.NextCell = next;
         Occupy(unit, next);
         return true;
+    }
+
+    // ---- Construction vehicles ----
+
+    /// <summary>Damage carries over in proportion.</summary>
+    private static int Converted(int health, int max, int newMax) => Math.Max(1, (int)((long)health * newMax / max));
+
+    private void DeployVehicles()
+    {
+        for (int i = units.Count - 1; i >= 0; i--)
+        {
+            Unit unit = units[i];
+            if (unit.Activity != Activity.Deploying || unit.NextCell != null) continue;
+            if (!CanDeploy(unit))
+            {
+                Halt(unit);
+                continue;
+            }
+            Vacate(unit, unit.Cell);
+            units.RemoveAt(i);
+            BuildingType yard = players[unit.Owner].Yard!;
+            Building building = AddBuilding(players[unit.Owner], yard, DeployOrigin(yard, unit.Cell));
+            building.Health = Converted(unit.Health, unit.Type.MaxHealth, yard.MaxHealth);
+            building.SetupLeft = DeployTicks;
+            events.Add(new Transformed(unit, building));
+        }
+    }
+
+    private void PackYards()
+    {
+        for (int i = buildings.Count - 1; i >= 0; i--)
+        {
+            Building yard = buildings[i];
+            if (yard.PackingLeft == 0 || --yard.PackingLeft > 0) continue;
+            UnitType type = yard.Type.PacksInto!;
+            var middle = new Cell(yard.Origin.X + yard.Type.Width / 2, yard.Origin.Y + yard.Type.Height / 2);
+            buildings.RemoveAt(i);
+            foreach (Cell c in Footprint(yard.Type, yard.Origin)) Map.SetBuilding(c, 0, false);
+            CountPower();
+            // Usually the middle. Where a yard was solid nobody can be standing.
+            Cell cell = Footprint(yard.Type, yard.Origin).Where(c => OccupantAt(c) == 0 && Map.CanPass(c, type.MoveClass))
+                .MinBy(c => ((c.X - middle.X) * (c.X - middle.X) + (c.Y - middle.Y) * (c.Y - middle.Y), Map.Index(c)));
+            Unit unit = AddUnit(players[yard.Owner], type, cell);
+            unit.Health = Converted(yard.Health, yard.Type.MaxHealth, type.MaxHealth);
+            if (pathfinder.FindPath(cell, yard.PackGoal!.Value, type.MoveClass) is { } path) SetCourse(unit, Activity.Moving, yard.PackGoal.Value, path);
+            events.Add(new Transformed(yard, unit));
+        }
     }
 
     // ---- Production ----
@@ -608,6 +678,7 @@ public sealed class World
         {
             Add(b.Id); Add(b.Owner); Add(b.Health); Add(b.Progress); Add(b.Paid);
             AddCell(b.Origin); AddCell(b.DockCell); AddCell(b.ExitCell); AddCell(b.Rally);
+            Add(b.SetupLeft); Add(b.PackingLeft); AddCell(b.PackGoal);
             Add(b.OwesUnit ? 1 : 0); Add(b.AttackTarget); Add(b.Reload);
             Add(b.Items.Count);
             foreach (int item in b.Items) Add(item);

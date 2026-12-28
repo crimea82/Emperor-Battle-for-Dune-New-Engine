@@ -32,7 +32,8 @@ public sealed class OriginalRules(RulesFile rules)
             Weapon: WeaponOf(name),
             Cost: Whole(name, "Cost"),
             BuildTicks: Math.Max(1, Whole(name, "BuildTime")),
-            Size: Math.Max(1, Whole(name, "Size")));
+            Size: Math.Max(1, Whole(name, "Size")),
+            Deploys: rules.Flag(name, "MCV") == true);
     }
 
     public BuildingType Building(string name)
@@ -59,7 +60,8 @@ public sealed class OriginalRules(RulesFile rules)
             Requires: rules.List(name, "SecondaryBuilding"),
             FreeUnit: refinery && rules.Text(name, "GetUnitWhenBuilt") is { } unit ? Unit(unit) : null,
             Weapon: WeaponOf(name),
-            WeaponNeedsPower: rules.Flag(name, "DisableWithLowPower") == true);
+            WeaponNeedsPower: rules.Flag(name, "DisableWithLowPower") == true,
+            PacksInto: rules.Flag(name, "ConYard") == true && rules.Text(name, "Resource") is { } vehicle ? Unit(vehicle) : null);
     }
 
     /// <summary>What a construction yard can build, as far as it does something in the simulation.</summary>
@@ -86,7 +88,7 @@ public sealed class OriginalRules(RulesFile rules)
             if (!rules.Has(name) || !rules.List(name, "PrimaryBuilding").Contains(building, StringComparer.OrdinalIgnoreCase)) continue;
             UnitType type = Unit(name);
             // Only what the simulation can put to use.
-            if (type.Speed > 0 && !type.MoveClass.Flies && (type.IsHarvester || type.Weapon != null)) products.Add(type);
+            if (type.Speed > 0 && !type.MoveClass.Flies && (type.IsHarvester || type.Weapon != null || type.Deploys)) products.Add(type);
         }
         return products.OrderBy(t => t.Cost).ToList();
     }

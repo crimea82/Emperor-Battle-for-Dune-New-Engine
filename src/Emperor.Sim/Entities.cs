@@ -2,11 +2,12 @@ namespace Emperor.Sim;
 
 /// <param name="Speed">Distance per tick on cost-100 terrain; a tile is <see cref="World.CellSize"/> across.</param>
 /// <param name="Size">Width in tiles, for drawing and spacing. Units still occupy a single tile.</param>
+/// <param name="Deploys">Can turn into its owner's <see cref="Player.Yard"/>.</param>
 /// <param name="SpiceCapacity">Zero for anything that is not a harvester.</param>
 public sealed record UnitType(string Name, MoveClass MoveClass, int Speed,
     int SpiceCapacity = 0, int HarvestPerTick = 0, int UnloadPerTick = 0,
     int MaxHealth = 100, string Armour = "None", Weapon? Weapon = null,
-    int Cost = 0, int BuildTicks = 1, int Size = 1)
+    int Cost = 0, int BuildTicks = 1, int Size = 1, bool Deploys = false)
 {
     public bool IsHarvester => SpiceCapacity > 0;
 }
@@ -19,6 +20,7 @@ public sealed record UnitType(string Name, MoveClass MoveClass, int Speed,
 /// <param name="Requires">Names of building types of which the player needs any one before building this.</param>
 /// <param name="FreeUnit">Comes with the building, next to its dock or exit.</param>
 /// <param name="Weapon">For turrets.</param>
+/// <param name="PacksInto">The vehicle this can turn into when it has to move.</param>
 /// <param name="WeaponNeedsPower">The weapon stops when the player is short of power.</param>
 public sealed record BuildingType(string Name, int Width, int Height, Cell? Dock = null,
     int MaxHealth = 1000, string Armour = "Building",
@@ -26,7 +28,7 @@ public sealed record BuildingType(string Name, int Width, int Height, Cell? Dock
     IReadOnlyList<string>? Layout = null,
     int Cost = 0, int BuildTicks = 1, int PowerGenerated = 0, int PowerUsed = 0,
     IReadOnlyList<BuildingType>? Builds = null, IReadOnlyList<string>? Requires = null, UnitType? FreeUnit = null,
-    Weapon? Weapon = null, bool WeaponNeedsPower = false)
+    Weapon? Weapon = null, bool WeaponNeedsPower = false, UnitType? PacksInto = null)
 {
     /// <summary>What can be ordered here: units, or buildings.</summary>
     public int ItemCount => Produces?.Count ?? Builds?.Count ?? 0;
@@ -39,12 +41,14 @@ public sealed record BuildingType(string Name, int Width, int Height, Cell? Dock
         x >= 0 && y >= 0 && x < Width && y < Height && (Layout == null || Layout[y][x] == 'b');
 }
 
-public enum Activity : byte { Idle, Moving, SeekingSpice, Harvesting, Returning, Unloading, Attacking }
+public enum Activity : byte { Idle, Moving, SeekingSpice, Harvesting, Returning, Unloading, Attacking, Deploying }
 
 public sealed class Player
 {
     public required int Id { get; init; }
     public long Credits { get; internal set; }
+    /// <summary>What this player's construction vehicles become.</summary>
+    public BuildingType? Yard { get; init; }
     public int PowerGenerated { get; internal set; }
     public int PowerUsed { get; internal set; }
     public bool LowPower => PowerUsed > PowerGenerated;
@@ -79,6 +83,11 @@ public sealed class Building : Entity
     public BuildingType? Ready => Type.Builds is { } b && Items.Count > 0 && Progress >= Type.Item(Items[0]).Ticks ? b[Items[0]] : null;
     /// <summary>The unit that comes with the building has not appeared yet.</summary>
     internal bool OwesUnit { get; set; }
+    /// <summary>Ticks until a building that a vehicle turned into can be used.</summary>
+    public int SetupLeft { get; internal set; }
+    /// <summary>Ticks until the building has turned into a vehicle, 0 = not packing.</summary>
+    public int PackingLeft { get; internal set; }
+    internal Cell? PackGoal { get; set; }
     /// <summary>What the turret shoots at, 0 = nothing.</summary>
     public int AttackTarget { get; internal set; }
     /// <summary>Ticks until the turret can fire again.</summary>

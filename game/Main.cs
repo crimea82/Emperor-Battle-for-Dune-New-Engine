@@ -186,6 +186,11 @@ public partial class Main : Node3D
             for (; pending >= TickSeconds; pending -= TickSeconds) Tick();
         }
         if (Placing is { } type && CellAt(mouse) is { } cell) outline.Show(World, Heights, Scenario.Human, type, OriginAt(type, cell));
+        else if (Deployable is { } vehicle)
+        {
+            BuildingType yard = World.Players[vehicle.Owner].Yard!;
+            outline.Show(World, Heights, vehicle.Owner, yard, World.DeployOrigin(yard, vehicle.Cell), vehicle.Id);
+        }
         else outline.Visible = false;
         float alpha = (float)(pending / TickSeconds);
         foreach (EntityView view in views.Values)
@@ -211,6 +216,7 @@ public partial class Main : Node3D
                 from.Fired();
                 overlay.AddShot(from.Position + Vector3.Up * from.Top * 0.55f, to.Position + Vector3.Up * to.Top * 0.5f);
             }
+            else if (e is Transformed changed && selection.Remove(changed.From.Id)) selection.Add(changed.To.Id); // SyncViews makes the new view
             else if (e is Destroyed destroyed && views.TryGetValue(destroyed.Entity.Id, out var view))
             {
                 double dying = view.Die();
@@ -251,6 +257,7 @@ public partial class Main : Node3D
             if (views.ContainsKey(entity.Id)) continue;
             views[entity.Id] = new EntityView(entity, Heights, MapId == BuiltIn ? null : models, isNew: World.Tick > 0);
             scene.AddChild(views[entity.Id]);
+            views[entity.Id].Selected = selection.Contains(entity.Id);
         }
         foreach (int id in views.Keys.Where(id => !alive.Contains(id)).ToList())
         {
@@ -286,10 +293,11 @@ public partial class Main : Node3D
         if (units.Count == 1)
         {
             Unit u = units[0];
-            text += $"\n{u.Type.Name}  {u.Health}/{u.Type.MaxHealth}  {u.Activity}" + (u.Type.IsHarvester ? $"  spice {u.Cargo}/{u.Type.SpiceCapacity}" : "");
+            text += $"\n{u.Type.Name}  {u.Health}/{u.Type.MaxHealth}  {u.Activity}" + (u.Type.IsHarvester ? $"  spice {u.Cargo}/{u.Type.SpiceCapacity}" : "") +
+                (Deployable != u ? "" : World.CanDeploy(u) ? "  F: deploy" : "  no room to deploy here");
         }
         else if (SelectedBuilding is { } building)
-            text += $"\n{building.Type.Name}  {building.Health}/{building.Type.MaxHealth}";
+            text += $"\n{building.Type.Name}  {building.Health}/{building.Type.MaxHealth}" + (building.PackingLeft > 0 ? "  packing up" : building.SetupLeft > 0 ? "  setting up" : "");
         else if (units.Count > 1)
             text += "\n" + string.Join(", ", units.GroupBy(u => u.Type.Name).Select(g => $"{g.Count()} {g.Key}"));
         return text;
@@ -347,12 +355,17 @@ public partial class Main : Node3D
             case Key.X:
                 foreach (Unit u in Selected()) commands.Add(new StopCommand(Scenario.Human, u.Id));
                 break;
+            case Key.F when Selected().Any(u => u.Type.Deploys):
+                foreach (Unit u in Selected().Where(u => u.Type.Deploys)) commands.Add(new DeployCommand(Scenario.Human, u.Id));
+                break;
             case Key.Escape: placingYard = 0; break;
             case Key.B:
-                if (World.Buildings.FirstOrDefault(b => b.Owner == Scenario.Human && b.Type.Builds != null) is not { } yard) break;
-                selection.Clear();
-                selection.Add(yard.Id);
-                foreach (EntityView view in views.Values) view.Selected = view.Entity.Id == yard.Id;
+                if (World.Buildings.FirstOrDefault(b => b.Owner == Scenario.Human && b.Type.Builds != null) is not { } yard)
+                {
+                    if (World.Units.FirstOrDefault(u => u.Owner == Scenario.Human && u.Type.Deploys) is { } mobile) SelectOnly(mobile);
+                    break;
+                }
+                SelectOnly(yard);
                 break;
             case Key.Space: Paused = !Paused; break;
             case Key.Equal or Key.Plus or Key.KpAdd: Speed = Math.Min(8, Speed * 2); break;
@@ -361,6 +374,17 @@ public partial class Main : Node3D
             case >= Key.Key1 and <= Key.Key9: Train((int)(key - Key.Key1)); break;
         }
     }
+
+    private void SelectOnly(Entity entity)
+    {
+        selection.Clear();
+        selection.Add(entity.Id);
+        foreach (EntityView view in views.Values) view.Selected = view.Entity == entity;
+    }
+
+    /// <summary>The construction vehicle that is selected on its own and stands still.</summary>
+    private Unit? Deployable => selection.Count == 1 && Selected().FirstOrDefault() is { Type.Deploys: true, NextCell: null, Activity: Activity.Idle } u &&
+        World.Players[u.Owner].Yard != null ? u : null;
 
     public void Train(int item)
     {
@@ -417,6 +441,13 @@ public partial class Main : Node3D
         if (SelectedBuilding is { Type.Produces: not null } building && CellAt(screen) is { } rally)
         {
             commands.Add(new RallyCommand(Scenario.Human, building.Id, rally));
+            return;
+        }
+        if (SelectedBuilding is { Type.PacksInto: not null } yard)
+        {
+            // Only for open ground: a stray click on a building must not cost the base its yard.
+            if (CellAt(screen) is { } goal && EntityAt(screen) == null && World.Map.CanPass(goal, yard.Type.PacksInto.MoveClass))
+                commands.Add(new PackCommand(Scenario.Human, yard.Id, goal));
             return;
         }
         if (units.Count == 0) return;

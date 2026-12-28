@@ -297,7 +297,7 @@ public partial class SelfTest : Node
         await Seconds(0.5);
         World world = game.World;
         Player me = world.Players[Scenario.Human];
-        Building yard = world.Buildings.First(b => b.Owner == Scenario.Human && b.Type.Builds != null);
+        Building yard = Main.HasGameData ? await Deploying() : world.Buildings.First(b => b.Owner == Scenario.Human && b.Type.Builds != null);
         var builds = yard.Type.Builds!;
         int plant = builds.ToList().FindIndex(t => t.PowerGenerated > 0), refinery = builds.ToList().FindIndex(t => t.Dock != null);
         Push(new InputEventKey { Keycode = Key.B, Pressed = true });
@@ -371,6 +371,68 @@ public partial class SelfTest : Node
         }
     }
 
+    /// <summary>Deploys the starting vehicle, packs the yard up, drives off and deploys it again.</summary>
+    private async Task<Building> Deploying()
+    {
+        World world = game.World;
+        Building? Yard() => world.Buildings.FirstOrDefault(b => b.Owner == Scenario.Human && b.Type.Builds != null);
+        Unit Vehicle() => world.Units.First(u => u.Owner == Scenario.Human && u.Type.Deploys);
+        async Task Look(Entity e, float distance)
+        {
+            game.Rig.Distance = distance;
+            Vector3 at = ViewOf(e).Position;
+            game.Rig.LookAtGround(at.X, at.Z);
+            await Seconds(0.3);
+        }
+        Check("the game starts with a construction vehicle and no buildings", world.Buildings.All(b => b.Owner != Scenario.Human) && Vehicle() != null);
+        Unit vehicle = Vehicle();
+        Cell start = vehicle.Cell;
+        await Look(vehicle, 24);
+        Click(MouseButton.Left, game.ScreenPosition(ViewOf(vehicle)));
+        await Seconds(0.3);
+        Check("clicking the vehicle selects it", game.Selection.SequenceEqual(new[] { vehicle.Id }));
+        Shot("20-vehicle");
+        Push(new InputEventKey { Keycode = Key.F, Pressed = true });
+        await Until(() => Yard() != null, 3);
+        Check("F deploys it", Yard() != null && !world.Units.Contains(vehicle));
+        if (Yard() is not { } yard) throw new InvalidOperationException("No yard to go on with.");
+        await Seconds(4);
+        Check("the yard is seen unfolding and stays selected", ViewOf(yard).Rising != null && game.SelectedBuilding == yard);
+        Shot("21-deploying");
+        game.Speed = 4;
+        await Until(() => yard.SetupLeft == 0 && ViewOf(yard).Rising == null, 20);
+        game.Speed = 1;
+
+        Cell goal = Placement.Around(start, 14).First(c => Math.Max(Math.Abs(c.X - start.X), Math.Abs(c.Y - start.Y)) >= 8 &&
+            world.CanPlace(yard.Type, World.DeployOrigin(yard.Type, c)) && world.OccupantAt(c) == 0);
+        await Look(yard, 48);
+        Click(MouseButton.Right, ScreenOf(yard.Origin.X + yard.Type.Width / 2f, yard.Origin.Y + yard.Type.Height / 2f));
+        await Seconds(0.3);
+        Check("a right click on the yard itself does nothing", yard.PackingLeft == 0);
+        Click(MouseButton.Right, ScreenOf(goal.X + 0.5f, goal.Y + 0.5f));
+        await Until(() => yard.PackingLeft > 0, 3);
+        await Seconds(4);
+        Check("a right click on the ground packs the yard up", yard.PackingLeft > 0 && ViewOf(yard).Packing != null && !game.Panel.Visible);
+        await Look(yard, 24);
+        Shot("22-packing");
+        game.Speed = 4;
+        await Until(() => Yard() == null, 20);
+        await Until(() => Vehicle().Cell == goal && Vehicle().Activity == Activity.Idle, 30);
+        game.Speed = 1;
+        vehicle = Vehicle();
+        Check("the vehicle drives to where the click was", vehicle.Cell == goal && game.Selection.SequenceEqual(new[] { vehicle.Id }));
+        await Look(vehicle, 48);
+        Shot("23-moved");
+        Push(new InputEventKey { Keycode = Key.F, Pressed = true });
+        await Until(() => Yard() != null, 3);
+        Check("it can be deployed again", Yard() != null);
+        game.Speed = 4;
+        await Until(() => Yard() is { SetupLeft: 0 } y && ViewOf(y).Rising == null, 20);
+        game.Speed = 1;
+        Push(new InputEventKey { Keycode = Key.Escape, Pressed = true });
+        return Yard()!;
+    }
+
     private async Task Production()
     {
         long credits = game.World.Players[Scenario.Human].Credits;
@@ -380,7 +442,7 @@ public partial class SelfTest : Node
 
         Click(MouseButton.Left, game.ScreenPosition(ViewOf(factory)));
         await Seconds(0.3);
-        Check("clicking the factory opens its build panel", game.SelectedBuilding == factory && game.Panel.Visible && game.Panel.Buttons.Count == 2);
+        Check("clicking the factory opens its build panel", game.SelectedBuilding == factory && game.Panel.Visible && game.Panel.Buttons.Count == factory.Type.ItemCount);
         Check("the build panel is on screen", GetViewport().GetVisibleRect().Encloses(game.Panel.GetGlobalRect()));
         float tall = game.Panel.Size.Y;
         Vector2 harvesterButton = game.Panel.Buttons[1].GetGlobalRect().GetCenter();

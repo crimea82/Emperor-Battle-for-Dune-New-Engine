@@ -4,11 +4,11 @@ namespace Emperor.Sim;
 public static class Placement
 {
     /// <summary>The spot closest to a tile with a free strip of the given width all around, so that units can get through.</summary>
-    public static Cell? Find(World world, BuildingType type, Cell near, int gap, int radius, Func<Cell, bool>? allowed = null)
+    public static Cell? Find(World world, BuildingType type, Cell near, int gap, int radius, Func<Cell, bool>? allowed = null, int ignore = 0)
     {
         var padded = new BuildingType(type.Name, type.Width + 2 * gap, type.Height + 2 * gap);
         foreach (Cell c in Around(new Cell(near.X - type.Width / 2, near.Y - type.Height / 2), radius))
-            if (world.CanPlace(type, c) && world.CanPlace(padded, new Cell(c.X - gap, c.Y - gap)) && (allowed == null || allowed(c))) return c;
+            if (world.CanPlace(type, c, ignore) && world.CanPlace(padded, new Cell(c.X - gap, c.Y - gap), ignore) && (allowed == null || allowed(c))) return c;
         return null;
     }
 

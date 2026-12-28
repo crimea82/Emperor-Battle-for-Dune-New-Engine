@@ -46,7 +46,11 @@ public sealed class ComputerPlayer
     /// <summary>Keeps a base: power, income, then production, then turrets. Returns the money that should be left for it.</summary>
     private long Construct(World world, List<Entity> enemies, List<Command> orders)
     {
-        if (world.Buildings.FirstOrDefault(b => b.Owner == player && b.Type.Builds != null) is not { } yard) return 0;
+        if (world.Buildings.FirstOrDefault(b => b.Owner == player && b.Type.Builds != null) is not { } yard)
+        {
+            SettleDown(world, orders);
+            return 0;
+        }
         if (yard.Ready is { } ready)
         {
             if (Site(world, yard, ready, enemies) is { } site) orders.Add(new PlaceCommand(player, yard.Id, site));
@@ -58,6 +62,22 @@ public sealed class ComputerPlayer
         orders.Add(new TrainCommand(player, yard.Id, next));
         return yard.Type.Item(next).Cost;
     }
+
+    /// <summary>Without a yard: drives a construction vehicle to the nearest place with enough room and deploys it.</summary>
+    private void SettleDown(World world, List<Command> orders)
+    {
+        if (world.Units.FirstOrDefault(u => u.Owner == player && u.Type.Deploys) is not { Activity: Activity.Idle } vehicle ||
+            world.Players[player].Yard is not { } type) return;
+        // Leave a way around the yard if possible.
+        if ((Placement.Find(world, type, vehicle.Cell, 2, YardRadius, ignore: vehicle.Id) ?? Placement.Find(world, type, vehicle.Cell, 0, YardRadius, ignore: vehicle.Id)) is not { } site) return;
+        var goal = new Cell(site.X + type.Width / 2, site.Y + type.Height / 2);
+        if (goal == vehicle.Cell || (goal == lastYardGoal && world.CanDeploy(vehicle))) orders.Add(new DeployCommand(player, vehicle.Id));
+        else orders.Add(new MoveCommand(player, vehicle.Id, goal));
+        lastYardGoal = goal;
+    }
+
+    private const int YardRadius = 40;
+    private Cell? lastYardGoal;
 
     private int? NextBuilding(World world, Building yard)
     {
@@ -135,6 +155,14 @@ public sealed class ComputerPlayer
             int harvester = IndexOf(factory.Type.Produces!, t => t.IsHarvester);
             orders.Add(new TrainCommand(player, factory.Id, harvester));
             reserved = factory.Type.Produces![harvester].Cost;
+        }
+
+        // A lost yard is replaced as well, but the barracks keep working meanwhile.
+        if (reserved == 0 && !counts.Keys.Any(t => t.Deploys) && !world.Buildings.Any(b => b.Owner == player && b.Type.Builds != null) &&
+            producers.Find(b => b.Type.Produces!.Any(t => t.Deploys)) is { } workshop)
+        {
+            foreach (int item in workshop.Queue) orders.Add(new CancelTrainCommand(player, workshop.Id, item));
+            orders.Add(new TrainCommand(player, workshop.Id, IndexOf(workshop.Type.Produces!, t => t.Deploys)));
         }
 
         reserved += setAside;

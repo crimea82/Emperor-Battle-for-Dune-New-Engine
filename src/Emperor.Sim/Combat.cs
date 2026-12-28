@@ -16,3 +16,5 @@ public sealed record Weapon(string Name, int Damage, int Range, int ReloadTicks,
 public abstract record SimEvent;
 public sealed record ShotFired(int Attacker, int Target) : SimEvent;
 public sealed record Destroyed(Entity Entity) : SimEvent;
+/// <summary>A vehicle became a building or the other way round.</summary>
+public sealed record Transformed(Entity From, Entity To) : SimEvent;

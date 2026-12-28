@@ -17,7 +17,7 @@ Needs Linux, the .NET 10 SDK and the Linux .NET build of Godot 4.8 (`Godot_v4.8-
 official godotengine/godot releases), unpacked into `tools/` or named by `$GODOT`.
 
     ./play.sh                          # build and play: map M8 if the original files are there, else the built-in map
-    ./play.sh --base                   # start with a whole base instead of just a construction yard
+    ./play.sh --base                   # start with a whole base instead of just a construction vehicle
     ./play.sh --map=M14                # any multiplayer map, or --map=builtin
     ./play.sh --selftest=/some/folder  # play a scripted game through input events and save screenshots
     dotnet test                        # simulation tests
@@ -58,16 +58,16 @@ Findings from the real files:
 
 Playable on the original multiplayer maps with the original unit, weapon and building values, as Atreides against a Harkonnen computer,
 with the original animated models, terrain and light. Both sides start
-with a construction yard, a few soldiers and 5000 credits (`./play.sh --base` starts with a whole base). The computer can play itself on all 34 multiplayer maps;
+with a construction vehicle, a few soldiers and 5000 credits (`./play.sh --base` starts with a whole base). The computer can play itself on all 34 multiplayer maps;
 20 of those matches have a winner within 20 minutes, in the others the defences hold. The computer
-opponent builds its base, harvests, replaces lost harvesters, builds an army, defends its base and attacks in growing waves.
+opponent builds its base, harvests, replaces lost harvesters and a lost construction yard, builds an army, defends its base and attacks in growing waves.
 
 Handoff steps 1-4 are done.
 xanlib's tests: 74 passed, 1 skipped (these do not use real game files).
 
 The simulation has terrain rules, A* pathfinding, movement with tile occupancy, building placement,
 move/attack/harvest/stop orders, the harvester loop, combat, unit production with rally points, base construction,
-power, turrets and a state hash.
+power, turrets, construction vehicles that deploy and pack up again, and a state hash.
 C# and Godot 4 are confirmed by the user, provided everything runs on Linux.
 
 Known limits:
@@ -79,8 +79,8 @@ Known limits:
   faces carry flags that we do not understand and ignore.
 - Movement costs per terrain come from CorrinoEngine and are not checked against the game.
 - Not used from the original rules yet: tech levels, upgrades (what needs an upgraded building is available at once), promotions, flying units, second weapons, blast radius, abilities.
-- The harvesting rate, starting units and starting credits are ours; the original starts with a construction vehicle, which does not
-  exist here yet, so a lost construction yard cannot be replaced.
+- The harvesting rate, starting escort and starting credits are ours.
+- Deploying and packing up take as long as the original animations (192 frames). Damage carries over in proportion; that is our guess.
 - The yard only offers buildings that do something here: windtrap, barracks, factory, refinery and turrets. No walls, extra refinery
   pads, outpost, hangar, starport or palace. Buildings cannot be turned, sold or repaired.
 - Low power stops the turrets that the original rules name (`DisableWithLowPower`). That it also halves production speed is our choice.
@@ -94,4 +94,4 @@ Known limits:
 - Every other player is an enemy; there are no alliances.
 - Determinism is tested within one process, not yet across machines.
 
-Next: the construction vehicle, selling and repairing, upgrades and tech levels.
+Next: selling and repairing, upgrades and tech levels.

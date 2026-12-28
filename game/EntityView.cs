@@ -27,6 +27,9 @@ public partial class EntityView : Node3D
 
     /// <summary>Shows a new building going up; gone once it stands.</summary>
     public ModelView? Rising { get; private set; }
+    /// <summary>Shows a building folding up into a vehicle.</summary>
+    public ModelView? Packing { get; private set; }
+    private readonly ModelLibrary? models;
     private float rise = 1f; // the same for placeholder shapes, 0 to 1
 
     /// <param name="isNew">Just built, as opposed to being there when the game starts.</param>
@@ -44,6 +47,7 @@ public partial class EntityView : Node3D
             }
             else rise = 0.05f;
         }
+        this.models = models;
         Entity = entity;
         this.heights = heights;
         previous = current = PositionOf(entity, heights);
@@ -171,6 +175,21 @@ public partial class EntityView : Node3D
         {
             rise = Math.Min(1f, rise + delta / 2f);
             body.Scale = new Vector3(1f, rise, 1f);
+        }
+        if (Entity is Building { PackingLeft: > 0 } leaving)
+        {
+            if (Packing == null && Model != null && models!.For(leaving.Type.Name, leaving.Owner, "HC") is { } folding && folding.Model.Animations.ContainsKey("Deconstruct"))
+            {
+                Packing = models.Show(folding, leaving.Owner);
+                Packing.Play("Deconstruct", once: true);
+                body.AddChild(Packing);
+                Model.Visible = false;
+                Rising?.QueueFree();
+                Rising = null;
+            }
+            if (Packing != null) Packing.Advance(delta);
+            else body.Scale = new Vector3(1f, Math.Max(0.05f, leaving.PackingLeft / (float)World.DeployTicks), 1f);
+            return;
         }
         if (Rising != null)
         {

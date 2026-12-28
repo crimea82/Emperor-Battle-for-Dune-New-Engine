@@ -8,12 +8,16 @@ public sealed record MoveCommand(int Player, int Unit, Cell Goal) : UnitCommand(
 public sealed record AttackCommand(int Player, int Unit, int Target) : UnitCommand(Player, Unit);
 public sealed record HarvestCommand(int Player, int Unit) : UnitCommand(Player, Unit);
 public sealed record StopCommand(int Player, int Unit) : UnitCommand(Player, Unit);
+/// <summary>Turns a construction vehicle into a construction yard where it stands, if there is room.</summary>
+public sealed record DeployCommand(int Player, int Unit) : UnitCommand(Player, Unit);
 
 public abstract record BuildingCommand(int Player, int Building) : Command(Player);
 /// <param name="Item">Index into the building type's <see cref="BuildingType.Produces"/> or <see cref="BuildingType.Builds"/> list.</param>
 public sealed record TrainCommand(int Player, int Building, int Item) : BuildingCommand(Player, Building);
 /// <summary>Puts the finished building of a construction yard on the map.</summary>
 public sealed record PlaceCommand(int Player, int Building, Cell Origin) : BuildingCommand(Player, Building);
+/// <summary>Turns a construction yard back into a vehicle, which then drives to the goal. What was in production is refunded.</summary>
+public sealed record PackCommand(int Player, int Building, Cell Goal) : BuildingCommand(Player, Building);
 /// <summary>Removes the last queued item of this kind and refunds what was paid for it.</summary>
 public sealed record CancelTrainCommand(int Player, int Building, int Item) : BuildingCommand(Player, Building);
 /// <summary>Where new units go; null to leave them at the exit.</summary>

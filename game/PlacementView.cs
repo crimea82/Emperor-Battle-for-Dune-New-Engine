@@ -22,10 +22,11 @@ public partial class PlacementView : MeshInstance3D
         };
     }
 
-    public void Show(World world, HeightField heights, int player, BuildingType type, Cell origin)
+    /// <param name="vehicle">Id of the vehicle that would turn into the building; it needs no base nearby.</param>
+    public void Show(World world, HeightField heights, int player, BuildingType type, Cell origin, int vehicle = 0)
     {
         Visible = true;
-        bool near = world.IsNearBase(player, type, origin);
+        bool near = vehicle != 0 || world.IsNearBase(player, type, origin);
         tiles.ClearSurfaces();
         tiles.SurfaceBegin(Mesh.PrimitiveType.Triangles);
         for (int y = 0; y < type.Height; y++)
@@ -33,7 +34,7 @@ public partial class PlacementView : MeshInstance3D
             {
                 var cell = new Cell(origin.X + x, origin.Y + y);
                 bool door = type.Dock == new Cell(x, y) || type.Exit == new Cell(x, y);
-                Color colour = !near || !world.IsFree(type, origin, cell) ? new Color(1f, 0.15f, 0.1f) : door ? new Color(1f, 0.9f, 0.3f) : new Color(0.3f, 1f, 0.4f);
+                Color colour = !near || !world.IsFree(type, origin, cell, vehicle) ? new Color(1f, 0.15f, 0.1f) : door ? new Color(1f, 0.9f, 0.3f) : new Color(0.3f, 1f, 0.4f);
                 colour.A = type.Blocks(x, y) || door ? 0.55f : 0.22f;
                 tiles.SurfaceSetColor(colour);
                 Vector3 At(float dx, float dz) => heights.OnGround(cell.X + dx, cell.Y + dz) + Vector3.Up * 0.06f;
