@@ -1,3 +1,4 @@
+using Emperor.Assets;
 using Emperor.Sim;
 using Godot;
 
@@ -9,7 +10,9 @@ namespace Emperor.Game;
 /// </summary>
 public partial class Main : Node3D
 {
-    private const double TickSeconds = 1.0 / 25;
+    public const string BuiltIn = "builtin";
+    private const double TickSeconds = 1.0 / OriginalRules.TicksPerSecond;
+    private const int SpiceInterval = 10; // ticks between updates of the drawn spice
     private const int MaxTicksPerFrame = 50; // slow down rather than spiral when the machine cannot keep up
     private const float ClickPixels = 6f;
 
@@ -24,6 +27,12 @@ public partial class Main : Node3D
     private Vector2? dragStart;
 
     public World World { get; private set; } = null!;
+    public HeightField Heights { get; private set; } = null!;
+    /// <summary>Id of an original map such as "M8", or <see cref="BuiltIn"/>.</summary>
+    public string MapId { get; private set; } = BuiltIn;
+    /// <summary>The extracted original game files; they are optional and never part of the repository.</summary>
+    public static string GameData => Path.GetFullPath(Path.Combine(ProjectSettings.GlobalizePath("res://"), "..", "gamedata", "extracted"));
+    public static bool HasGameData => File.Exists(Path.Combine(GameData, "MODEL0001", "Rules.txt")) && Directory.Exists(Path.Combine(GameData, "MAPS0001"));
     public ComputerPlayer Opponent { get; private set; } = null!;
     /// <summary>Off only in the self-test, to try the controls in peace.</summary>
     public bool OpponentActive { get; set; } = true;
@@ -60,7 +69,7 @@ public partial class Main : Node3D
             LightColor = new Color(1f, 0.94f, 0.82f),
             LightEnergy = 0.75f,
             ShadowEnabled = true,
-            DirectionalShadowMaxDistance = 70f,
+            DirectionalShadowMaxDistance = 110f,
         });
         AddChild(scene);
         AddChild(rig);
@@ -70,10 +79,24 @@ public partial class Main : Node3D
         layer.AddChild(overlay);
         Panel.Game = this;
         layer.AddChild(Panel);
-        Restart();
 
-        foreach (string arg in OS.GetCmdlineUserArgs())
-            if (arg.StartsWith("--selftest=")) AddChild(new SelfTest(this, arg["--selftest=".Length..]));
+        string? Option(string name) => OS.GetCmdlineUserArgs().FirstOrDefault(a => a.StartsWith(name))?[name.Length..];
+        string? test = Option("--selftest=");
+        string wanted = test != null ? BuiltIn : Option("--map=") ?? (HasGameData ? "M8" : BuiltIn);
+        if (wanted != BuiltIn && !(HasGameData && OriginalSkirmish.Maps(GameData).ContainsKey(wanted)))
+        {
+            GD.PrintErr($"There is no map \"{wanted}\". Available: {BuiltIn}" + (HasGameData ? ", " + string.Join(", ", OriginalSkirmish.Maps(GameData).Keys) : $" (no original game files in {GameData})"));
+            GetTree().Quit(1);
+            wanted = BuiltIn;
+        }
+        Load(wanted);
+        if (test != null) AddChild(new SelfTest(this, test));
+    }
+
+    public void Load(string mapId)
+    {
+        MapId = mapId;
+        Restart();
     }
 
     private void Restart()
@@ -84,13 +107,30 @@ public partial class Main : Node3D
         commands.Clear();
         pending = 0;
         overlay.Banner = "";
-        World = Scenario.Create();
-        Opponent = new ComputerPlayer(Scenario.Enemy);
-        mapView = new MapView(World.Map);
+        Cell start;
+        if (MapId == BuiltIn)
+        {
+            World = Scenario.Create();
+            Heights = new HeightField(World.Map.Width, World.Map.Height);
+            Opponent = new ComputerPlayer(Scenario.Enemy);
+            start = new Cell(14, 32);
+            rig.Distance = 22;
+        }
+        else
+        {
+            var game = OriginalSkirmish.Create(GameData, MapId);
+            World = game.World;
+            Heights = new HeightField(World.Map.Width, World.Map.Height, game.Map.Heights);
+            Opponent = new ComputerPlayer(Scenario.Enemy, OriginalSkirmish.Computer);
+            start = game.Starts[Scenario.Human];
+            rig.Distance = 48;
+        }
+        mapView = new MapView(World.Map, Heights);
         scene.AddChild(mapView);
         SyncViews();
         rig.MapSize = new Vector2(World.Map.Width, World.Map.Height);
-        rig.LookAtGround(14, 32);
+        rig.Heights = Heights;
+        rig.LookAtGround(start.X, start.Y);
     }
 
     // ---- Simulation and drawing ----
@@ -129,7 +169,7 @@ public partial class Main : Node3D
                 Explode(view.Position, destroyed.Entity is Building ? 2.5f : 0.9f);
         }
         SyncViews();
-        mapView.Refresh();
+        if (World.Tick % SpiceInterval == 0) mapView.Refresh();
         if (IsBeaten(Scenario.Enemy)) overlay.Banner = "Victory";
         else if (IsBeaten(Scenario.Human)) overlay.Banner = "Defeat";
     }
@@ -144,7 +184,7 @@ public partial class Main : Node3D
         {
             alive.Add(entity.Id);
             if (views.ContainsKey(entity.Id)) continue;
-            views[entity.Id] = new EntityView(entity);
+            views[entity.Id] = new EntityView(entity, Heights);
             scene.AddChild(views[entity.Id]);
         }
         foreach (int id in views.Keys.Where(id => !alive.Contains(id)).ToList())
@@ -295,7 +335,7 @@ public partial class Main : Node3D
             foreach (Unit u in units.Where(u => u.Type.IsHarvester)) commands.Add(new HarvestCommand(Scenario.Human, u.Id));
             units.RemoveAll(u => u.Type.IsHarvester);
         }
-        foreach (var (unit, goal) in Formation.Spread(World.Map, units, cell))
+        foreach (var (unit, goal) in Formation.Spread(World.Map, units, cell, units.Select(u => u.Type.Size).DefaultIfEmpty(1).Max()))
             commands.Add(new MoveCommand(Scenario.Human, unit.Id, goal));
     }
 
@@ -305,15 +345,16 @@ public partial class Main : Node3D
     private Entity? EntityAt(Vector2 screen)
     {
         // Half a tile at the current zoom, but never too small to click.
-        float reach = Math.Max(14f, 0.5f * GetViewport().GetVisibleRect().Size.Y / (2f * Mathf.Tan(Mathf.DegToRad(Camera.Fov / 2)) * rig.Distance));
+        float tile = GetViewport().GetVisibleRect().Size.Y / (2f * Mathf.Tan(Mathf.DegToRad(Camera.Fov / 2)) * rig.Distance);
+        float closest = float.MaxValue;
         Entity? best = null;
         foreach (EntityView view in views.Values)
         {
-            if (view.Entity is not Unit || Camera.IsPositionBehind(view.Position)) continue;
+            if (view.Entity is not Unit unit || Camera.IsPositionBehind(view.Position)) continue;
             float distance = ScreenPosition(view).DistanceTo(screen);
-            if (distance > reach) continue;
+            if (distance > Math.Max(14f, 0.5f * unit.Type.Size * tile) || distance > closest) continue;
             best = view.Entity;
-            reach = distance;
+            closest = distance;
         }
         if (best != null || CellAt(screen) is not { } cell) return best;
         int id = World.Map.BuildingAt(cell);
@@ -323,7 +364,7 @@ public partial class Main : Node3D
     private Cell? CellAt(Vector2 screen)
     {
         Vector3 origin = Camera.ProjectRayOrigin(screen), ray = Camera.ProjectRayNormal(screen);
-        if (new Plane(Vector3.Up, 0).IntersectsRay(origin, ray) is not { } hit) return null;
+        if (Heights.Hit(origin, ray) is not { } hit) return null;
         var cell = new Cell(Mathf.FloorToInt(hit.X), Mathf.FloorToInt(hit.Z));
         return World.Map.Contains(cell) ? cell : null;
     }

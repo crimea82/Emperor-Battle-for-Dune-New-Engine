@@ -9,12 +9,14 @@ public partial class MapView : Node3D
 {
     private readonly GridMap map;
     private readonly MultiMesh spice = new();
+    private readonly HeightField heights;
     private long shownSpice = -1;
+    private int fullTile = 1;
 
-    public MapView(GridMap map) => this.map = map;
+    public MapView(GridMap map, HeightField heights) => (this.map, this.heights) = (map, heights);
 
     // Godot needs a parameterless constructor to be able to reload scripts.
-    public MapView() : this(new GridMap(1, 1, new Terrain[1], new int[1])) { }
+    public MapView() : this(new GridMap(1, 1, new Terrain[1], new int[1]), new HeightField(1, 1)) { }
 
     public static float HeightOf(Terrain t) => t switch
     {
@@ -37,7 +39,7 @@ public partial class MapView : Node3D
 
     public override void _Ready()
     {
-        AddChild(new MeshInstance3D { Mesh = BuildTerrain() });
+        AddChild(new MeshInstance3D { Mesh = heights.IsFlat ? BuildTerrain() : BuildHills() });
 
         var crystal = new CylinderMesh { TopRadius = 0f, BottomRadius = 0.42f, Height = 0.35f, RadialSegments = 6, Rings = 1 };
         crystal.Material = new StandardMaterial3D { AlbedoColor = new Color(0.85f, 0.33f, 0.08f), Roughness = 0.6f };
@@ -52,19 +54,45 @@ public partial class MapView : Node3D
         long total = map.TotalSpice();
         if (total == shownSpice) return;
         shownSpice = total;
+        int full = 1;
+        for (int i = 0; i < map.CellCount; i++) full = Math.Max(full, map.SpiceAt(map.CellAt(i)));
+        fullTile = Math.Max(fullTile, full);
         var transforms = new List<Transform3D>();
         for (int i = 0; i < map.CellCount; i++)
         {
             Cell c = map.CellAt(i);
             int amount = map.SpiceAt(c);
             if (amount == 0) continue;
-            float size = 0.35f + 0.65f * Math.Min(1f, amount / 300f);
+            float size = 0.35f + 0.65f * Math.Min(1f, amount / (float)fullTile);
             var basis = new Basis(Vector3.Up, i * 0.7f).Scaled(Vector3.One * size);
-            transforms.Add(new Transform3D(basis, new Vector3(c.X + 0.5f, 0.17f * size, c.Y + 0.5f)));
+            transforms.Add(new Transform3D(basis, heights.OnGround(c.X + 0.5f, c.Y + 0.5f) + Vector3.Up * 0.17f * size));
         }
         spice.InstanceCount = transforms.Count;
         for (int i = 0; i < transforms.Count; i++) spice.SetInstanceTransform(i, transforms[i]);
     }
+
+    /// <summary>The real ground shape, coloured by tile type.</summary>
+    private ArrayMesh BuildHills()
+    {
+        var tool = new SurfaceTool();
+        tool.Begin(Mesh.PrimitiveType.Triangles);
+        Vector3 Normal(int x, int y) => new Vector3(
+            heights.Corner(x - 1, y) - heights.Corner(x + 1, y), 2f, heights.Corner(x, y - 1) - heights.Corner(x, y + 1)).Normalized();
+        for (int i = 0; i < map.CellCount; i++)
+        {
+            Cell c = map.CellAt(i);
+            tool.SetColor(ColourOf(map.TerrainAt(c)).Darkened((c.X * 7 + c.Y * 13) % 5 * 0.012f));
+            foreach (var (dx, dy) in new[] { (0, 0), (1, 0), (1, 1), (0, 0), (1, 1), (0, 1) }) // clockwise from above
+            {
+                tool.SetNormal(Normal(c.X + dx, c.Y + dy));
+                tool.AddVertex(new Vector3(c.X + dx, heights.Corner(c.X + dx, c.Y + dy), c.Y + dy));
+            }
+        }
+        tool.SetMaterial(GroundMaterial());
+        return tool.Commit();
+    }
+
+    private static StandardMaterial3D GroundMaterial() => new() { VertexColorUseAsAlbedo = true, VertexColorIsSrgb = true, Roughness = 1f };
 
     private ArrayMesh BuildTerrain()
     {
@@ -91,7 +119,7 @@ public partial class MapView : Node3D
                     mid - side + Vector3.Up * h, mid + side + Vector3.Up * h, mid + side + Vector3.Up * low, mid - side + Vector3.Up * low);
             }
         }
-        tool.SetMaterial(new StandardMaterial3D { VertexColorUseAsAlbedo = true, VertexColorIsSrgb = true, Roughness = 1f });
+        tool.SetMaterial(GroundMaterial());
         return tool.Commit();
     }
 

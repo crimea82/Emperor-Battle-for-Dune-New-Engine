@@ -7,25 +7,32 @@ public enum Terrain : byte
     InfantryRock = 4, Dustbowl = 5, MapEdge = 6, Ramp = 7,
 }
 
-public enum MoveClass : byte { Infantry, Vehicle, Air }
+/// <summary>How a unit gets around: a bit per passable <see cref="Terrain"/> type, or flying over everything.</summary>
+public readonly record struct MoveClass(byte Passable, bool Flies = false)
+{
+    public static readonly MoveClass Vehicle = Over(Terrain.Sand, Terrain.Rock, Terrain.NonBuildRock, Terrain.Dustbowl, Terrain.Ramp);
+    public static readonly MoveClass Infantry = new((byte)(Vehicle.Passable | 1 << (int)Terrain.InfantryRock));
+    public static readonly MoveClass Air = new(0, true);
 
-/// <summary>
-/// Pass rules and costs adapted from CorrinoEngine's MapNavigationData.cs (GPL-3.0).
-/// They are CorrinoEngine's reading, NOT yet verified against the original game.
-/// </summary>
+    public static MoveClass Over(params Terrain[] types)
+    {
+        int bits = 0;
+        foreach (Terrain t in types) bits |= 1 << (int)t;
+        return new MoveClass((byte)bits);
+    }
+}
+
 public static class TerrainRules
 {
     public static bool IsBuildable(Terrain t) => t == Terrain.Rock;
 
-    public static bool CanPass(Terrain t, MoveClass c) => c == MoveClass.Air || t switch
-    {
-        Terrain.Sand or Terrain.Rock or Terrain.NonBuildRock or Terrain.Dustbowl or Terrain.Ramp => true,
-        Terrain.InfantryRock => c == MoveClass.Infantry,
-        _ => false,
-    };
+    public static bool CanPass(Terrain t, MoveClass c) => c.Flies || (c.Passable >> (int)t & 1) != 0;
 
-    /// <summary>Percent cost of entering a tile. Must be at least 100 (the pathfinder's heuristic relies on it).</summary>
-    public static int Cost(Terrain t, MoveClass c) => c == MoveClass.Air ? 100 : t switch
+    /// <summary>
+    /// Percent cost of entering a tile. Must be at least 100 (the pathfinder's heuristic relies on it).
+    /// Adapted from CorrinoEngine's MapNavigationData.cs (GPL-3.0); not found in the original rules, so unverified.
+    /// </summary>
+    public static int Cost(Terrain t, MoveClass c) => c.Flies ? 100 : t switch
     {
         Terrain.Sand => 115,
         Terrain.InfantryRock => 120,

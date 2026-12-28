@@ -16,6 +16,7 @@ public sealed class World
     private const int RetryInterval = 30; // ticks between attempts when a harvester has nowhere to go
 
     private const int ChaseInterval = 10; // ticks between path updates while pursuing a target
+    private const int SearchesPerTick = 4; // chases and detours beyond this wait for the next tick
     private const int GuardInterval = 8;  // ticks between an idle unit's looks for enemies
 
     private readonly List<(int Target, int Damage)> hits = new(); // this tick's damage, applied after everyone has acted
@@ -26,6 +27,7 @@ public sealed class World
     private readonly int[] occupant; // ground unit id per tile, 0 = none; a moving unit holds two tiles
     private readonly Pathfinder pathfinder;
     private int nextId = 1;
+    private int searches; // this tick's, not part of the state
 
     public GridMap Map { get; }
     public int Tick { get; private set; }
@@ -70,7 +72,7 @@ public sealed class World
         return IsOpen(type.Dock) && IsOpen(type.Exit);
 
         bool IsOpen(Cell? door) => door is not { } c ||
-            (!Covers(type, new Cell(0, 0), c) && Map.CanPass(new Cell(origin.X + c.X, origin.Y + c.Y), MoveClass.Vehicle));
+            (!type.Blocks(c.X, c.Y) && Map.CanPass(new Cell(origin.X + c.X, origin.Y + c.Y), MoveClass.Vehicle));
     }
 
     public Building AddBuilding(Player owner, BuildingType type, Cell origin)
@@ -79,7 +81,7 @@ public sealed class World
         if (!CanPlace(type, origin)) throw new InvalidOperationException($"Cannot place {type.Name} at {origin}.");
         var building = new Building { Id = nextId++, Owner = owner.Id, Type = type, Origin = origin, Health = type.MaxHealth };
         buildings.Add(building);
-        foreach (Cell c in Footprint(type, origin)) Map.SetBuilding(c, building.Id);
+        foreach (Cell c in Footprint(type, origin)) Map.SetBuilding(c, building.Id, type.Blocks(c.X - origin.X, c.Y - origin.Y));
         return building;
     }
 
@@ -91,6 +93,7 @@ public sealed class World
     public void Step(IEnumerable<Command>? commands = null)
     {
         events.Clear();
+        searches = 0;
         if (commands != null)
             foreach (Command command in commands) Apply(command);
         foreach (Unit unit in units)
@@ -276,7 +279,7 @@ public sealed class World
         if (!CanStep(unit, next))
         {
             unit.BlockedTicks++;
-            if (unit.BlockedTicks % RepathAfter != 0) return false;
+            if (unit.BlockedTicks % RepathAfter != 0 || searches++ >= SearchesPerTick) return false;
             var detour = pathfinder.FindPath(unit.Cell, unit.Target!.Value, unit.Type.MoveClass, c => IsOccupiedByOther(unit, c));
             if (detour is not { Count: > 0 }) return false;
             unit.Path = detour;
@@ -366,6 +369,12 @@ public sealed class World
             unit.RetryIn--;
             return;
         }
+        if (unit.HasPath && unit.Target is { } end && InRange(Centre(end), target, weapon.Range))
+        {
+            unit.RetryIn = ChaseInterval; // the way we are going still leads into range
+            return;
+        }
+        if (searches++ >= SearchesPerTick) return;
         bool Blocked(Cell c) => IsOccupiedByOther(unit, c);
         var path = pathfinder.FindNearest(unit.PathStart, c => InRange(Centre(c), target, weapon.Range) && !Blocked(c), unit.Type.MoveClass, Blocked,
             c => Math.Max(0, AxisDistance(Centre(c), target) - weapon.Range) * Pathfinder.Straight / CellSize);
@@ -390,7 +399,7 @@ public sealed class World
         foreach (Building building in buildings)
         {
             if (building.Health > 0) continue;
-            foreach (Cell c in Footprint(building.Type, building.Origin)) Map.SetBuilding(c, 0);
+            foreach (Cell c in Footprint(building.Type, building.Origin)) Map.SetBuilding(c, 0, false);
             events.Add(new Destroyed(building));
         }
         units.RemoveAll(u => u.Health <= 0);

@@ -66,7 +66,16 @@ public class FormatTests
             Record(4, new byte[tiles.Length]);
             Record(7, Bytes(r => { r.Write(1); r.Write("Windtrap\0"u8.ToArray()); r.Write((short)4); r.Write((short)1); r.Write((short)9); r.Write(new byte[6]); }));
             Record(9, Bytes(r => { r.Write(3); r.Write(2); }));
-            Record(5, new byte[] { 42 });
+            Record(6, new byte[] { 42 });
+            Record(1, new byte[(width + 1) * (height + 1) * 4]);
+            Record(5, Bytes(r =>
+            {
+                void Name(string s) => r.Write(Encoding.ASCII.GetBytes(s.PadRight(8, '\0').PadRight(20, '?')));
+                r.Write(1); Name("Base"); r.Write(2);
+                Name("Primary"); r.Write(1); r.Write(-1); r.Write(70.5); r.Write(33.0);
+                Name("Default"); r.Write(1); r.Write(-1); r.Write(1.0); r.Write(0.0);
+                r.Write(new byte[7]); // unexplained data that some maps have
+            }));
         });
         return Bytes(w => { w.Write(1); w.Write(8 + records.Length); w.Write(records); w.Write(new byte[16]); });
     }
@@ -79,7 +88,9 @@ public class FormatTests
         Assert.Equal(new byte[] { 0, 1, 2, 3, 4, 5 }, map.Tiles);
         Assert.Equal(new MapBuilding("Windtrap", 4, 9, 1), Assert.Single(map.Buildings));
         Assert.Equal((3, 2), Assert.Single(map.SpiceMounds));
-        Assert.Equal(new byte[] { 42 }, map.Unknown[5]);
+        Assert.Equal(new byte[] { 42 }, map.Unknown[6]);
+        Assert.Equal(12, map.Heights.Length);
+        Assert.Equal(new[] { (2, 1), (0, 0) }, map.StartPositions);
     }
 
     [Fact]

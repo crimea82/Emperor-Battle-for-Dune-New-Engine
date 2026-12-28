@@ -4,8 +4,8 @@ namespace Emperor.Sim.Tests;
 
 public class PathfinderTests
 {
-    private static List<Cell>? Find(GridMap map, Cell a, Cell b, MoveClass m = MoveClass.Vehicle) =>
-        new Pathfinder(map).FindPath(a, b, m);
+    private static List<Cell>? Find(GridMap map, Cell a, Cell b, MoveClass? m = null) =>
+        new Pathfinder(map).FindPath(a, b, m ?? MoveClass.Vehicle);
 
     [Fact]
     public void GoesAroundCliffsWithoutCuttingCorners()

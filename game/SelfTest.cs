@@ -132,7 +132,64 @@ public partial class SelfTest : Node
         await Seconds(0.3);
         Shot("8-defeat");
         Check("the computer beats an idle player", game.Overlay.Banner == "Defeat");
+
+        if (Main.HasGameData) await OriginalMap();
+        else GD.Print("skip original map: no game files");
         GD.Print($"fps {Engine.GetFramesPerSecond()}, tick {game.World.Tick}");
+    }
+
+    /// <summary>The same controls on real terrain, where the ground is not flat.</summary>
+    private async Task OriginalMap()
+    {
+        game.OpponentActive = false;
+        game.Speed = 1;
+        game.Load("M8");
+        await Seconds(1);
+        Shot("9-original");
+        World world = game.World;
+        Check("original types are used", world.Units.Any(u => u.Type.Name == "ATTrike") && world.Buildings.Any(b => b.Type.Name == "HKFactory"));
+        Check("the ground has height", !game.Heights.IsFlat);
+
+        // Click tiles at different heights and see whether the game understands which ones were meant.
+        Unit trike = world.Units.First(u => u.Type.Name == "ATTrike");
+        Click(MouseButton.Left, game.ScreenPosition(ViewOf(trike)));
+        Check("units on a plateau can be selected", game.Selection.SequenceEqual(new[] { trike.Id }));
+        var goals = Enumerable.Range(0, world.Map.CellCount).Select(world.Map.CellAt)
+            .Where(c => Math.Abs(c.X - trike.Cell.X) + Math.Abs(c.Y - trike.Cell.Y) > 8 && c.Y > 5 && c.Y < world.Map.Height - 5 &&
+                world.Map.TerrainAt(c) is Terrain.Sand or Terrain.Rock or Terrain.Ramp && world.Map.TerrainAt(new Cell(c.X, c.Y + 1)) != Terrain.Cliff && world.Map.BuildingAt(c) == 0 && world.OccupantAt(c) == 0)
+            .GroupBy(c => (int)(game.Heights.At(c.X + 0.5f, c.Y + 0.5f) * 2)).Select(g => g.ElementAt(g.Count() / 2)).ToList();
+        int right = 0;
+        foreach (Cell goal in goals)
+        {
+            game.Rig.LookAtGround(goal.X, goal.Y);
+            await Seconds(0.3);
+            Click(MouseButton.Right, ScreenOf(goal.X + 0.5f, goal.Y + 0.5f));
+            await Seconds(0.3);
+            if (trike.Target == goal) right++;
+            else GD.Print($"     clicked {goal}, got {trike.Target}");
+        }
+        Check($"clicks land on the right tile at {goals.Count} heights", goals.Count > 1 && right == goals.Count);
+
+        Building factory = world.Buildings.First(b => b.Type.Name == "ATFactory");
+        game.Rig.LookAtGround(factory.Origin.X, factory.Origin.Y);
+        await Seconds(0.3);
+        Click(MouseButton.Left, game.ScreenPosition(ViewOf(factory)));
+        await Seconds(0.3);
+        Check("the original factory lists its vehicles", game.Panel.Buttons.Count > 5 && GetViewport().GetVisibleRect().Encloses(game.Panel.GetGlobalRect()));
+        Shot("10-original-factory");
+        int units = world.Units.Count;
+        Push(new InputEventKey { Keycode = Key.Key1, Pressed = true });
+        game.Speed = 8;
+        await Until(() => world.Units.Count > units, 30);
+        Check("it builds one", world.Units.Count > units && world.Units[^1].Type == factory.Type.Produces![0]);
+        long credits = world.Players[Scenario.Human].Credits;
+        await Until(() => world.Players[Scenario.Human].Credits > credits, 120);
+        Check("harvesting works on the original map", world.Players[Scenario.Human].Credits > credits);
+        game.Rig.Distance = 90;
+        await Seconds(0.3);
+        Shot("11-original-far");
+        game.Speed = 1;
+        await Seconds(2);
     }
 
     private async Task Production()
@@ -177,7 +234,7 @@ public partial class SelfTest : Node
     }
 
     private EntityView ViewOf(Entity e) => game.Views.First(v => v.Entity == e);
-    private Vector2 ScreenOf(float x, float z) => game.Camera.UnprojectPosition(new Vector3(x, 0, z));
+    private Vector2 ScreenOf(float x, float z) => game.Camera.UnprojectPosition(game.Heights.OnGround(x, z));
 
     private void Check(string what, bool ok)
     {

@@ -5,8 +5,10 @@ namespace Emperor.Sim;
 /// <param name="FirstAttackTick">No attack is started before this.</param>
 /// <param name="FirstWave">Units needed for the first attack.</param>
 /// <param name="WaveGrowth">Extra units for each further attack.</param>
+/// <param name="DefendRadius">Tiles around own buildings in which intruders are attacked.</param>
+/// <param name="NoticeRadius">Tiles in which attackers turn on armed enemies before anything else.</param>
 public sealed record ComputerSettings(int ThinkInterval = 25, int Harvesters = 2, int FirstAttackTick = 3000,
-    int FirstWave = 6, int WaveGrowth = 2, int MaxWave = 16);
+    int FirstWave = 6, int WaveGrowth = 2, int MaxWave = 16, int DefendRadius = 10, int NoticeRadius = 7);
 
 /// <summary>
 /// A computer opponent. It only reads the world and issues ordinary commands, so it plays by the same rules as a person.
@@ -14,9 +16,6 @@ public sealed record ComputerSettings(int ThinkInterval = 25, int Harvesters = 2
 /// </summary>
 public sealed class ComputerPlayer
 {
-    private const int DefendRadius = 10; // tiles around own buildings in which intruders are attacked
-    private const int NoticeRadius = 7;  // tiles in which attackers turn on armed enemies before anything else
-
     private readonly int player;
     private readonly ComputerSettings settings;
     private readonly SortedSet<int> attackers = new();
@@ -121,7 +120,7 @@ public sealed class ComputerPlayer
         foreach (Unit u in army.Where(u => attackers.Contains(u.Id)))
         {
             if (armed.Exists(e => e.Id == u.AttackTarget)) continue; // already fighting something that shoots
-            var close = armed.Where(e => DistanceSquared(u.Cell, e) <= NoticeRadius * NoticeRadius).ToList();
+            var close = armed.Where(e => DistanceSquared(u.Cell, e) <= settings.NoticeRadius * settings.NoticeRadius).ToList();
             Entity? target = Nearest(u, close);
             if (target == null && u.AttackTarget == 0)
                 target = Nearest(u, enemies.Where(e => e is Building).ToList()) ?? Nearest(u, enemies);
@@ -131,7 +130,7 @@ public sealed class ComputerPlayer
 
     /// <summary>Close to our base, or shooting at one of our harvesters.</summary>
     private bool IsThreat(World world, Unit enemy) =>
-        world.Buildings.Any(b => b.Owner == player && DistanceSquared(enemy.Cell, b) <= DefendRadius * DefendRadius) ||
+        world.Buildings.Any(b => b.Owner == player && DistanceSquared(enemy.Cell, b) <= settings.DefendRadius * settings.DefendRadius) ||
         (enemy.AttackTarget != 0 && world.Units.Any(u => u.Id == enemy.AttackTarget && u.Owner == player && u.Type.IsHarvester));
 
     /// <summary>The closest target the unit's weapon can hit; the lowest id wins a tie.</summary>

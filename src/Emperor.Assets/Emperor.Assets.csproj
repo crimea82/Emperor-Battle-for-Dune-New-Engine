@@ -9,4 +9,7 @@
   <ItemGroup>
     <InternalsVisibleTo Include="Emperor.Assets.Tests" />
   </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Emperor.Sim\Emperor.Sim.csproj" />
+  </ItemGroup>
 </Project>

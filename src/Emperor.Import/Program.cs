@@ -1,4 +1,5 @@
 using Emperor.Assets;
+using Emperor.Sim;
 
 if (args is ["maps", var maps, ..])
 {
@@ -32,9 +33,65 @@ if (args is ["maps", var maps, ..])
     return bad == 0 ? 0 : 1;
 }
 
+if (args is ["skirmish", var game, ..])
+{
+    // Lets the computer play itself on every multiplayer map, or on the one given.
+    int limit = 20 * 60 * OriginalRules.TicksPerSecond;
+    int trouble = 0;
+    foreach (string id in args.Length > 2 ? [args[2]] : OriginalSkirmish.Maps(game).Keys.ToArray())
+    {
+        try
+        {
+            var match = OriginalSkirmish.Create(game, id);
+            World world = match.World;
+            var players = new[] { new ComputerPlayer(0, OriginalSkirmish.Computer), new ComputerPlayer(1, OriginalSkirmish.Computer) };
+            bool Alive(int p) => world.Units.Any(u => u.Owner == p) || world.Buildings.Any(b => b.Owner == p);
+            var earned = new long[2];
+            int most = 0, slow = 0, shots = 0;
+            double worst = 0;
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            while (world.Tick < limit && Alive(0) && Alive(1))
+            {
+                double start = clock.Elapsed.TotalMilliseconds;
+                long[] before = [world.Players[0].Credits, world.Players[1].Credits];
+                world.Step(players.SelectMany(p => p.Think(world)).ToList());
+                double took = clock.Elapsed.TotalMilliseconds - start;
+                worst = Math.Max(worst, took);
+                if (took > 50) slow++;
+                for (int p = 0; p < 2; p++) earned[p] += Math.Max(0, world.Players[p].Credits - before[p]);
+                shots += world.Events.OfType<ShotFired>().Count();
+                most = Math.Max(most, world.Units.Count);
+            }
+            string result = !Alive(1) ? "Atreides win" : !Alive(0) ? "Harkonnen win" : "no winner";
+            bool ok = earned.All(e => e > 0) && shots > 0;
+            if (!ok) trouble++;
+            Console.WriteLine($"{(ok ? "ok  " : "ODD ")} {id,-4} {world.Map.Width}x{world.Map.Height} {result} at {world.Tick / OriginalRules.TicksPerSecond / 60.0:F1} min, income {earned[0]}/{earned[1]}, waves {players[0].Waves}/{players[1].Waves}, up to {most} units, {clock.Elapsed.TotalMilliseconds / world.Tick:F2} ms per tick, worst {worst:F0}, {slow} over 50 ms");
+        }
+        catch (Exception e) when (e is InvalidDataException or InvalidOperationException)
+        {
+            trouble++;
+            Console.WriteLine($"FAIL {id}: {e.Message}");
+        }
+    }
+    return trouble == 0 ? 0 : 1;
+}
+
+if (args is ["rules", var folder])
+{
+    var rules = new OriginalRules(RulesFile.Parse(File.ReadAllText(Path.Combine(folder, "MODEL0001", "Rules.txt"), System.Text.Encoding.Latin1)));
+    foreach (string b in new[] { "ATConYard", "ATRefinery", "ATBarracks", "ATFactory", "HKConYard", "HKRefinery", "HKBarracks", "HKFactory", "ORBarracks", "ORFactory" })
+    {
+        BuildingType type = rules.Building(b);
+        Console.WriteLine($"{b}: {type.Width}x{type.Height}, health {type.MaxHealth}, dock {type.Dock}, exit {type.Exit}");
+        foreach (UnitType u in type.Produces ?? [])
+            Console.WriteLine($"  {u.Name}: cost {u.Cost}, {u.BuildTicks} ticks, speed {u.Speed}, health {u.MaxHealth} {u.Armour}, {(u.Weapon is { } w ? $"{w.Name} {w.Damage} range {w.Range / (double)World.CellSize} every {w.ReloadTicks}" : "no weapon")}");
+    }
+    return 0;
+}
+
 if (args is not ["extract", var index, var data, var target])
 {
-    Console.Error.WriteLine("Usage: Emperor.Import extract <index.RFH> <data.RFD> <target folder>\n       Emperor.Import maps <folder> [picture folder]");
+    Console.Error.WriteLine("Usage: Emperor.Import extract <index.RFH> <data.RFD> <target folder>\n       Emperor.Import maps <folder> [picture folder]\n       Emperor.Import rules <extracted folder>\n       Emperor.Import skirmish <extracted folder> [map id]");
     return 2;
 }
 

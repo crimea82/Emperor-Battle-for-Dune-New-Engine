@@ -18,6 +18,12 @@ public sealed class MapFile
     /// <summary>Terrain type per tile, row by row, numbered as in Rules.txt [TerrainTypes].</summary>
     public byte[] Tiles { get; private set; } = [];
     public byte[] Spice { get; private set; } = [];
+    /// <summary>Ground height per tile corner, (Width + 1) * (Height + 1), in game units of 1/32 tile.</summary>
+    public float[] Heights { get; private set; } = [];
+    /// <summary>Named points such as "Resource/Spice", in tiles.</summary>
+    public Dictionary<string, List<(int X, int Y)>> Markers { get; } = [];
+    public IReadOnlyList<(int X, int Y)> StartPositions =>
+        Markers.Where(m => m.Key.StartsWith("Base/")).SelectMany(m => m.Value).ToList();
     public List<(int X, int Y)> SpiceMounds { get; } = [];
     public List<MapBuilding> Buildings { get; } = [];
     /// <summary>Records that are not understood yet, by id.</summary>
@@ -28,6 +34,18 @@ public sealed class MapFile
     public static MapFile Parse(byte[] file)
     {
         if (file.Length < 16 || Int(file, 0) != 1) throw new InvalidDataException("Not a map file, or an unknown version.");
+        try
+        {
+            return ParseRecords(file);
+        }
+        catch (ArgumentOutOfRangeException e)
+        {
+            throw new InvalidDataException("A map record ends too early.", e);
+        }
+    }
+
+    private static MapFile ParseRecords(byte[] file)
+    {
         int end = Int(file, 4);
         if (end < 8 || end > file.Length - 8) throw new InvalidDataException("The map's records run past the end of the file.");
 
@@ -45,6 +63,8 @@ public sealed class MapFile
         int size = map.Width * map.Height;
         if (size <= 0 || map.Tiles.Length != size || (map.Spice.Length != size && map.Spice.Length != 0))
             throw new InvalidDataException("The map's tiles do not match its size.");
+        if (map.Heights.Length != 0 && map.Heights.Length != (map.Width + 1) * (map.Height + 1))
+            throw new InvalidDataException("The map's heights do not match its size.");
         return map;
     }
 
@@ -52,6 +72,11 @@ public sealed class MapFile
     {
         switch (id)
         {
+            case 0x01 when data.Length % 4 == 0:
+                Heights = new float[data.Length / 4];
+                for (int i = 0; i < Heights.Length; i++) Heights[i] = BinaryPrimitives.ReadSingleLittleEndian(data[(i * 4)..]);
+                break;
+            case 0x05: ReadMarkers(data); break;
             case 0x02 when data.Length == 8:
                 (Width, Height) = (Int(data, 0), Int(data, 4));
                 if (Width is <= 0 or > 4096 || Height is <= 0 or > 4096) throw new InvalidDataException("Unreasonable map size.");
@@ -63,6 +88,35 @@ public sealed class MapFile
                 for (int i = 0; i < data.Length; i += 8) SpiceMounds.Add((Int(data, i), Int(data, i + 4)));
                 break;
             default: Unknown[id] = data.ToArray(); break;
+        }
+    }
+
+    /// <summary>Groups of lists of points. Names are 20 bytes with junk after the terminator. Some maps have more data behind it.</summary>
+    private void ReadMarkers(ReadOnlySpan<byte> data)
+    {
+        const int nameSize = 20, pointSize = 20;
+        int at = 4;
+        for (int groups = Int(data, 0); groups > 0; groups--)
+        {
+            string group = Name(data, at);
+            int lists = Int(data, at + nameSize);
+            at += nameSize + 4;
+            for (; lists > 0; lists--)
+            {
+                var points = Markers[$"{group}/{Name(data, at)}"] = [];
+                int count = Int(data, at + nameSize);
+                at += nameSize + 4;
+                for (; count > 0; count--, at += pointSize)
+                    points.Add((Tile(data, at + 4), Tile(data, at + 12)));
+            }
+        }
+
+        static int Tile(ReadOnlySpan<byte> data, int at) => (int)Math.Floor(BinaryPrimitives.ReadDoubleLittleEndian(data[at..]) / 32);
+        static string Name(ReadOnlySpan<byte> data, int at)
+        {
+            ReadOnlySpan<byte> name = data.Slice(at, nameSize);
+            int end = name.IndexOf((byte)0);
+            return Encoding.Latin1.GetString(end < 0 ? name : name[..end]);
         }
     }
 

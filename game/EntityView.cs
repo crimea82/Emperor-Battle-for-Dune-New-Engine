@@ -11,6 +11,7 @@ public partial class EntityView : Node3D
     private readonly MeshInstance3D ring = new();
     private readonly Node3D body = new();
     private MeshInstance3D? cargo;
+    private readonly HeightField heights;
     private Vector3 previous, current;
 
     public Entity Entity { get; }
@@ -19,20 +20,21 @@ public partial class EntityView : Node3D
 
     public bool Selected { set => ring.Visible = value; }
 
-    public EntityView(Entity entity)
+    public EntityView(Entity entity, HeightField heights)
     {
         Entity = entity;
-        previous = current = PositionOf(entity);
+        this.heights = heights;
+        previous = current = PositionOf(entity, heights);
     }
 
-    public EntityView() : this(new Unit { Id = 0, Owner = 0, Type = Scenario.Tank }) { }
+    public EntityView() : this(new Unit { Id = 0, Owner = 0, Type = Scenario.Tank }, new HeightField(1, 1)) { }
 
-    public static Vector3 PositionOf(Entity entity)
+    public static Vector3 PositionOf(Entity entity, HeightField heights)
     {
-        if (entity is Building b) return new Vector3(b.Origin.X + b.Type.Width / 2f, 0, b.Origin.Y + b.Type.Height / 2f);
+        if (entity is Building b) return heights.OnGround(b.Origin.X + b.Type.Width / 2f, b.Origin.Y + b.Type.Height / 2f);
         var unit = (Unit)entity;
         var (x, y) = unit.Position;
-        return new Vector3(x / (float)World.CellSize, unit.Type.MoveClass == MoveClass.Air ? 2f : 0f, y / (float)World.CellSize);
+        return heights.OnGround(x / (float)World.CellSize, y / (float)World.CellSize) + Vector3.Up * (unit.Type.MoveClass.Flies ? 2f : 0f);
     }
 
     public override void _Ready()
@@ -44,6 +46,11 @@ public partial class EntityView : Node3D
         float radius;
         switch (Entity)
         {
+            case Building { Type.Layout: not null } b:
+                BuildFootprint(b, colour, dark, metal);
+                Top = 2.4f;
+                radius = 0f;
+                break;
             case Building b:
                 float w = b.Type.Width, d = b.Type.Height;
                 Box(new(w - 0.15f, 0.8f, d - 0.15f), new(0, 0.4f, 0), colour);
@@ -67,7 +74,7 @@ public partial class EntityView : Node3D
                 Top = 0.95f;
                 radius = 0.65f;
                 break;
-            case Unit { Type.MoveClass: MoveClass.Infantry }:
+            case Unit u when TerrainRules.CanPass(Terrain.InfantryRock, u.Type.MoveClass) && !u.Type.MoveClass.Flies:
                 Part(new CapsuleMesh { Radius = 0.13f, Height = 0.55f }, new(0, 0.28f, 0), colour);
                 Box(new(0.05f, 0.05f, 0.4f), new(0.13f, 0.33f, -0.12f), metal);
                 Top = 0.75f;
@@ -81,11 +88,38 @@ public partial class EntityView : Node3D
                 radius = 0.55f;
                 break;
         }
+        if (Entity is Unit { Type.Size: > 1 } big)
+        {
+            float scale = big.Type.IsHarvester ? big.Type.Size * 0.8f : big.Type.Size;
+            body.Scale = Vector3.One * scale;
+            Top *= scale;
+            radius *= scale;
+        }
         ring.Mesh = new TorusMesh { InnerRadius = Math.Max(0.01f, radius - 0.05f), OuterRadius = radius + 0.02f, Rings = 24, RingSegments = 6 };
         ring.MaterialOverride = new StandardMaterial3D { AlbedoColor = new Color(0.5f, 1f, 0.4f), ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded };
         ring.Position = Vector3.Up * 0.05f;
         ring.Visible = false;
         if (radius > 0) AddChild(ring);
+    }
+
+    /// <summary>Shows exactly which tiles are solid, on a slab as large as the whole footprint.</summary>
+    private void BuildFootprint(Building b, Color colour, Color dark, Color metal)
+    {
+        BuildingType type = b.Type;
+        var corner = new Vector3(-type.Width / 2f, 0, -type.Height / 2f);
+        Box(new(type.Width - 0.2f, 0.1f, type.Height - 0.2f), new(0, 0.03f, 0), new Color(0.38f, 0.36f, 0.35f));
+        for (int y = 0; y < type.Height; y++)
+            for (int x = 0; x < type.Width; x++)
+            {
+                int end = x;
+                while (type.Blocks(end, y)) end++;
+                if (end == x) continue;
+                Box(new(end - x, 1.5f, 1f), corner + new Vector3((x + end) / 2f, 0.75f, y + 0.5f), colour);
+                if (end - x > 2) Box(new(end - x - 1.4f, 0.4f, 1f), corner + new Vector3((x + end) / 2f, 1.7f, y + 0.5f), dark);
+                x = end;
+            }
+        if ((type.Dock ?? type.Exit) is { } door)
+            Box(new(2.4f, 0.06f, 2.4f), corner + new Vector3(door.X + 0.5f, 0.1f, door.Y + 0.5f), metal);
     }
 
     private MeshInstance3D Box(Vector3 size, Vector3 at, Color colour) => Part(new BoxMesh { Size = size }, at, colour);
@@ -102,7 +136,7 @@ public partial class EntityView : Node3D
     public void Ticked()
     {
         previous = current;
-        current = PositionOf(Entity);
+        current = PositionOf(Entity, heights);
     }
 
     /// <param name="alpha">How far the display is between the last two ticks, 0 to 1.</param>

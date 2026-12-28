@@ -84,6 +84,33 @@ public class WorldTests
     }
 
     [Fact]
+    public void FootprintsCanHaveOpenTiles()
+    {
+        // A refinery whose dock lies in a notch of its own footprint.
+        var type = new BuildingType("Notched", 3, 3, Dock: new Cell(1, 2), Layout: new[] { "bbb", "bbb", "bdb" });
+        var world = new World(TestMaps.Base());
+        var player = world.AddPlayer();
+        var building = world.AddBuilding(player, type, new(1, 1));
+        Assert.False(world.Map.CanPass(new(1, 3), MoveClass.Vehicle));
+        Assert.True(world.Map.CanPass(new(2, 3), MoveClass.Vehicle));
+        Assert.False(world.Map.IsBuildable(new(2, 3)));
+        Assert.Equal(building.Id, world.Map.BuildingAt(new(2, 3)));
+        world.AddUnit(player, TestMaps.Harvester, new(5, 4));
+        world.Run(5000);
+        Assert.Equal(900, player.Credits);
+        Assert.False(world.CanPlace(type with { Dock = new Cell(0, 2) }, new(8, 0))); // the dock would be inside a wall
+    }
+
+    [Fact]
+    public void TerrainIsPassablePerUnit()
+    {
+        var map = TestMaps.Parse("..d..", "..d..");
+        var picky = MoveClass.Over(Terrain.Sand, Terrain.Rock);
+        Assert.Null(new Pathfinder(map).FindPath(new(0, 0), new(4, 0), picky));
+        Assert.NotNull(new Pathfinder(map).FindPath(new(0, 0), new(4, 0), MoveClass.Vehicle));
+    }
+
+    [Fact]
     public void HarvestersClearTheWholeFieldAndAllSpiceBecomesCredits()
     {
         var world = new World(TestMaps.Base());

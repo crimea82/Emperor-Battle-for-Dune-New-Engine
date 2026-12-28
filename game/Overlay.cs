@@ -74,7 +74,7 @@ public partial class Overlay : Control
 
         if (Game.SelectedBuilding is { Rally: { } rally } home)
         {
-            Vector3 start = EntityView.PositionOf(home), end = new(rally.X + 0.5f, 0, rally.Y + 0.5f);
+            Vector3 start = EntityView.PositionOf(home, Game.Heights), end = Game.Heights.OnGround(rally.X + 0.5f, rally.Y + 0.5f);
             if (!camera.IsPositionBehind(start) && !camera.IsPositionBehind(end))
             {
                 DrawDashedLine(camera.UnprojectPosition(start), camera.UnprojectPosition(end), new Color(0.5f, 1f, 0.4f, 0.8f), 2f, 8f);

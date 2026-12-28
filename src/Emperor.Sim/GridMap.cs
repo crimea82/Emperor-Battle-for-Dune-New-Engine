@@ -6,7 +6,8 @@ public sealed class GridMap
 {
     private readonly Terrain[] terrain;
     private readonly int[] spice;
-    private readonly int[] building; // building id, 0 = none
+    private readonly int[] building; // id of the building whose footprint covers the tile, 0 = none
+    private readonly bool[] solid;   // footprints can include open ground such as aprons and docks
 
     public int Width { get; }
     public int Height { get; }
@@ -23,6 +24,7 @@ public sealed class GridMap
         this.terrain = terrain.ToArray();
         this.spice = spice.ToArray();
         building = new int[terrain.Length];
+        solid = new bool[terrain.Length];
     }
 
     public bool Contains(Cell c) => c.X >= 0 && c.Y >= 0 && c.X < Width && c.Y < Height;
@@ -36,7 +38,7 @@ public sealed class GridMap
     public bool IsBuildable(Cell c) => Contains(c) && BuildingAt(c) == 0 && TerrainRules.IsBuildable(TerrainAt(c));
 
     public bool CanPass(Cell c, MoveClass m) =>
-        Contains(c) && TerrainRules.CanPass(TerrainAt(c), m) && (m == MoveClass.Air || BuildingAt(c) == 0);
+        Contains(c) && TerrainRules.CanPass(TerrainAt(c), m) && (m.Flies || !solid[Index(c)]);
 
     public long TotalSpice()
     {
@@ -52,5 +54,9 @@ public sealed class GridMap
         return taken;
     }
 
-    internal void SetBuilding(Cell c, int id) => building[Index(c)] = id;
+    internal void SetBuilding(Cell c, int id, bool blocks)
+    {
+        building[Index(c)] = id;
+        solid[Index(c)] = blocks;
+    }
 }

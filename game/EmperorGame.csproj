@@ -8,5 +8,6 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../src/Emperor.Sim/Emperor.Sim.csproj" />
+    <ProjectReference Include="../src/Emperor.Assets/Emperor.Assets.csproj" />
   </ItemGroup>
 </Project>

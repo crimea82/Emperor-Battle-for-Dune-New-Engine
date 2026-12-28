@@ -1,21 +1,29 @@
 namespace Emperor.Sim;
 
 /// <param name="Speed">Distance per tick on cost-100 terrain; a tile is <see cref="World.CellSize"/> across.</param>
+/// <param name="Size">Width in tiles, for drawing and spacing. Units still occupy a single tile.</param>
 /// <param name="SpiceCapacity">Zero for anything that is not a harvester.</param>
 public sealed record UnitType(string Name, MoveClass MoveClass, int Speed,
     int SpiceCapacity = 0, int HarvestPerTick = 0, int UnloadPerTick = 0,
     int MaxHealth = 100, string Armour = "None", Weapon? Weapon = null,
-    int Cost = 0, int BuildTicks = 1)
+    int Cost = 0, int BuildTicks = 1, int Size = 1)
 {
     public bool IsHarvester => SpiceCapacity > 0;
 }
 
-/// <param name="Dock">Where harvesters unload, relative to the top-left tile; must lie outside the footprint.</param>
+/// <param name="Dock">Where harvesters unload, relative to the top-left tile; must not be on a solid tile.</param>
+/// <param name="Layout">Rows of the footprint, 'b' where it is solid. All solid when left out.</param>
 /// <param name="Produces">Units that can be built here. Requires an exit.</param>
 /// <param name="Exit">Where new units appear, given like the dock.</param>
 public sealed record BuildingType(string Name, int Width, int Height, Cell? Dock = null,
     int MaxHealth = 1000, string Armour = "Building",
-    IReadOnlyList<UnitType>? Produces = null, Cell? Exit = null);
+    IReadOnlyList<UnitType>? Produces = null, Cell? Exit = null,
+    IReadOnlyList<string>? Layout = null)
+{
+    /// <summary>Whether a tile, relative to the top-left one, is solid.</summary>
+    public bool Blocks(int x, int y) =>
+        x >= 0 && y >= 0 && x < Width && y < Height && (Layout == null || Layout[y][x] == 'b');
+}
 
 public enum Activity : byte { Idle, Moving, SeekingSpice, Harvesting, Returning, Unloading, Attacking }
 

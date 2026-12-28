@@ -1,0 +1,118 @@
+using Emperor.Sim;
+
+namespace Emperor.Assets;
+
+/// <summary>
+/// Turns the original Rules.txt into simulation types. Not covered yet: tech levels, upgrades, power, promotions,
+/// flying units, more than one weapon per unit, blast radius and special abilities.
+/// </summary>
+public sealed class OriginalRules(RulesFile rules)
+{
+    public const int TicksPerSecond = 20; // Rules.txt: 6600 ticks = 5.5 minutes
+    public const int UnitsPerTile = 32;   // Rules.txt: "Tile is equal to 32"
+    private const int HarvestPerTick = 2; // not found in the rules; same as the harvester's UnloadRate
+
+    private readonly Dictionary<string, UnitType> units = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Credits in one full tile of spice.</summary>
+    public int SpiceValue => (int)rules.Number("General", "SpiceValue");
+
+    public UnitType Unit(string name)
+    {
+        if (units.TryGetValue(name, out var known)) return known;
+        bool harvester = rules.Flag(name, "Harvester") == true;
+        return units[name] = new UnitType(name,
+            rules.Flag(name, "CanFly") == true ? MoveClass.Air : MoveClass.Over(rules.List(name, "Terrain").Select(ParseTerrain).ToArray()),
+            Speed: ToSim(rules.Number(name, "Speed")),
+            SpiceCapacity: harvester ? Whole(name, "SpiceCapacity") : 0,
+            HarvestPerTick: harvester ? HarvestPerTick : 0,
+            UnloadPerTick: harvester ? Whole(name, "UnloadRate") : 0,
+            MaxHealth: Whole(name, "Health"),
+            Armour: rules.List(name, "Armour").FirstOrDefault() ?? "None",
+            Weapon: WeaponOf(name),
+            Cost: Whole(name, "Cost"),
+            BuildTicks: Math.Max(1, Whole(name, "BuildTime")),
+            Size: Math.Max(1, Whole(name, "Size")));
+    }
+
+    public BuildingType Building(string name)
+    {
+        List<string> layout = rules.All(name, "Occupy");
+        if (layout.Count == 0 || layout.Any(row => row.Length != layout[0].Length))
+            throw new InvalidDataException($"[{name}] has no usable footprint.");
+        // "x,y" where a unit appears, optionally followed by the "x,y" it then drives to.
+        Cell? door = rules.All(name, "DeployTile").Select(ParseLastCell).Cast<Cell?>().FirstOrDefault();
+        bool refinery = rules.Flag(name, "Refinery") == true;
+        List<UnitType> products = refinery ? [] : ProductsOf(name);
+        return new BuildingType(name, layout[0].Length, layout.Count,
+            Dock: refinery ? door : null,
+            MaxHealth: Whole(name, "Health"),
+            Armour: rules.List(name, "Armour").FirstOrDefault() ?? "Building",
+            Produces: products.Count > 0 && door != null ? products : null,
+            Exit: products.Count > 0 ? door : null,
+            Layout: layout);
+    }
+
+    private List<UnitType> ProductsOf(string building)
+    {
+        var products = new List<UnitType>();
+        foreach (string name in rules.Section("UnitTypes").Select(l => l.Key).Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            if (!rules.Has(name) || !rules.List(name, "PrimaryBuilding").Contains(building, StringComparer.OrdinalIgnoreCase)) continue;
+            UnitType type = Unit(name);
+            // Only what the simulation can put to use.
+            if (type.Speed > 0 && !type.MoveClass.Flies && (type.IsHarvester || type.Weapon != null)) products.Add(type);
+        }
+        return products.OrderBy(t => t.Cost).ToList();
+    }
+
+    /// <summary>The first weapon only; identical ones, such as the buzzsaw's two guns, are added together.</summary>
+    private Weapon? WeaponOf(string unit)
+    {
+        var guns = rules.List(unit, "TurretAttach").Select(GunOf).Where(g => g != null).ToList();
+        if (guns.Count == 0) return null;
+        string gun = guns[0]!, bullet = rules.Text(gun, "Bullet")!;
+        int reload = Math.Max(1, Whole(gun, "ReloadCount"));
+        int count = guns.Count(g => rules.Text(g!, "Bullet") == bullet && Math.Max(1, Whole(g!, "ReloadCount")) == reload);
+        int damage = Whole(bullet, "Damage") * count, range = (int)(rules.Number(bullet, "MaxRange") * World.CellSize);
+        string? warhead = rules.Text(bullet, "Warhead");
+        if (damage <= 0 || range <= 0 || warhead == null || !rules.Has(warhead)) return null;
+        var versus = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        foreach (string armour in rules.Section("ArmourTypes").Select(l => l.Key)) versus[armour] = (int)rules.Number(warhead, armour);
+        return new Weapon(gun, damage, range, reload,
+            HitsGround: rules.Flag(bullet, "AntiGround") ?? true, HitsAir: rules.Flag(bullet, "AntiAircraft") ?? false, versus);
+    }
+
+    /// <summary>Turrets can be chains of joints; the weapon is on the last one.</summary>
+    private string? GunOf(string turret)
+    {
+        for (int depth = 0; depth < 8 && rules.Has(turret); depth++)
+        {
+            if (rules.Text(turret, "Bullet") is { } bullet) return rules.Has(bullet) ? turret : null;
+            if (rules.Text(turret, "TurretNextJoint") is not { } next) return null;
+            turret = next;
+        }
+        return null;
+    }
+
+    private int Whole(string section, string key) => (int)rules.Number(section, key);
+    private static int ToSim(decimal gameUnits) => (int)(gameUnits * World.CellSize / UnitsPerTile);
+
+    private static Cell ParseLastCell(string value)
+    {
+        int[] n = value.Split([' ', '\t', ','], StringSplitOptions.RemoveEmptyEntries).Select(int.Parse).ToArray();
+        return new Cell(n[^2], n[^1]);
+    }
+
+    private static Terrain ParseTerrain(string name) => name.ToLowerInvariant() switch
+    {
+        "sand" => Terrain.Sand,
+        "rock" => Terrain.Rock,
+        "cliff" => Terrain.Cliff,
+        "nbrock" => Terrain.NonBuildRock,
+        "infrock" => Terrain.InfantryRock,
+        "dustbowl" => Terrain.Dustbowl,
+        "ramp" => Terrain.Ramp,
+        _ => throw new InvalidDataException($"Unknown terrain {name}."),
+    };
+}

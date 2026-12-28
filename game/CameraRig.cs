@@ -5,16 +5,17 @@ namespace Emperor.Game;
 /// <summary>Looks at a point on the ground. Pan: WASD, arrows or screen edge. Zoom: wheel. Turn: Q/E or middle drag.</summary>
 public partial class CameraRig : Node3D
 {
-    private const float MinDistance = 7f, MaxDistance = 45f, EdgePixels = 6f;
+    private const float MinDistance = 7f, MaxDistance = 90f, EdgePixels = 6f;
 
     private float distance = 22f;
     private float yaw;
     private bool turning;
 
-    public Camera3D Camera { get; } = new() { Fov = 45f, Far = 200f };
+    public Camera3D Camera { get; } = new() { Fov = 45f, Far = 400f };
     public Vector2 MapSize { get; set; } = new(1, 1);
+    public HeightField Heights { get; set; } = new(1, 1);
     public bool EdgeScroll { get; set; } = true;
-    public float Distance => distance;
+    public float Distance { get => distance; set => distance = Mathf.Clamp(value, MinDistance, MaxDistance); }
 
     public override void _Ready()
     {
@@ -24,7 +25,7 @@ public partial class CameraRig : Node3D
 
     public void LookAtGround(float x, float z)
     {
-        Position = new Vector3(Mathf.Clamp(x, 0, MapSize.X), 0, Mathf.Clamp(z, 0, MapSize.Y));
+        Position = Heights.OnGround(Mathf.Clamp(x, 0, MapSize.X), Mathf.Clamp(z, 0, MapSize.Y));
         Apply();
     }
 
