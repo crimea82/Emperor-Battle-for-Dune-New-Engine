@@ -35,7 +35,10 @@ public static class Scenario
         for (int i = 0; i < 4; i++) world.AddUnit(human, Infantry, new(10 + 2 * i, 28));
 
         world.AddBuilding(enemy, Refinery, new(37, 9));
+        world.AddBuilding(enemy, Barracks, new(31, 8));
+        world.AddBuilding(enemy, Factory, new(40, 5));
         world.AddUnit(enemy, Harvester, new(35, 10));
+        world.AddUnit(enemy, Harvester, new(35, 12));
         for (int i = 0; i < 3; i++) world.AddUnit(enemy, Tank, new(33 + 3 * i, 15));
         for (int i = 0; i < 3; i++) world.AddUnit(enemy, Infantry, new(32 + 3 * i, 17));
         return world;

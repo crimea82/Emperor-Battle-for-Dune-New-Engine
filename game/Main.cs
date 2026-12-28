@@ -24,6 +24,9 @@ public partial class Main : Node3D
     private Vector2? dragStart;
 
     public World World { get; private set; } = null!;
+    public ComputerPlayer Opponent { get; private set; } = null!;
+    /// <summary>Off only in the self-test, to try the controls in peace.</summary>
+    public bool OpponentActive { get; set; } = true;
     public Camera3D Camera => rig.Camera;
     public CameraRig Rig => rig;
     public Overlay Overlay => overlay;
@@ -82,6 +85,7 @@ public partial class Main : Node3D
         pending = 0;
         overlay.Banner = "";
         World = Scenario.Create();
+        Opponent = new ComputerPlayer(Scenario.Enemy);
         mapView = new MapView(World.Map);
         scene.AddChild(mapView);
         SyncViews();
@@ -109,6 +113,7 @@ public partial class Main : Node3D
 
     private void Tick()
     {
+        if (OpponentActive) commands.AddRange(Opponent.Think(World));
         World.Step(commands);
         commands.Clear();
         foreach (EntityView view in views.Values) view.Ticked();

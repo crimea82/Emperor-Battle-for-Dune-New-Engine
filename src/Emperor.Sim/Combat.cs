@@ -6,6 +6,8 @@ namespace Emperor.Sim;
 public sealed record Weapon(string Name, int Damage, int Range, int ReloadTicks,
     bool HitsGround = true, bool HitsAir = false, IReadOnlyDictionary<string, int>? ArmourPercent = null)
 {
+    public bool CanHit(Entity target) => target is Unit { Type.MoveClass: MoveClass.Air } ? HitsAir : HitsGround;
+
     public int DamageTo(string armour) =>
         ArmourPercent != null && ArmourPercent.TryGetValue(armour, out int percent) ? Damage * percent / 100 : Damage;
 }

@@ -21,6 +21,7 @@ public partial class SelfTest : Node
         try
         {
             game.Rig.EdgeScroll = false;
+            game.OpponentActive = false;
             await Run();
         }
         catch (Exception e)
@@ -117,6 +118,20 @@ public partial class SelfTest : Node
         Push(new InputEventKey { Keycode = Key.R, Pressed = true });
         await Seconds(0.3);
         Check("R restarts", game.Overlay.Banner == "" && game.World.Units.Any(u => u.Owner == Scenario.Enemy) && game.Views.Count() == game.World.Units.Count + game.World.Buildings.Count);
+
+        // Now let the computer play against nobody.
+        game.OpponentActive = true;
+        game.Speed = 8;
+        game.Rig.LookAtGround(13, 31);
+        await Until(() => game.Opponent.Waves > 0, 90);
+        int buildings = game.World.Buildings.Count(b => b.Owner == Scenario.Human);
+        await Until(() => game.World.Buildings.Count(b => b.Owner == Scenario.Human) < buildings, 90);
+        Shot("7-under-attack");
+        Check("the computer attacks", game.Opponent.Waves > 0);
+        await Until(() => game.Overlay.Banner != "", 180);
+        await Seconds(0.3);
+        Shot("8-defeat");
+        Check("the computer beats an idle player", game.Overlay.Banner == "Defeat");
         GD.Print($"fps {Engine.GetFramesPerSecond()}, tick {game.World.Tick}");
     }
 

@@ -34,8 +34,13 @@ public sealed class Pathfinder
         map.CanPass(goal, m) ? Search(start, c => c == goal, c => Octile(c, goal), m, blocked) : null;
 
     /// <summary>Cheapest path to the nearest cell (by travel cost) that satisfies the predicate.</summary>
-    public List<Cell>? FindNearest(Cell start, Func<Cell, bool> isGoal, MoveClass m, Func<Cell, bool>? blocked = null) =>
-        Search(start, isGoal, static _ => 0, m, blocked);
+    /// <param name="atLeast">
+    /// Optional lower bound on the remaining cost, to search in the right direction. Must never be too high, nor
+    /// drop by more than <see cref="Straight"/> from one tile to the next.
+    /// </param>
+    public List<Cell>? FindNearest(Cell start, Func<Cell, bool> isGoal, MoveClass m, Func<Cell, bool>? blocked = null,
+        Func<Cell, int>? atLeast = null) =>
+        Search(start, isGoal, atLeast ?? (static _ => 0), m, blocked);
 
     public static int StepCost(GridMap map, Cell from, Cell to, MoveClass m) =>
         (from.X != to.X && from.Y != to.Y ? Diagonal : Straight) * TerrainRules.Cost(map.TerrainAt(to), m) / 100;

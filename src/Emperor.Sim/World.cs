@@ -152,7 +152,7 @@ public sealed class World
                 break;
             case AttackCommand attack:
                 if (unit.Type.Weapon is not { } weapon || FindEntity(attack.Target) is not { } target ||
-                    target.Owner == unit.Owner || !CanHit(weapon, target)) return;
+                    target.Owner == unit.Owner || !weapon.CanHit(target)) return;
                 Halt(unit);
                 unit.AutoHarvest = false;
                 Engage(unit, target, pursue: true);
@@ -367,9 +367,10 @@ public sealed class World
             return;
         }
         bool Blocked(Cell c) => IsOccupiedByOther(unit, c);
-        var path = pathfinder.FindNearest(unit.PathStart, c => InRange(Centre(c), target, weapon.Range) && !Blocked(c), unit.Type.MoveClass, Blocked);
+        var path = pathfinder.FindNearest(unit.PathStart, c => InRange(Centre(c), target, weapon.Range) && !Blocked(c), unit.Type.MoveClass, Blocked,
+            c => Math.Max(0, AxisDistance(Centre(c), target) - weapon.Range) * Pathfinder.Straight / CellSize);
         SetCourse(unit, Activity.Attacking, path is { Count: > 0 } ? path[^1] : unit.PathStart, path ?? new List<Cell>());
-        unit.RetryIn = ChaseInterval;
+        unit.RetryIn = path == null ? RetryInterval : ChaseInterval; // a failed search is the expensive kind
     }
 
     /// <summary>All of a tick's damage lands at once, so shooting first in id order gives no advantage.</summary>
@@ -406,7 +407,7 @@ public sealed class World
             long bestDistance = (long)weapon.Range * weapon.Range;
             foreach (Entity e in candidates)
             {
-                if (e.Owner == unit.Owner || !CanHit(weapon, e)) continue;
+                if (e.Owner == unit.Owner || !weapon.CanHit(e)) continue;
                 long distance = DistanceSquared(unit.Position, e);
                 if (distance > bestDistance || (best != null && distance == bestDistance)) continue;
                 best = e;
@@ -417,25 +418,31 @@ public sealed class World
         return Closest(units) ?? Closest(buildings);
     }
 
-    private static bool CanHit(Weapon weapon, Entity target) =>
-        target is Unit { Type.MoveClass: MoveClass.Air } ? weapon.HitsAir : weapon.HitsGround;
-
     private static bool InRange((int X, int Y) from, Entity target, int range) =>
         DistanceSquared(from, target) <= (long)range * range;
 
     /// <summary>To a unit's position, or to the nearest point of a building's footprint.</summary>
     private static long DistanceSquared((int X, int Y) from, Entity target)
     {
-        (int X, int Y) to = target switch
-        {
-            Unit u => u.Position,
-            Building b => (Math.Clamp(from.X, b.Origin.X * CellSize, (b.Origin.X + b.Type.Width) * CellSize),
-                           Math.Clamp(from.Y, b.Origin.Y * CellSize, (b.Origin.Y + b.Type.Height) * CellSize)),
-            _ => throw new ArgumentException("Unknown entity."),
-        };
+        var to = NearestPoint(from, target);
         long dx = from.X - to.X, dy = from.Y - to.Y;
         return dx * dx + dy * dy;
     }
+
+    /// <summary>The larger of the horizontal and vertical distance; never more than the real distance.</summary>
+    private static int AxisDistance((int X, int Y) from, Entity target)
+    {
+        var to = NearestPoint(from, target);
+        return Math.Max(Math.Abs(from.X - to.X), Math.Abs(from.Y - to.Y));
+    }
+
+    private static (int X, int Y) NearestPoint((int X, int Y) from, Entity target) => target switch
+    {
+        Unit u => u.Position,
+        Building b => (Math.Clamp(from.X, b.Origin.X * CellSize, (b.Origin.X + b.Type.Width) * CellSize),
+                       Math.Clamp(from.Y, b.Origin.Y * CellSize, (b.Origin.Y + b.Type.Height) * CellSize)),
+        _ => throw new ArgumentException("Unknown entity."),
+    };
 
     private Entity? FindEntity(int id) => (Entity?)units.Find(u => u.Id == id) ?? buildings.Find(b => b.Id == id);
 

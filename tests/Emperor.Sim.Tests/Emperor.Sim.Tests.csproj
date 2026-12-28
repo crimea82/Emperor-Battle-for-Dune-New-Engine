@@ -22,4 +22,9 @@
     <ProjectReference Include="..\..\src\Emperor.Sim\Emperor.Sim.csproj" />
   </ItemGroup>
 
+  <!-- The built-in skirmish has no display code, so the AI is tested on the real thing. -->
+  <ItemGroup>
+    <Compile Include="../../game/Scenario.cs" Link="Scenario.cs" />
+  </ItemGroup>
+
 </Project>
