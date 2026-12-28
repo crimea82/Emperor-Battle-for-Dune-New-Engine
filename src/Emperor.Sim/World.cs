@@ -9,6 +9,8 @@ public sealed class World
     public const int CellSize = 1024;
     public const int CreditsPerSpice = 1; // placeholder until the original rules are imported
 
+    public const int MaxQueue = 10;
+    private const int MaxExitDistance = 3; // how far from a blocked exit a new unit may appear, in tiles
     private const int RepathAfter = 10;   // ticks blocked before looking for a way around
     private const int GiveUpAfter = 60;   // ticks blocked before a move order ends
     private const int RetryInterval = 30; // ticks between attempts when a harvester has nowhere to go
@@ -64,14 +66,16 @@ public sealed class World
         foreach (Cell c in Footprint(type, origin))
             if (!Map.IsBuildable(c) || OccupantAt(c) != 0) return false;
         foreach (Building b in buildings)
-            if (b.DockCell is { } d && Covers(type, origin, d)) return false;
-        return type.Dock is not { } dock ||
-            (!Covers(type, new Cell(0, 0), dock) &&
-             Map.CanPass(new Cell(origin.X + dock.X, origin.Y + dock.Y), MoveClass.Vehicle));
+            if ((b.DockCell is { } d && Covers(type, origin, d)) || (b.ExitCell is { } e && Covers(type, origin, e))) return false;
+        return IsOpen(type.Dock) && IsOpen(type.Exit);
+
+        bool IsOpen(Cell? door) => door is not { } c ||
+            (!Covers(type, new Cell(0, 0), c) && Map.CanPass(new Cell(origin.X + c.X, origin.Y + c.Y), MoveClass.Vehicle));
     }
 
     public Building AddBuilding(Player owner, BuildingType type, Cell origin)
     {
+        if (type.Produces != null && type.Exit == null) throw new ArgumentException($"{type.Name} produces units but has no exit.");
         if (!CanPlace(type, origin)) throw new InvalidOperationException($"Cannot place {type.Name} at {origin}.");
         var building = new Building { Id = nextId++, Owner = owner.Id, Type = type, Origin = origin, Health = type.MaxHealth };
         buildings.Add(building);
@@ -94,12 +98,45 @@ public sealed class World
             Think(unit);
             Move(unit);
         }
+        foreach (Building building in buildings) Produce(building);
         ApplyHits();
         Tick++;
     }
 
     /// <summary>Invalid orders are ignored, since on a network they can legitimately arrive too late.</summary>
     private void Apply(Command command)
+    {
+        switch (command)
+        {
+            case UnitCommand c: Apply(c); break;
+            case BuildingCommand c: Apply(c); break;
+        }
+    }
+
+    private void Apply(BuildingCommand command)
+    {
+        Building? building = buildings.Find(b => b.Id == command.Building);
+        if (building == null || building.Owner != command.Player || building.Type.Produces is not { } produces) return;
+        switch (command)
+        {
+            case TrainCommand train when train.Item >= 0 && train.Item < produces.Count && building.Items.Count < MaxQueue:
+                building.Items.Add(train.Item);
+                break;
+            case CancelTrainCommand cancel:
+                int index = building.Items.LastIndexOf(cancel.Item);
+                if (index < 0) return;
+                building.Items.RemoveAt(index);
+                if (index > 0) return;
+                players[building.Owner].Credits += building.Paid;
+                building.Progress = building.Paid = 0;
+                break;
+            case RallyCommand rally when rally.Goal is not { } goal || Map.Contains(goal):
+                building.Rally = rally.Goal;
+                break;
+        }
+    }
+
+    private void Apply(UnitCommand command)
     {
         Unit? unit = units.Find(u => u.Id == command.Unit);
         if (unit == null || unit.Owner != command.Player) return;
@@ -250,6 +287,42 @@ public sealed class World
         unit.BlockedTicks = 0;
         unit.NextCell = next;
         Occupy(unit, next);
+        return true;
+    }
+
+    // ---- Production ----
+
+    /// <summary>The price is paid bit by bit while building; work halts while the player cannot afford the next bit.</summary>
+    private void Produce(Building building)
+    {
+        if (building.Items.Count == 0) return;
+        UnitType type = building.Type.Produces![building.Items[0]];
+        int total = Math.Max(1, type.BuildTicks);
+        if (building.Progress < total)
+        {
+            Player player = players[building.Owner];
+            int due = (int)((long)type.Cost * (building.Progress + 1) / total) - building.Paid;
+            if (player.Credits < due) return;
+            player.Credits -= due;
+            building.Paid += due;
+            building.Progress++;
+        }
+        if (building.Progress < total || !TryDeliver(building, type)) return; // waits for room at the exit
+        building.Items.RemoveAt(0);
+        building.Progress = building.Paid = 0;
+    }
+
+    private bool TryDeliver(Building building, UnitType type)
+    {
+        bool IsFree(Cell c) => (type.MoveClass == MoveClass.Air || OccupantAt(c) == 0) && !buildings.Exists(b => b.DockCell == c);
+        Cell exit = building.ExitCell!.Value;
+        var way = pathfinder.FindNearest(exit, IsFree, type.MoveClass);
+        if (way == null || way.Count > MaxExitDistance) return false;
+        Unit unit = AddUnit(players[building.Owner], type, way.Count > 0 ? way[^1] : exit);
+        // New harvesters start working on their own instead.
+        if (building.Rally is { } rally && !type.IsHarvester &&
+            pathfinder.FindPath(unit.Cell, rally, type.MoveClass) is { } path)
+            SetCourse(unit, Activity.Moving, rally, path);
         return true;
     }
 
@@ -456,7 +529,13 @@ public sealed class World
             Add(Map.BuildingAt(c));
             Add(occupant[i]);
         }
-        foreach (Building b in buildings) { Add(b.Id); Add(b.Owner); Add(b.Health); AddCell(b.Origin); AddCell(b.DockCell); }
+        foreach (Building b in buildings)
+        {
+            Add(b.Id); Add(b.Owner); Add(b.Health); Add(b.Progress); Add(b.Paid);
+            AddCell(b.Origin); AddCell(b.DockCell); AddCell(b.ExitCell); AddCell(b.Rally);
+            Add(b.Items.Count);
+            foreach (int item in b.Items) Add(item);
+        }
         foreach (Unit u in units)
         {
             Add(u.Id); Add(u.Owner); Add((long)u.Activity); Add(u.Cargo); Add(u.Progress);

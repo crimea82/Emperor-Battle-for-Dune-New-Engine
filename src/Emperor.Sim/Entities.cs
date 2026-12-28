@@ -4,14 +4,18 @@ namespace Emperor.Sim;
 /// <param name="SpiceCapacity">Zero for anything that is not a harvester.</param>
 public sealed record UnitType(string Name, MoveClass MoveClass, int Speed,
     int SpiceCapacity = 0, int HarvestPerTick = 0, int UnloadPerTick = 0,
-    int MaxHealth = 100, string Armour = "None", Weapon? Weapon = null)
+    int MaxHealth = 100, string Armour = "None", Weapon? Weapon = null,
+    int Cost = 0, int BuildTicks = 1)
 {
     public bool IsHarvester => SpiceCapacity > 0;
 }
 
 /// <param name="Dock">Where harvesters unload, relative to the top-left tile; must lie outside the footprint.</param>
+/// <param name="Produces">Units that can be built here. Requires an exit.</param>
+/// <param name="Exit">Where new units appear, given like the dock.</param>
 public sealed record BuildingType(string Name, int Width, int Height, Cell? Dock = null,
-    int MaxHealth = 1000, string Armour = "Building");
+    int MaxHealth = 1000, string Armour = "Building",
+    IReadOnlyList<UnitType>? Produces = null, Cell? Exit = null);
 
 public enum Activity : byte { Idle, Moving, SeekingSpice, Harvesting, Returning, Unloading, Attacking }
 
@@ -36,6 +40,16 @@ public sealed class Building : Entity
     public required BuildingType Type { get; init; }
     public required Cell Origin { get; init; }
     public Cell? DockCell => Type.Dock is { } d ? new Cell(Origin.X + d.X, Origin.Y + d.Y) : null;
+    public Cell? ExitCell => Type.Exit is { } e ? new Cell(Origin.X + e.X, Origin.Y + e.Y) : null;
+
+    /// <summary>Items being built, as indexes into Type.Produces. The first one is in progress.</summary>
+    public IReadOnlyList<int> Queue => Items;
+    internal List<int> Items { get; } = new();
+    /// <summary>Ticks of work done on the first item.</summary>
+    public int Progress { get; internal set; }
+    /// <summary>Credits already spent on the first item.</summary>
+    public int Paid { get; internal set; }
+    public Cell? Rally { get; internal set; }
 }
 
 public sealed class Unit : Entity

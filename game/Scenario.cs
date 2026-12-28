@@ -14,10 +14,12 @@ public static class Scenario
     private static readonly Weapon Rifle = new("Rifle", 6, 4 * World.CellSize, 12, HitsAir: true,
         ArmourPercent: new Dictionary<string, int> { ["Heavy"] = 40, ["Building"] = 30 });
 
-    public static readonly UnitType Harvester = new("Harvester", MoveClass.Vehicle, 80, 600, 6, 12, 600, "Heavy");
-    public static readonly UnitType Tank = new("Tank", MoveClass.Vehicle, 110, MaxHealth: 300, Armour: "Heavy", Weapon: Cannon);
-    public static readonly UnitType Infantry = new("Infantry", MoveClass.Infantry, 60, MaxHealth: 80, Weapon: Rifle);
+    public static readonly UnitType Harvester = new("Harvester", MoveClass.Vehicle, 80, 600, 6, 12, 600, "Heavy", Cost: 1000, BuildTicks: 400);
+    public static readonly UnitType Tank = new("Tank", MoveClass.Vehicle, 110, MaxHealth: 300, Armour: "Heavy", Weapon: Cannon, Cost: 700, BuildTicks: 250);
+    public static readonly UnitType Infantry = new("Infantry", MoveClass.Infantry, 60, MaxHealth: 80, Weapon: Rifle, Cost: 100, BuildTicks: 75);
     public static readonly BuildingType Refinery = new("Refinery", 3, 2, new Cell(1, 2), 1500);
+    public static readonly BuildingType Barracks = new("Barracks", 2, 2, MaxHealth: 900, Produces: new[] { Infantry }, Exit: new Cell(0, 2));
+    public static readonly BuildingType Factory = new("Factory", 3, 2, MaxHealth: 1400, Produces: new[] { Tank, Harvester }, Exit: new Cell(1, 2));
 
     public static World Create()
     {
@@ -25,6 +27,8 @@ public static class Scenario
         Player human = world.AddPlayer(1000), enemy = world.AddPlayer(1000);
 
         world.AddBuilding(human, Refinery, new(8, 34));
+        world.AddBuilding(human, Barracks, new(5, 30));
+        world.AddBuilding(human, Factory, new(8, 39));
         world.AddUnit(human, Harvester, new(13, 34));
         world.AddUnit(human, Harvester, new(13, 36));
         for (int i = 0; i < 4; i++) world.AddUnit(human, Tank, new(9 + 2 * i, 30));

@@ -30,7 +30,7 @@ public partial class Overlay : Control
             label.MouseFilter = MouseFilterEnum.Ignore;
             AddChild(label);
         }
-        help.Text = "Left: select (drag for a group, Shift adds)   Right: move / attack / harvest   H: harvest   X: stop\n" +
+        help.Text = "Left: select (drag for a group, Shift adds)   Right: move / attack / harvest   H: harvest   X: stop   Building: 1-9 train, right click sets rally point\n" +
                     "WASD, arrows or edge: pan   Wheel: zoom   Q/E or middle drag: turn   Space: pause   +/-: speed   R: restart";
         help.AddThemeFontSizeOverride("font_size", 13);
         help.SetAnchorsAndOffsetsPreset(LayoutPreset.BottomLeft, LayoutPresetMode.Minsize, 10);
@@ -70,6 +70,16 @@ public partial class Overlay : Control
             DrawRect(new Rect2(corner - Vector2.One, new Vector2(width + 2, 6)), selected ? Colors.White : Colors.Black);
             DrawRect(new Rect2(corner, new Vector2(width, 4)), new Color(0.15f, 0.15f, 0.15f));
             DrawRect(new Rect2(corner, new Vector2(width * part, 4)), part > 0.5f ? Colors.LimeGreen : part > 0.25f ? Colors.Orange : Colors.Red);
+        }
+
+        if (Game.SelectedBuilding is { Rally: { } rally } home)
+        {
+            Vector3 start = EntityView.PositionOf(home), end = new(rally.X + 0.5f, 0, rally.Y + 0.5f);
+            if (!camera.IsPositionBehind(start) && !camera.IsPositionBehind(end))
+            {
+                DrawDashedLine(camera.UnprojectPosition(start), camera.UnprojectPosition(end), new Color(0.5f, 1f, 0.4f, 0.8f), 2f, 8f);
+                DrawCircle(camera.UnprojectPosition(end), 6f, new Color(0.5f, 1f, 0.4f));
+            }
         }
 
         if (SelectionBox is { } box)

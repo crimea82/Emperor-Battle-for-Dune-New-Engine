@@ -27,15 +27,17 @@ Handoff steps 1-4 are done.
 xanlib's tests: 74 passed, 1 skipped (these do not use real game files).
 
 The simulation has terrain rules, A* pathfinding, movement with tile occupancy, building placement,
-move/attack/harvest/stop orders, the harvester loop, combat and a state hash. It has no production or map loading yet.
+move/attack/harvest/stop orders, the harvester loop, combat, unit production with rally points and a state hash.
+Buildings cannot be constructed during a game yet, and there is no map loading.
 C# and Godot 4 are confirmed by the user, provided everything runs on Linux.
 
 Known limits:
 - Terrain rules and costs come from CorrinoEngine and are not checked against the game.
-- Harvester, unit, weapon and credit numbers are placeholders.
+- Prices are paid gradually during production; whether Emperor does the same is not checked.
+- Harvester, unit, weapon, price and credit numbers are placeholders.
 - Two units meeting in a corridor one tile wide block each other until a move order gives up.
 - Shots hit instantly: no projectiles, splash, turning or line of sight. Units fire only when standing still.
 - Every other player is an enemy; there are no alliances.
 - Determinism is tested within one process, not yet across machines.
 
-Next: production and base building or an enemy AI, then the XBF round-trip and importer once the ISOs are available.
+Next: base building and an enemy AI, then the XBF round-trip and importer once the ISOs are available.

@@ -38,6 +38,8 @@ public partial class SelfTest : Node
         Shot("1-start");
         Check("the help text is on screen", GetViewport().GetVisibleRect().Encloses(game.Overlay.HelpArea));
 
+        await Production();
+
         var army = game.World.Units.Where(u => u.Owner == Scenario.Human && !u.Type.IsHarvester).ToList();
         var points = army.Select(u => game.ScreenPosition(ViewOf(u))).ToList();
         var from = new Vector2(points.Min(p => p.X) - 15, points.Min(p => p.Y) - 15);
@@ -90,8 +92,9 @@ public partial class SelfTest : Node
         float before = game.Rig.Distance;
         for (int i = 0; i < 12; i++) Click(MouseButton.WheelDown, new Vector2(400, 300));
         Check("the wheel zooms", game.Rig.Distance > before);
-        await Until(() => game.World.Players[Scenario.Human].Credits > 1000, 60);
-        Check("harvesting earns credits", game.World.Players[Scenario.Human].Credits > 1000);
+        long earned = game.World.Players[Scenario.Human].Credits;
+        await Until(() => game.World.Players[Scenario.Human].Credits > earned, 60);
+        Check("harvesting earns credits", game.World.Players[Scenario.Human].Credits > earned);
         game.Rig.LookAtGround(24, 26);
         await Seconds(0.3);
         Shot("5-overview");
@@ -115,6 +118,47 @@ public partial class SelfTest : Node
         await Seconds(0.3);
         Check("R restarts", game.Overlay.Banner == "" && game.World.Units.Any(u => u.Owner == Scenario.Enemy) && game.Views.Count() == game.World.Units.Count + game.World.Buildings.Count);
         GD.Print($"fps {Engine.GetFramesPerSecond()}, tick {game.World.Tick}");
+    }
+
+    private async Task Production()
+    {
+        long credits = game.World.Players[Scenario.Human].Credits;
+        Building barracks = game.World.Buildings.First(b => b.Owner == Scenario.Human && b.Type == Scenario.Barracks);
+        Building factory = game.World.Buildings.First(b => b.Owner == Scenario.Human && b.Type == Scenario.Factory);
+        int units = game.World.Units.Count;
+
+        Click(MouseButton.Left, game.ScreenPosition(ViewOf(factory)));
+        await Seconds(0.3);
+        Check("clicking the factory opens its build panel", game.SelectedBuilding == factory && game.Panel.Visible && game.Panel.Buttons.Count == 2);
+        Check("the build panel is on screen", GetViewport().GetVisibleRect().Encloses(game.Panel.GetGlobalRect()));
+        float tall = game.Panel.Size.Y;
+        Vector2 harvesterButton = game.Panel.Buttons[1].GetGlobalRect().GetCenter();
+        Click(MouseButton.Left, harvesterButton);
+        await Until(() => factory.Queue.Count == 1, 2);
+        Check("a click on a button queues a unit", factory.Queue.SequenceEqual(new[] { 1 }));
+        await Seconds(0.3);
+        Click(MouseButton.Right, harvesterButton);
+        await Until(() => factory.Queue.Count == 0, 2);
+        Check("a right click cancels it with a refund", factory.Queue.Count == 0 && game.World.Players[Scenario.Human].Credits == credits);
+        Check("clicking the panel keeps the selection", game.SelectedBuilding == factory);
+
+        Click(MouseButton.Left, game.ScreenPosition(ViewOf(barracks)));
+        await Seconds(0.3);
+        Check("another building shows its own list", game.SelectedBuilding == barracks && game.Panel.Buttons.Count == 1);
+        Check("the panel shrinks to fit", game.Panel.Size.Y < tall);
+        Click(MouseButton.Right, ScreenOf(8.5f, 27.5f));
+        for (int i = 0; i < 2; i++) Push(new InputEventKey { Keycode = Key.Key1, Pressed = true });
+        await Until(() => barracks.Progress > 30, 5);
+        Shot("1b-production");
+        Check("a right click sets the rally point", barracks.Rally == new Cell(8, 27));
+        game.Speed = 4;
+        await Until(() => game.World.Units.Count == units + 2, 20);
+        var recruits = game.World.Units.Where(u => u.Owner == Scenario.Human).TakeLast(2).ToList();
+        await Until(() => recruits.All(u => u.Activity == Activity.Idle), 20);
+        game.Speed = 1;
+        Check("the number key trains units", game.World.Units.Count == units + 2 && recruits.All(u => u.Type == Scenario.Infantry));
+        Check("recruits gather at the rally point", recruits.All(u => Math.Abs(u.Cell.X - 8) <= 1 && Math.Abs(u.Cell.Y - 27) <= 1));
+        await Seconds(0.3);
     }
 
     private EntityView ViewOf(Entity e) => game.Views.First(v => v.Entity == e);

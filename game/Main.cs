@@ -33,6 +33,9 @@ public partial class Main : Node3D
     public double Speed { get; set; } = 1;
     public int ShotCount { get; private set; }
 
+    public BuildPanel Panel { get; } = new();
+    public Building? SelectedBuilding => World.Buildings.FirstOrDefault(b => selection.Contains(b.Id));
+
     public bool IsSelected(int id) => selection.Contains(id);
 
     public override void _Ready()
@@ -62,6 +65,8 @@ public partial class Main : Node3D
         AddChild(layer);
         overlay.Game = this;
         layer.AddChild(overlay);
+        Panel.Game = this;
+        layer.AddChild(Panel);
         Restart();
 
         foreach (string arg in OS.GetCmdlineUserArgs())
@@ -170,6 +175,8 @@ public partial class Main : Node3D
             Unit u = units[0];
             text += $"\n{u.Type.Name}  {u.Health}/{u.Type.MaxHealth}  {u.Activity}" + (u.Type.IsHarvester ? $"  spice {u.Cargo}/{u.Type.SpiceCapacity}" : "");
         }
+        else if (SelectedBuilding is { } building)
+            text += $"\n{building.Type.Name}  {building.Health}/{building.Type.MaxHealth}";
         else if (units.Count > 1)
             text += "\n" + string.Join(", ", units.GroupBy(u => u.Type.Name).Select(g => $"{g.Count()} {g.Key}"));
         return text;
@@ -177,13 +184,11 @@ public partial class Main : Node3D
 
     // ---- Input ----
 
-    public override void _UnhandledInput(InputEvent e)
+    /// <summary>A drag that began on the map is followed here, before the panel can swallow its end.</summary>
+    public override void _Input(InputEvent e)
     {
         switch (e)
         {
-            case InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: true } button:
-                dragStart = button.Position;
-                break;
             case InputEventMouseMotion motion when dragStart is { } start:
                 overlay.SelectionBox = start.DistanceTo(motion.Position) > ClickPixels ? BoxBetween(start, motion.Position) : null;
                 break;
@@ -191,6 +196,17 @@ public partial class Main : Node3D
                 Select(start, button.Position, button.ShiftPressed);
                 dragStart = null;
                 overlay.SelectionBox = null;
+                GetViewport().SetInputAsHandled();
+                break;
+        }
+    }
+
+    public override void _UnhandledInput(InputEvent e)
+    {
+        switch (e)
+        {
+            case InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: true } button:
+                dragStart = button.Position;
                 break;
             case InputEventMouseButton { ButtonIndex: MouseButton.Right, Pressed: true } button:
                 Order(button.Position);
@@ -215,7 +231,18 @@ public partial class Main : Node3D
             case Key.Equal or Key.Plus or Key.KpAdd: Speed = Math.Min(8, Speed * 2); break;
             case Key.Minus or Key.KpSubtract: Speed = Math.Max(0.5, Speed / 2); break;
             case Key.R: Restart(); break;
+            case >= Key.Key1 and <= Key.Key9: Train((int)(key - Key.Key1)); break;
         }
+    }
+
+    public void Train(int item)
+    {
+        if (SelectedBuilding is { } b) commands.Add(new TrainCommand(Scenario.Human, b.Id, item));
+    }
+
+    public void CancelTrain(int item)
+    {
+        if (SelectedBuilding is { } b) commands.Add(new CancelTrainCommand(Scenario.Human, b.Id, item));
     }
 
     private IEnumerable<Unit> Selected() => World.Units.Where(u => selection.Contains(u.Id));
@@ -233,14 +260,24 @@ public partial class Main : Node3D
                     box.HasPoint(ScreenPosition(view)))
                     selection.Add(view.Entity.Id);
         }
-        else if (EntityAt(to) is Unit { Owner: Scenario.Human } unit && !selection.Add(unit.Id) && add)
-            selection.Remove(unit.Id);
+        else if (EntityAt(to) is { Owner: Scenario.Human } entity)
+        {
+            // Buildings are only ever selected alone.
+            if (entity is Building || SelectedBuilding != null) selection.Clear();
+            if (!selection.Add(entity.Id) && add) selection.Remove(entity.Id);
+        }
+        if (selection.Count > 1 && SelectedBuilding is { } building) selection.Remove(building.Id);
         foreach (EntityView view in views.Values) view.Selected = selection.Contains(view.Entity.Id);
     }
 
     private void Order(Vector2 screen)
     {
         var units = Selected().ToList();
+        if (SelectedBuilding is { Type.Produces: not null } building && CellAt(screen) is { } rally)
+        {
+            commands.Add(new RallyCommand(Scenario.Human, building.Id, rally));
+            return;
+        }
         if (units.Count == 0) return;
         if (EntityAt(screen) is { } target && target.Owner != Scenario.Human)
         {

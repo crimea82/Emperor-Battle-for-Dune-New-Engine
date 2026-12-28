@@ -47,8 +47,15 @@ public partial class EntityView : Node3D
             case Building b:
                 float w = b.Type.Width, d = b.Type.Height;
                 Box(new(w - 0.15f, 0.8f, d - 0.15f), new(0, 0.4f, 0), colour);
-                Box(new(w * 0.45f, 0.6f, d * 0.6f), new(-w * 0.2f, 1.1f, 0), dark);
-                Part(new CylinderMesh { TopRadius = 0.3f, BottomRadius = 0.35f, Height = 1.3f }, new(w * 0.28f, 1.2f, 0), metal);
+                if (b.Type.Dock != null) // refinery: silo
+                {
+                    Box(new(w * 0.45f, 0.6f, d * 0.6f), new(-w * 0.2f, 1.1f, 0), dark);
+                    Part(new CylinderMesh { TopRadius = 0.3f, BottomRadius = 0.35f, Height = 1.3f }, new(w * 0.28f, 1.2f, 0), metal);
+                }
+                else // anything that builds units: a long roof
+                    Box(new(w * 0.8f, 0.45f, d * 0.45f), new(0, 1.0f, -d * 0.15f), dark);
+                if (b.Type.Exit is { } exit)
+                    Box(new(0.75f, 0.6f, 0.1f), new(exit.X + 0.5f - w / 2, 0.3f, d / 2 - 0.05f), metal);
                 Top = 2f;
                 radius = 0f; // a building is marked by its health bar
                 break;

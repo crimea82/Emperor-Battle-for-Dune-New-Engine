@@ -1,8 +1,18 @@
 namespace Emperor.Sim;
 
 /// <summary>Player input. The only way to change a running world, so a game is its setup plus its command log.</summary>
-public abstract record Command(int Player, int Unit);
-public sealed record MoveCommand(int Player, int Unit, Cell Goal) : Command(Player, Unit);
-public sealed record AttackCommand(int Player, int Unit, int Target) : Command(Player, Unit);
-public sealed record HarvestCommand(int Player, int Unit) : Command(Player, Unit);
-public sealed record StopCommand(int Player, int Unit) : Command(Player, Unit);
+public abstract record Command(int Player);
+
+public abstract record UnitCommand(int Player, int Unit) : Command(Player);
+public sealed record MoveCommand(int Player, int Unit, Cell Goal) : UnitCommand(Player, Unit);
+public sealed record AttackCommand(int Player, int Unit, int Target) : UnitCommand(Player, Unit);
+public sealed record HarvestCommand(int Player, int Unit) : UnitCommand(Player, Unit);
+public sealed record StopCommand(int Player, int Unit) : UnitCommand(Player, Unit);
+
+public abstract record BuildingCommand(int Player, int Building) : Command(Player);
+/// <param name="Item">Index into the building type's <see cref="BuildingType.Produces"/> list.</param>
+public sealed record TrainCommand(int Player, int Building, int Item) : BuildingCommand(Player, Building);
+/// <summary>Removes the last queued unit of this kind and refunds what was paid for it.</summary>
+public sealed record CancelTrainCommand(int Player, int Building, int Item) : BuildingCommand(Player, Building);
+/// <summary>Where new units go; null to leave them at the exit.</summary>
+public sealed record RallyCommand(int Player, int Building, Cell? Goal) : BuildingCommand(Player, Building);
