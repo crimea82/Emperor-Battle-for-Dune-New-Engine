@@ -1,0 +1,87 @@
+namespace Emperor.Sim;
+
+/// <param name="Speed">Distance per tick on cost-100 terrain; a tile is <see cref="World.CellSize"/> across.</param>
+/// <param name="SpiceCapacity">Zero for anything that is not a harvester.</param>
+public sealed record UnitType(string Name, MoveClass MoveClass, int Speed,
+    int SpiceCapacity = 0, int HarvestPerTick = 0, int UnloadPerTick = 0,
+    int MaxHealth = 100, string Armour = "None", Weapon? Weapon = null)
+{
+    public bool IsHarvester => SpiceCapacity > 0;
+}
+
+/// <param name="Dock">Where harvesters unload, relative to the top-left tile; must lie outside the footprint.</param>
+public sealed record BuildingType(string Name, int Width, int Height, Cell? Dock = null,
+    int MaxHealth = 1000, string Armour = "Building");
+
+public enum Activity : byte { Idle, Moving, SeekingSpice, Harvesting, Returning, Unloading, Attacking }
+
+public sealed class Player
+{
+    public required int Id { get; init; }
+    public long Credits { get; internal set; }
+}
+
+/// <summary>Anything that can be shot at.</summary>
+public abstract class Entity
+{
+    public required int Id { get; init; }
+    public required int Owner { get; init; }
+    public int Health { get; internal set; }
+    public abstract string Armour { get; }
+}
+
+public sealed class Building : Entity
+{
+    public override string Armour => Type.Armour;
+    public required BuildingType Type { get; init; }
+    public required Cell Origin { get; init; }
+    public Cell? DockCell => Type.Dock is { } d ? new Cell(Origin.X + d.X, Origin.Y + d.Y) : null;
+}
+
+public sealed class Unit : Entity
+{
+    public override string Armour => Type.Armour;
+    public required UnitType Type { get; init; }
+
+    /// <summary>The tile the unit stands on, or is leaving while <see cref="NextCell"/> is set.</summary>
+    public Cell Cell { get; internal set; }
+    public Cell? NextCell { get; internal set; }
+    /// <summary>Distance covered from Cell towards NextCell, out of <see cref="StepLength"/>.</summary>
+    public int Progress { get; internal set; }
+    public Activity Activity { get; internal set; }
+    public int Cargo { get; internal set; }
+    /// <summary>Destination tile of the current activity.</summary>
+    public Cell? Target { get; internal set; }
+
+    internal List<Cell> Path { get; set; } = new();
+    internal int PathIndex { get; set; }
+    internal int BlockedTicks { get; set; }
+    /// <summary>Harvester keeps working on its own until given another order.</summary>
+    internal bool AutoHarvest { get; set; }
+    internal int RetryIn { get; set; }
+    /// <summary>Id of the entity under attack, 0 = none.</summary>
+    public int AttackTarget { get; internal set; }
+    /// <summary>True when ordered to attack; false when merely shooting at what came into range.</summary>
+    internal bool Pursue { get; set; }
+    /// <summary>Ticks until the weapon can fire again.</summary>
+    public int Reload { get; internal set; }
+
+    /// <summary>Where the next path has to start: a step in progress is always finished.</summary>
+    internal Cell PathStart => NextCell ?? Cell;
+    internal bool HasPath => PathIndex < Path.Count;
+
+    public int StepLength => NextCell is { } n && n.X != Cell.X && n.Y != Cell.Y
+        ? World.CellSize * Pathfinder.Diagonal / 100 : World.CellSize;
+
+    /// <summary>Position in fixed-point map units (tile centre = tile * CellSize + CellSize / 2).</summary>
+    public (int X, int Y) Position
+    {
+        get
+        {
+            int x = Cell.X * World.CellSize + World.CellSize / 2, y = Cell.Y * World.CellSize + World.CellSize / 2;
+            if (NextCell is not { } n) return (x, y);
+            int along = World.CellSize * Progress / StepLength;
+            return (x + (n.X - Cell.X) * along, y + (n.Y - Cell.Y) * along);
+        }
+    }
+}

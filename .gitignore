@@ -1,0 +1,31 @@
+# Build output
+bin/
+obj/
+TestResults/
+.vs/
+.idea/
+*.user
+
+# Godot
+.godot/
+
+# Local tools and third-party clones
+/reference/
+/tools/
+/.venv*/
+
+# Original game files must never be committed
+/gamedata/
+*.iso
+*.bin
+*.cue
+*.mdf
+*.mds
+*.xbf
+*.XBF
+*.rfh
+*.RFH
+*.rfd
+*.RFD
+*.bag
+*.BAG

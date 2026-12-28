@@ -1,0 +1,16 @@
+namespace Emperor.Sim;
+
+/// <param name="Range">In fixed-point map units; a tile is <see cref="World.CellSize"/> across.</param>
+/// <param name="ReloadTicks">Ticks from one shot to the next.</param>
+/// <param name="ArmourPercent">Percent of damage dealt per armour name; armour not listed takes 100.</param>
+public sealed record Weapon(string Name, int Damage, int Range, int ReloadTicks,
+    bool HitsGround = true, bool HitsAir = false, IReadOnlyDictionary<string, int>? ArmourPercent = null)
+{
+    public int DamageTo(string armour) =>
+        ArmourPercent != null && ArmourPercent.TryGetValue(armour, out int percent) ? Damage * percent / 100 : Damage;
+}
+
+/// <summary>What happened during the last tick, for effects and sound. Output only: never read by the simulation.</summary>
+public abstract record SimEvent;
+public sealed record ShotFired(int Attacker, int Target) : SimEvent;
+public sealed record Destroyed(Entity Entity) : SimEvent;
