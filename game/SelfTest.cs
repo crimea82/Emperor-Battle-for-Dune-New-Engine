@@ -151,6 +151,7 @@ public partial class SelfTest : Node
         World world = game.World;
         Check("original types are used", world.Units.Any(u => u.Type.Name == "ATTrike") && world.Buildings.Any(b => b.Type.Name == "HKFactory"));
         Check("the ground has height", !game.Heights.IsFlat);
+        Check("the original ground is drawn", game.MapView.Ground is { Mesh: ArrayMesh { } m } && m.GetSurfaceCount() > 10);
         Check("everything has its original model", game.Views.All(v => v.Model != null));
         foreach (string name in new[] { "ATTrike", "ATInfantry", "Harvester", "ATConYard", "HKFactory", "HKBuzzsaw" })
         {
@@ -360,6 +361,14 @@ public partial class SelfTest : Node
         Check("the new base earns credits", me.Credits > credits);
         game.Speed = 1;
         Shot("18-base");
+        if (!Main.HasGameData) return;
+        foreach (string map in new[] { "M1", "M14", "M24" }) // other light and other ground
+        {
+            game.Load(map);
+            game.Rig.Distance = 60;
+            await Seconds(0.5);
+            Shot("19-map-" + map);
+        }
     }
 
     private async Task Production()

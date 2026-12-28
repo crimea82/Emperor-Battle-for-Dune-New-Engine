@@ -47,12 +47,17 @@ Findings from the real files:
 - Pure blue in textures marked `=` takes the player's colour, magenta is see-through, `!` marks glowing ones. Parts named `#...` are
   helpers and `?...` appear only in special states. These readings are inferred from how the models look.
 - Vertex animations come with a table that says which shape belongs to which frame; the numbers in front of the shapes do not.
+- The ground: a map's `test.xbf` holds, behind its records, a normal model of the terrain with repeating textures (32 units per tile,
+  rows of tiles towards -Z). `test.CPT` is a 2048 x 2048 DXT3 tint and `texture.dat` a shade picture of the same size, both 8 pixels per
+  tile. Colour = texture * mix(white, tint, tint alpha) * (ambient + sun * (1 - shade)). `test.CPF` is the finished ground without the
+  texture at 1 pixel per tile; the formula matches it within about 10% for all 22 different light setups.
+- `test.lit`: direction to the sun, ambient and sun colour for objects, then the same two for the ground (some files leave part of it out).
 - Building footprints are drawn in `Occupy` rows. We treat `b` as solid and s, d, p, n as open; that reading is a guess.
 
 ## Status, 2026-12-28
 
 Playable on the original multiplayer maps with the original unit, weapon and building values, as Atreides against a Harkonnen computer,
-with the original animated models. Both sides start
+with the original animated models, terrain and light. Both sides start
 with a construction yard, a few soldiers and 5000 credits (`./play.sh --base` starts with a whole base). The computer can play itself on all 34 multiplayer maps;
 20 of those matches have a winner within 20 minutes, in the others the defences hold. The computer
 opponent builds its base, harvests, replaces lost harvesters, builds an army, defends its base and attacks in growing waves.
@@ -70,7 +75,8 @@ Known limits:
   projectiles are missing, and only the most detailed version is drawn. Parts with separate rotation/scale/move keys stay still.
   Vertex animation jumps from shape to shape instead of blending.
 - Some types have no `_H0` model in the archives read so far (silos, `HKRepairPad`, `ORHelipad`); they keep placeholder shapes.
-- The ground still uses plain colours instead of the original textures.
+- How spice looks is our own: an orange tint made with `spicetga_32.tga`. Spice mounds, dust and fog are not shown, and some terrain
+  faces carry flags that we do not understand and ignore.
 - Movement costs per terrain come from CorrinoEngine and are not checked against the game.
 - Not used from the original rules yet: tech levels, upgrades (what needs an upgraded building is available at once), promotions, flying units, second weapons, blast radius, abilities.
 - The harvesting rate, starting units and starting credits are ours; the original starts with a construction vehicle, which does not

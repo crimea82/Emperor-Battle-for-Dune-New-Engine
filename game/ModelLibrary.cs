@@ -72,6 +72,24 @@ public sealed class ModelLibrary
         return models[(type, player, state)] = data;
     }
 
+    /// <summary>A plain texture of the original by name, or null if it is missing or broken.</summary>
+    public Texture2D? Texture(string name)
+    {
+        if (!textureFiles.TryGetValue(name, out string? file)) return null;
+        try
+        {
+            TgaImage picture = TgaImage.Parse(File.ReadAllBytes(file));
+            var image = Image.CreateFromData(picture.Width, picture.Height, false, Image.Format.Rgba8, picture.Rgba);
+            image.GenerateMipmaps();
+            return ImageTexture.CreateFromImage(image);
+        }
+        catch (InvalidDataException e)
+        {
+            GD.PushWarning($"{file}: {e.Message}");
+            return null;
+        }
+    }
+
     private ModelData Build(XbfModel model, int player)
     {
         var parts = new List<ModelPart>();

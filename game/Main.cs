@@ -23,6 +23,8 @@ public partial class Main : Node3D
     private readonly Overlay overlay = new();
     private readonly Node3D scene = new();
     private MapView mapView = null!;
+    private Godot.Environment surroundings = null!;
+    private DirectionalLight3D sun = null!;
     private double pending;
     private Vector2? dragStart;
     private Vector2 mouse;
@@ -39,6 +41,7 @@ public partial class Main : Node3D
     public BuildingType? Placing => World.Buildings.FirstOrDefault(b => b.Id == placingYard)?.Ready;
     private ModelLibrary? models;
     public ModelLibrary? Models => models;
+    public MapView MapView => mapView;
     public void Issue(Command command) => commands.Add(command);
     /// <summary>The unit that last fell over, still in the scene for a moment.</summary>
     public EntityView? Fallen { get; private set; }
@@ -66,20 +69,15 @@ public partial class Main : Node3D
     {
         AddChild(new WorldEnvironment
         {
-            Environment = new Godot.Environment
+            Environment = surroundings = new Godot.Environment
             {
                 BackgroundMode = Godot.Environment.BGMode.Color,
                 BackgroundColor = new Color(0.10f, 0.08f, 0.07f),
                 AmbientLightSource = Godot.Environment.AmbientSource.Color,
-                AmbientLightColor = new Color(0.75f, 0.70f, 0.72f),
-                AmbientLightEnergy = 0.4f,
             },
         });
-        AddChild(new DirectionalLight3D
+        AddChild(sun = new DirectionalLight3D
         {
-            Rotation = new Vector3(-0.95f, 0.7f, 0),
-            LightColor = new Color(1f, 0.94f, 0.82f),
-            LightEnergy = 0.75f,
             ShadowEnabled = true,
             DirectionalShadowMaxDistance = 110f,
         });
@@ -123,6 +121,8 @@ public partial class Main : Node3D
         placingYard = 0;
         overlay.Banner = "";
         Cell start;
+        GroundView? ground = null;
+        MapLight? light = null;
         if (MapId == BuiltIn)
         {
             World = Scenario.Create();
@@ -139,14 +139,41 @@ public partial class Main : Node3D
             Heights = new HeightField(World.Map.Width, World.Map.Height, game.Map.Heights);
             Opponent = new ComputerPlayer(Scenario.Enemy, OriginalSkirmish.Computer);
             start = game.Starts[Scenario.Human];
+            try
+            {
+                if (models != null && MapGround.Load(game.Folder) is { } look)
+                {
+                    ground = new GroundView(World.Map, look, models.Texture);
+                    light = look.Light;
+                }
+            }
+            catch (InvalidDataException e)
+            {
+                GD.PushWarning($"{MapId}: {e.Message} Drawing plain ground.");
+            }
             rig.Distance = 48;
         }
-        mapView = new MapView(World.Map, Heights);
+        SetLight(light);
+        mapView = new MapView(World.Map, Heights, ground);
         scene.AddChild(mapView);
         SyncViews();
         rig.MapSize = new Vector2(World.Map.Width, World.Map.Height);
         rig.Heights = Heights;
         rig.LookAtGround(start.X, start.Y);
+    }
+
+    /// <summary>The map's own light for units and buildings, or a neutral one.</summary>
+    private void SetLight(MapLight? light)
+    {
+        var towards = light == null ? new Vector3(0.55f, 1.05f, 0.65f) : new Vector3(light.ToSun.X, light.ToSun.Y, -light.ToSun.Z);
+        sun.LookAtFromPosition(towards, Vector3.Zero, Math.Abs(towards.Normalized().Y) > 0.99f ? Vector3.Right : Vector3.Up);
+        sun.LightColor = light == null ? new Color(1f, 0.94f, 0.82f) : ToColour(light.Sun);
+        sun.LightEnergy = light == null ? 0.75f : 1f;
+        surroundings.AmbientLightColor = light == null ? new Color(0.75f, 0.70f, 0.72f) : ToColour(light.Ambient);
+        surroundings.BackgroundColor = light == null ? new Color(0.10f, 0.08f, 0.07f) : Colors.Black; // the original's edges fade to black
+        surroundings.AmbientLightEnergy = light == null ? 0.4f : 1f;
+
+        static Color ToColour(System.Numerics.Vector3 c) => new(c.X / 255f, c.Y / 255f, c.Z / 255f);
     }
 
     // ---- Simulation and drawing ----

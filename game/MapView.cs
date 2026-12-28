@@ -13,7 +13,10 @@ public partial class MapView : Node3D
     private long shownSpice = -1;
     private int fullTile = 1;
 
-    public MapView(GridMap map, HeightField heights) => (this.map, this.heights) = (map, heights);
+    /// <summary>The original ground, when the map has one.</summary>
+    public GroundView? Ground { get; }
+
+    public MapView(GridMap map, HeightField heights, GroundView? ground = null) => (this.map, this.heights, Ground) = (map, heights, ground);
 
     // Godot needs a parameterless constructor to be able to reload scripts.
     public MapView() : this(new GridMap(1, 1, new Terrain[1], new int[1]), new HeightField(1, 1)) { }
@@ -39,6 +42,11 @@ public partial class MapView : Node3D
 
     public override void _Ready()
     {
+        if (Ground != null)
+        {
+            AddChild(Ground);
+            return;
+        }
         AddChild(new MeshInstance3D { Mesh = heights.IsFlat ? BuildTerrain() : BuildHills() });
 
         var crystal = new CylinderMesh { TopRadius = 0f, BottomRadius = 0.42f, Height = 0.35f, RadialSegments = 6, Rings = 1 };
@@ -54,6 +62,11 @@ public partial class MapView : Node3D
         long total = map.TotalSpice();
         if (total == shownSpice) return;
         shownSpice = total;
+        if (Ground != null)
+        {
+            Ground.RefreshSpice();
+            return;
+        }
         int full = 1;
         for (int i = 0; i < map.CellCount; i++) full = Math.Max(full, map.SpiceAt(map.CellAt(i)));
         fullTile = Math.Max(fullTile, full);

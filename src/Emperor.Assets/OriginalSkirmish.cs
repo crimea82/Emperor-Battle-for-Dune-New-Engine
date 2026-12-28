@@ -11,6 +11,8 @@ public sealed class OriginalSkirmish
 {
     public required World World { get; init; }
     public required MapFile Map { get; init; }
+    /// <summary>The map's folder.</summary>
+    public required string Folder { get; init; }
     public required string Name { get; init; }
     public required IReadOnlyList<Cell> Starts { get; init; }
 
@@ -54,7 +56,7 @@ public sealed class OriginalSkirmish
             foreach (string unit in (fullBase ? new[] { "Harvester", "Harvester" } : []).Concat(escorts[i]))
                 Place(world, player, rules.Unit(unit), starts[i]);
         }
-        return new OriginalSkirmish { World = world, Map = file, Name = Path.GetFileName(folder), Starts = starts };
+        return new OriginalSkirmish { World = world, Map = file, Name = Path.GetFileName(folder), Folder = folder, Starts = starts };
     }
 
     private static void Place(World world, Player player, BuildingType type, Cell near)
