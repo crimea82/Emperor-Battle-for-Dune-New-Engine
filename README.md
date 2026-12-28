@@ -25,11 +25,42 @@ official godotengine/godot releases), unpacked into `tools/` or named by `$GODOT
 
 ## Original game files
 
-Kept in `gamedata/`, which git ignores. The archives' `.RFH` indexes and the smaller archives are inside `INSTALL/Game1.cab` on
-disc 1 (a normal Microsoft cabinet, `7z x` opens it); the large `.RFD` files are next to it in `INSTALL/DATA`.
+The original maps, rules, models and textures are not part of this repository and must not be added to it or passed on. Without them
+you can still play the built-in map. With your own copy of the game you can import them from its discs.
 
-    dotnet run --project src/Emperor.Import -- extract <index.RFH> <data.RFD> <target folder>
-    dotnet run --project src/Emperor.Import -- maps <folder> [picture folder]
+### Importing from your own discs
+
+You need **disc 1** only, `7z` (`sudo apt install 7zip` on Ubuntu and Debian) and about 1.7 GB of space. Nothing on the disc has to be
+installed or run. Tried with ISO images of the English version; other versions may be laid out differently.
+
+1. In the project folder, unpack the installer files from the image. Replace the path with that of your own disc 1 image:
+
+       7z x /path/to/disc1.iso -ogamedata/disc1 INSTALL -r
+
+   With a real disc, copy its `INSTALL` folder to `gamedata/disc1/INSTALL` instead.
+
+2. Unpack the cabinet that holds the archives' indexes and the smaller archives:
+
+       7z x gamedata/disc1/INSTALL/Game1.cab -ogamedata/cab
+
+3. Extract the three archives that the game uses: models and textures, maps, and rules.
+
+       dotnet run --project src/Emperor.Import -- extract gamedata/cab/data/3DDATA0001.RFH gamedata/disc1/INSTALL/DATA/3DDATA0001.RFD gamedata/extracted/3DDATA0001
+       dotnet run --project src/Emperor.Import -- extract gamedata/cab/data/MAPS0001.RFH gamedata/disc1/INSTALL/DATA/MAPS0001.RFD gamedata/extracted/MAPS0001
+       dotnet run --project src/Emperor.Import -- extract gamedata/cab/data/MODEL0001.RFH gamedata/cab/data/MODEL0001.RFD gamedata/extracted/MODEL0001
+
+   They should report 3749, 533 and 2 entries, with 0 failed.
+
+4. Check the maps. The third line from the end should say `82 maps, 0 failed`:
+
+       dotnet run --project src/Emperor.Import -- maps gamedata/extracted/MAPS0001
+
+5. Start the game with `./play.sh`. It finds the files by itself and opens map M8.
+
+Folder and file names are case-sensitive; the game looks for exactly `gamedata/extracted/3DDATA0001`, `MAPS0001` and `MODEL0001`.
+Afterwards `gamedata/disc1` and `gamedata/cab` can be deleted. Git ignores everything in `gamedata/`.
+
+### What we know about them
 
 Findings from the real files:
 - All 5,081 entries of the nine data archives extract. Compressed entries are an int32 size plus a zlib stream; plain entries have
