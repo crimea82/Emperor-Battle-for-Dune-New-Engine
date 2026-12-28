@@ -59,15 +59,15 @@ Findings from the real files:
 Playable on the original multiplayer maps with the original unit, weapon and building values, as Atreides against a Harkonnen computer,
 with the original animated models, terrain and light. Both sides start
 with a construction vehicle, a few soldiers and 5000 credits (`./play.sh --base` starts with a whole base). The computer can play itself on all 34 multiplayer maps;
-20 of those matches have a winner within 20 minutes, in the others the defences hold. The computer
-opponent builds its base, harvests, replaces lost harvesters and a lost construction yard, builds an army, defends its base and attacks in growing waves.
+21 of those matches have a winner within 20 minutes, in the others the defences hold. The computer
+opponent builds its base, harvests, replaces lost harvesters and a lost construction yard, repairs damaged buildings, builds an army, defends its base and attacks in growing waves.
 
 Handoff steps 1-4 are done.
 xanlib's tests: 74 passed, 1 skipped (these do not use real game files).
 
 The simulation has terrain rules, A* pathfinding, movement with tile occupancy, building placement,
 move/attack/harvest/stop orders, the harvester loop, combat, unit production with rally points, base construction,
-power, turrets, construction vehicles that deploy and pack up again, and a state hash.
+power, turrets, construction vehicles that deploy and pack up again, repairing and selling buildings, and a state hash.
 C# and Godot 4 are confirmed by the user, provided everything runs on Linux.
 
 Known limits:
@@ -79,10 +79,13 @@ Known limits:
   faces carry flags that we do not understand and ignore.
 - Movement costs per terrain come from CorrinoEngine and are not checked against the game.
 - Not used from the original rules yet: tech levels, upgrades (what needs an upgraded building is available at once), promotions, flying units, second weapons, blast radius, abilities.
+- Repair speed (12 health every 10 ticks) is the original `RepairRate`. Found no prices in the rules, so these are ours: a full repair costs
+  half the building's price, and selling returns half of it in proportion to health, after 3 seconds. Few original models have a `Sell`
+  animation; the others show their construction backwards. Units cannot be repaired yet.
 - The harvesting rate, starting escort and starting credits are ours.
 - Deploying and packing up take as long as the original animations (192 frames). Damage carries over in proportion; that is our guess.
 - The yard only offers buildings that do something here: windtrap, barracks, factory, refinery and turrets. No walls, extra refinery
-  pads, outpost, hangar, starport or palace. Buildings cannot be turned, sold or repaired.
+  pads, outpost, hangar, starport or palace. Buildings cannot be turned.
 - Low power stops the turrets that the original rules name (`DisableWithLowPower`). That it also halves production speed is our choice.
 - Building and placing: at most 6 tiles from an own building (`MaxBuildingPlacementTileDist`); we measure between footprints.
 - Units occupy one tile whatever their size, so large ones can overlap.
@@ -94,4 +97,4 @@ Known limits:
 - Every other player is an enemy; there are no alliances.
 - Determinism is tested within one process, not yet across machines.
 
-Next: selling and repairing, upgrades and tech levels.
+Next: upgrades and tech levels.

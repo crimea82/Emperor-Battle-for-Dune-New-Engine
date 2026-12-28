@@ -11,6 +11,8 @@ public partial class Overlay : Control
     private readonly Label status = new() { Position = new Vector2(12, 8) };
     private readonly Label help = new();
     private readonly Label banner = new();
+    private readonly Label hint = new();
+    public string Hint => hint.Visible ? hint.Text : "";
     private readonly List<(Vector3 From, Vector3 To, double Until)> shots = new();
     private double now;
 
@@ -23,7 +25,7 @@ public partial class Overlay : Control
     {
         SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         MouseFilter = MouseFilterEnum.Ignore;
-        foreach (Label label in new[] { status, help, banner })
+        foreach (Label label in new[] { status, help, banner, hint })
         {
             label.AddThemeColorOverride("font_outline_color", Colors.Black);
             label.AddThemeConstantOverride("outline_size", 5);
@@ -31,7 +33,7 @@ public partial class Overlay : Control
             AddChild(label);
         }
         help.Text = "Left: select (drag for a group, Shift adds)   Right: move / attack / harvest   H: harvest   X: stop   Building: 1-9 build, right click sets rally point   B: construction yard\n" +
-                    "Construction vehicle: F deploys it, right click with the yard selected packs it up and drives there\n" +
+                    "Construction vehicle: F deploys it, right click with the yard selected packs it up and drives there   T: repair buildings   V: sell buildings\n" +
                     "WASD, arrows or edge: pan   Wheel: zoom   Q/E or middle drag: turn   Space: pause   +/-: speed   R: restart";
         help.AddThemeFontSizeOverride("font_size", 13);
         help.SetAnchorsAndOffsetsPreset(LayoutPreset.BottomLeft, LayoutPresetMode.Minsize, 10);
@@ -48,7 +50,11 @@ public partial class Overlay : Control
     {
         now += delta;
         shots.RemoveAll(s => s.Until < now);
-        if (Game != null) status.Text = Game.StatusText();
+        if (Game != null) {
+            status.Text = Game.StatusText();
+            hint.Visible = Game.ToolHint() != null;
+            if (Game.ToolHint() is { } tool) (hint.Position, hint.Text) = (tool.At + new Vector2(18, 6), tool.Text);
+        }
         QueueRedraw();
     }
 
@@ -71,6 +77,13 @@ public partial class Overlay : Control
             DrawRect(new Rect2(corner - Vector2.One, new Vector2(width + 2, 6)), selected ? Colors.White : Colors.Black);
             DrawRect(new Rect2(corner, new Vector2(width, 4)), new Color(0.15f, 0.15f, 0.15f));
             DrawRect(new Rect2(corner, new Vector2(width * part, 4)), part > 0.5f ? Colors.LimeGreen : part > 0.25f ? Colors.Orange : Colors.Red);
+            if (view.Entity is Building { Repairing: true }) // a green cross that blinks
+            {
+                Vector2 middle = corner + new Vector2(width + 14, 2);
+                Color green = now % 1.0 < 0.6 ? Colors.LimeGreen : Colors.DarkGreen;
+                DrawRect(new Rect2(middle - new Vector2(7, 2.5f), new Vector2(14, 5)), green);
+                DrawRect(new Rect2(middle - new Vector2(2.5f, 7), new Vector2(5, 14)), green);
+            }
         }
 
         if (Game.SelectedBuilding is { Rally: { } rally } home)

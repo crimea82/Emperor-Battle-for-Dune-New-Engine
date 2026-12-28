@@ -61,6 +61,8 @@ public partial class Main : Node3D
     public int ShotCount { get; private set; }
 
     public BuildPanel Panel { get; } = new();
+    public ToolBar Tools { get; } = new();
+    public Tool Tool { get; private set; }
     public Building? SelectedBuilding => World.Buildings.FirstOrDefault(b => selection.Contains(b.Id));
 
     public bool IsSelected(int id) => selection.Contains(id);
@@ -90,6 +92,8 @@ public partial class Main : Node3D
         layer.AddChild(overlay);
         Panel.Game = this;
         layer.AddChild(Panel);
+        Tools.Game = this;
+        layer.AddChild(Tools);
 
         string? Option(string name) => OS.GetCmdlineUserArgs().FirstOrDefault(a => a.StartsWith(name))?[name.Length..];
         string? test = Option("--selftest=");
@@ -119,6 +123,7 @@ public partial class Main : Node3D
         commands.Clear();
         pending = 0;
         placingYard = 0;
+        Tool = Tool.None;
         overlay.Banner = "";
         Cell start;
         GroundView? ground = null;
@@ -297,7 +302,7 @@ public partial class Main : Node3D
                 (Deployable != u ? "" : World.CanDeploy(u) ? "  F: deploy" : "  no room to deploy here");
         }
         else if (SelectedBuilding is { } building)
-            text += $"\n{building.Type.Name}  {building.Health}/{building.Type.MaxHealth}" + (building.PackingLeft > 0 ? "  packing up" : building.SetupLeft > 0 ? "  setting up" : "");
+            text += $"\n{building.Type.Name}  {building.Health}/{building.Type.MaxHealth}" + (building.PackingLeft > 0 ? "  packing up" : building.SetupLeft > 0 ? "  setting up" : building.SellingLeft > 0 ? "  being sold" : building.Repairing ? "  repairing" : "");
         else if (units.Count > 1)
             text += "\n" + string.Join(", ", units.GroupBy(u => u.Type.Name).Select(g => $"{g.Count()} {g.Key}"));
         return text;
@@ -333,6 +338,12 @@ public partial class Main : Node3D
             case InputEventMouseButton { ButtonIndex: MouseButton.Right, Pressed: true } when Placing != null:
                 placingYard = 0; // it stays ready
                 break;
+            case InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: true } button when Tool != Tool.None:
+                UseTool(button.Position);
+                break;
+            case InputEventMouseButton { ButtonIndex: MouseButton.Right, Pressed: true } when Tool != Tool.None:
+                Tool = Tool.None;
+                break;
             case InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: true } button:
                 dragStart = button.Position;
                 break;
@@ -358,7 +369,12 @@ public partial class Main : Node3D
             case Key.F when Selected().Any(u => u.Type.Deploys):
                 foreach (Unit u in Selected().Where(u => u.Type.Deploys)) commands.Add(new DeployCommand(Scenario.Human, u.Id));
                 break;
-            case Key.Escape: placingYard = 0; break;
+            case Key.Escape:
+                placingYard = 0;
+                Tool = Tool.None;
+                break;
+            case Key.T: Toggle(Tool.Repair); break;
+            case Key.V: Toggle(Tool.Sell); break;
             case Key.B:
                 if (World.Buildings.FirstOrDefault(b => b.Owner == Scenario.Human && b.Type.Builds != null) is not { } yard)
                 {
@@ -375,6 +391,34 @@ public partial class Main : Node3D
         }
     }
 
+    public void Toggle(Tool tool)
+    {
+        Tool = Tool == tool ? Tool.None : tool;
+        placingYard = 0;
+    }
+
+    /// <summary>The building that the current tool would act on.</summary>
+    private Building? ToolTarget(Vector2 screen) => CellAt(screen) is { } cell && World.Map.BuildingAt(cell) is not 0 and var id &&
+        World.Buildings.FirstOrDefault(b => b.Id == id) is { Owner: Scenario.Human, SellingLeft: 0, PackingLeft: 0 } b ? b : null;
+
+    private void UseTool(Vector2 screen)
+    {
+        if (ToolTarget(screen) is not { } b) return;
+        commands.Add(Tool == Tool.Sell ? new SellCommand(Scenario.Human, b.Id) : new RepairCommand(Scenario.Human, b.Id, !b.Repairing));
+    }
+
+    /// <summary>Shown next to the mouse while a tool is active.</summary>
+    public (Vector2 At, string Text)? ToolHint()
+    {
+        if (Tool == Tool.None) return null;
+        string text = ToolTarget(mouse) is not { } b ? (Tool == Tool.Sell ? "Sell: choose a building" : "Repair: choose a building")
+            : Tool == Tool.Sell ? $"Sell {b.Type.Name} for {World.SaleValue(b)}"
+            : b.Repairing ? "Stop repairing"
+            : b.Health == b.Type.MaxHealth ? "Not damaged"
+            : $"Repair {b.Type.Name} for {World.RepairCost(b)}";
+        return (mouse, text);
+    }
+
     private void SelectOnly(Entity entity)
     {
         selection.Clear();
@@ -389,7 +433,11 @@ public partial class Main : Node3D
     public void Train(int item)
     {
         if (SelectedBuilding is not { } b) return;
-        if (b.Ready != null && b.Queue[0] == item) placingYard = b.Id;
+        if (b.Ready != null && b.Queue[0] == item)
+        {
+            placingYard = b.Id;
+            Tool = Tool.None;
+        }
         else commands.Add(new TrainCommand(Scenario.Human, b.Id, item));
     }
 

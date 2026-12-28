@@ -60,6 +60,13 @@ public partial class ModelView : Node3D
         Show(range.Start + (once ? Math.Min(frame, length - 1) : frame % length));
     }
 
+    /// <summary>Shows one moment of an animation, 0 = first frame, 1 = last.</summary>
+    public void Pose(string animation, float part)
+    {
+        Play(animation, once: true);
+        Show(range.Start + (int)Math.Round(Math.Clamp(part, 0f, 1f) * (range.End - range.Start)));
+    }
+
     private void Show(int frame)
     {
         if (frame == shownFrame) return;

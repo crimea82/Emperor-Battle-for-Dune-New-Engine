@@ -28,7 +28,7 @@ public partial class BuildPanel : PanelContainer
     public override void _Process(double delta)
     {
         Building? building = Game?.SelectedBuilding;
-        Visible = building is { PackingLeft: 0, Type.ItemCount: > 0 };
+        Visible = building is { PackingLeft: 0, SellingLeft: 0, Type.ItemCount: > 0 };
         if (building == null || !Visible)
         {
             shown = 0;

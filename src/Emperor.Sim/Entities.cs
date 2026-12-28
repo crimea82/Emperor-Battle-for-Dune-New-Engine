@@ -88,6 +88,9 @@ public sealed class Building : Entity
     /// <summary>Ticks until the building has turned into a vehicle, 0 = not packing.</summary>
     public int PackingLeft { get; internal set; }
     internal Cell? PackGoal { get; set; }
+    public bool Repairing { get; internal set; }
+    /// <summary>Ticks until a sold building is gone, 0 = not sold. It does nothing any more meanwhile.</summary>
+    public int SellingLeft { get; internal set; }
     /// <summary>What the turret shoots at, 0 = nothing.</summary>
     public int AttackTarget { get; internal set; }
     /// <summary>Ticks until the turret can fire again.</summary>

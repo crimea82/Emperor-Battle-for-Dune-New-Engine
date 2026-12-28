@@ -361,6 +361,7 @@ public partial class SelfTest : Node
         Check("the new base earns credits", me.Credits > credits);
         game.Speed = 1;
         Shot("18-base");
+        await RepairAndSell();
         if (!Main.HasGameData) return;
         foreach (string map in new[] { "M1", "M14", "M24" }) // other light and other ground
         {
@@ -369,6 +370,60 @@ public partial class SelfTest : Node
             await Seconds(0.5);
             Shot("19-map-" + map);
         }
+    }
+
+    /// <summary>Lets a raid damage a building, then repairs and sells with the mouse.</summary>
+    private async Task RepairAndSell()
+    {
+        World world = game.World;
+        Player me = world.Players[Scenario.Human];
+        Building plant = world.Buildings.Last(b => b.Owner == Scenario.Human && b.Type.PowerGenerated > 0);
+        var raiders = world.Units.Where(u => u.Owner == Scenario.Enemy && u.Type.Weapon != null).ToList();
+        foreach (Unit u in raiders) game.Issue(new AttackCommand(u.Owner, u.Id, plant.Id));
+        game.Speed = 8;
+        await Until(() => plant.Health < plant.Type.MaxHealth * 9 / 10, 120);
+        Cell away = world.Buildings.FirstOrDefault(b => b.Owner == Scenario.Enemy)?.ExitCell ?? new Cell(world.Map.Width / 2, world.Map.Height / 2);
+        foreach (Unit u in raiders) game.Issue(new MoveCommand(u.Owner, u.Id, away));
+        await Seconds(1);
+        game.Speed = 1;
+        Check("a raid damages the windtrap", plant.Health > 0 && plant.Health < plant.Type.MaxHealth);
+
+        game.Rig.Distance = 40;
+        game.Rig.LookAtGround(plant.Origin.X, plant.Origin.Y);
+        await Seconds(0.3);
+        Vector2 at = ScreenOf(plant.Origin.X + plant.Type.Width / 2f, plant.Origin.Y + plant.Type.Height / 2f);
+        Click(MouseButton.Left, game.Tools.ButtonFor(Tool.Repair).GetGlobalRect().GetCenter());
+        Push(new InputEventMouseMotion { Position = at, GlobalPosition = at });
+        await Seconds(0.3);
+        Check("the repair button names a price", game.Tool == Tool.Repair && game.Overlay.Hint.StartsWith("Repair "));
+        Check("the buttons are on screen and clear of the help", GetViewport().GetVisibleRect().Encloses(game.Tools.GetGlobalRect()) && !game.Tools.GetGlobalRect().Intersects(game.Overlay.HelpArea));
+        int health = plant.Health;
+        Click(MouseButton.Left, at);
+        await Until(() => plant.Repairing, 2);
+        await Seconds(1.5);
+        Check("a click repairs", plant.Health > health);
+        Shot("24-repairing");
+        game.Speed = 8;
+        await Until(() => !plant.Repairing, 60);
+        game.Speed = 1;
+        Check("repairs stop when it is whole", plant.Health == plant.Type.MaxHealth);
+
+        Push(new InputEventKey { Keycode = Key.V, Pressed = true });
+        await Seconds(0.3);
+        Check("V switches to selling", game.Tool == Tool.Sell && game.Overlay.Hint.StartsWith("Sell "));
+        Shot("25-sell");
+        EntityView view = ViewOf(plant);
+        Click(MouseButton.Left, at);
+        await Until(() => plant.SellingLeft > 0, 2);
+        await Seconds(1.2);
+        Check("a sold building is seen coming down", world.Buildings.Contains(plant) && (!Main.HasGameData || view.Leaving != null));
+        Shot("26-selling");
+        await Until(() => !world.Buildings.Contains(plant), 10);
+        await Seconds(0.3);
+        Check("then it is gone and its power too", !world.Buildings.Contains(plant) && !IsInstanceValid(view) && me.PowerGenerated == 0);
+        Click(MouseButton.Right, at);
+        await Seconds(0.2);
+        Check("a right click leaves the mode", game.Tool == Tool.None);
     }
 
     /// <summary>Deploys the starting vehicle, packs the yard up, drives off and deploys it again.</summary>

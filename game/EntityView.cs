@@ -29,6 +29,8 @@ public partial class EntityView : Node3D
     public ModelView? Rising { get; private set; }
     /// <summary>Shows a building folding up into a vehicle.</summary>
     public ModelView? Packing { get; private set; }
+    /// <summary>Shows a sold building coming down.</summary>
+    public ModelView? Leaving { get; private set; }
     private readonly ModelLibrary? models;
     private float rise = 1f; // the same for placeholder shapes, 0 to 1
 
@@ -175,6 +177,23 @@ public partial class EntityView : Node3D
         {
             rise = Math.Min(1f, rise + delta / 2f);
             body.Scale = new Vector3(1f, rise, 1f);
+        }
+        if (Entity is Building { SellingLeft: > 0 } sold)
+        {
+            float left = sold.SellingLeft / (float)World.SellTicks;
+            if (Leaving == null && Model != null && models!.For(sold.Type.Name, sold.Owner, "HC") is { } data && data.Model.Animations.ContainsKey("Construct"))
+            {
+                Leaving = models.Show(data, sold.Owner);
+                body.AddChild(Leaving);
+                Model.Visible = false;
+                Rising?.QueueFree();
+                Rising = null;
+            }
+            // Few models have an animation for this; the others are built backwards.
+            if (Leaving == null) body.Scale = new Vector3(1f, Math.Max(0.05f, left), 1f);
+            else if (Leaving.Has("Sell")) Leaving.Pose("Sell", 1f - left);
+            else Leaving.Pose("Construct", left);
+            return;
         }
         if (Entity is Building { PackingLeft: > 0 } leaving)
         {

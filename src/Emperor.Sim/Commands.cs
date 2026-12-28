@@ -18,6 +18,10 @@ public sealed record TrainCommand(int Player, int Building, int Item) : Building
 public sealed record PlaceCommand(int Player, int Building, Cell Origin) : BuildingCommand(Player, Building);
 /// <summary>Turns a construction yard back into a vehicle, which then drives to the goal. What was in production is refunded.</summary>
 public sealed record PackCommand(int Player, int Building, Cell Goal) : BuildingCommand(Player, Building);
+/// <summary>Starts or stops repairing a damaged building, which costs credits bit by bit.</summary>
+public sealed record RepairCommand(int Player, int Building, bool On) : BuildingCommand(Player, Building);
+/// <summary>Takes a building down for part of its price. Cannot be undone.</summary>
+public sealed record SellCommand(int Player, int Building) : BuildingCommand(Player, Building);
 /// <summary>Removes the last queued item of this kind and refunds what was paid for it.</summary>
 public sealed record CancelTrainCommand(int Player, int Building, int Item) : BuildingCommand(Player, Building);
 /// <summary>Where new units go; null to leave them at the exit.</summary>

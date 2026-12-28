@@ -13,6 +13,12 @@ public sealed class World
     public const int MaxPlacementDistance = 6; // tiles from an own building; MaxBuildingPlacementTileDist in the original rules
     /// <summary>For turning a vehicle into a yard or back: the length of the original animations.</summary>
     public const int DeployTicks = 191;
+    /// <summary>From the order to sell until the building is gone; our own choice.</summary>
+    public const int SellTicks = 60;
+    private const int RepairInterval = 10; // ticks between steps of a repair
+    private const int RepairStep = 12;     // health per step; RepairRate in the original rules
+    private const int RepairPercent = 50;  // of the price for a full repair; our own choice
+    private const int SellPercent = 50;    // of the price for an undamaged building; our own choice
     private const int LowPowerSlowdown = 2;    // our own choice; the original's effect on production is unknown
     private const int MaxExitDistance = 3; // how far from a blocked exit a new unit may appear, in tiles
     private const int RepathAfter = 10;   // ticks blocked before looking for a way around
@@ -128,6 +134,8 @@ public sealed class World
         DeployVehicles();
         foreach (Building building in buildings)
         {
+            if (building.SellingLeft > 0) continue;
+            if (building.Repairing && Tick % RepairInterval == 0) Repair(building);
             if (building.SetupLeft > 0) building.SetupLeft--;
             else if (building.PackingLeft == 0) Produce(building);
             if (building.OwesUnit && TryDeliver(building, building.Type.FreeUnit!)) building.OwesUnit = false;
@@ -135,6 +143,7 @@ public sealed class World
         }
         PackYards();
         ApplyHits();
+        FinishSales();
         Tick++;
     }
 
@@ -151,7 +160,20 @@ public sealed class World
     private void Apply(BuildingCommand command)
     {
         Building? building = buildings.Find(b => b.Id == command.Building);
-        if (building == null || building.Owner != command.Player || building.Type.ItemCount == 0 || building.PackingLeft > 0) return;
+        if (building == null || building.Owner != command.Player || building.PackingLeft > 0 || building.SellingLeft > 0) return;
+        switch (command)
+        {
+            case RepairCommand repair:
+                building.Repairing = repair.On && building.Health < building.Type.MaxHealth;
+                return;
+            case SellCommand:
+                ClearProduction(building);
+                building.Repairing = false;
+                building.AttackTarget = 0;
+                building.SellingLeft = SellTicks;
+                return;
+        }
+        if (building.Type.ItemCount == 0) return;
         switch (command)
         {
             case TrainCommand train when train.Item >= 0 && train.Item < building.Type.ItemCount && building.Items.Count < MaxQueue:
@@ -164,9 +186,8 @@ public sealed class World
                 AddBuilding(players[command.Player], type, place.Origin).OwesUnit = type.FreeUnit != null;
                 break;
             case PackCommand pack when building.Type.PacksInto != null && building.SetupLeft == 0 && Map.Contains(pack.Goal):
-                players[building.Owner].Credits += building.Paid;
-                building.Items.Clear();
-                building.Progress = building.Paid = 0;
+                ClearProduction(building);
+                building.Repairing = false;
                 building.PackingLeft = DeployTicks;
                 building.PackGoal = pack.Goal;
                 break;
@@ -386,6 +407,51 @@ public sealed class World
             unit.Health = Converted(yard.Health, yard.Type.MaxHealth, type.MaxHealth);
             if (pathfinder.FindPath(cell, yard.PackGoal!.Value, type.MoveClass) is { } path) SetCourse(unit, Activity.Moving, yard.PackGoal.Value, path);
             events.Add(new Transformed(yard, unit));
+        }
+    }
+
+    // ---- Repairing and selling ----
+
+    /// <summary>What repairing from nothing up to this health costs, so that the steps add up exactly.</summary>
+    private static long RepairPrice(BuildingType type, int health) => (long)type.Cost * RepairPercent * health / (100L * type.MaxHealth);
+
+    public static int RepairCost(Building b) => (int)(RepairPrice(b.Type, b.Type.MaxHealth) - RepairPrice(b.Type, b.Health));
+
+    /// <summary>What selling the building now would bring, without what is refunded from its production.</summary>
+    public static int SaleValue(Building b) => (int)((long)b.Type.Cost * SellPercent * b.Health / (100L * b.Type.MaxHealth));
+
+    /// <summary>Waits while the owner cannot pay for the next step.</summary>
+    private void Repair(Building building)
+    {
+        int health = Math.Min(building.Type.MaxHealth, building.Health + RepairStep);
+        long due = RepairPrice(building.Type, health) - RepairPrice(building.Type, building.Health);
+        Player owner = players[building.Owner];
+        if (owner.Credits < due) return;
+        owner.Credits -= due;
+        building.Health = health;
+        if (health == building.Type.MaxHealth) building.Repairing = false;
+    }
+
+    private void ClearProduction(Building building)
+    {
+        players[building.Owner].Credits += building.Paid;
+        building.Items.Clear();
+        building.Progress = building.Paid = 0;
+    }
+
+    /// <summary>Runs after the tick's damage: what is destroyed before it is gone brings nothing.</summary>
+    private void FinishSales()
+    {
+        for (int i = buildings.Count - 1; i >= 0; i--)
+        {
+            Building building = buildings[i];
+            if (building.SellingLeft == 0 || --building.SellingLeft > 0) continue;
+            int refund = SaleValue(building);
+            players[building.Owner].Credits += refund;
+            buildings.RemoveAt(i);
+            foreach (Cell c in Footprint(building.Type, building.Origin)) Map.SetBuilding(c, 0, false);
+            CountPower();
+            events.Add(new Sold(building, refund));
         }
     }
 
@@ -679,6 +745,7 @@ public sealed class World
             Add(b.Id); Add(b.Owner); Add(b.Health); Add(b.Progress); Add(b.Paid);
             AddCell(b.Origin); AddCell(b.DockCell); AddCell(b.ExitCell); AddCell(b.Rally);
             Add(b.SetupLeft); Add(b.PackingLeft); AddCell(b.PackGoal);
+            Add(b.Repairing ? 1 : 0); Add(b.SellingLeft);
             Add(b.OwesUnit ? 1 : 0); Add(b.AttackTarget); Add(b.Reload);
             Add(b.Items.Count);
             foreach (int item in b.Items) Add(item);

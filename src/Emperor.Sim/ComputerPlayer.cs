@@ -40,8 +40,23 @@ public sealed class ComputerPlayer
         long reserved = Construct(world, enemies, orders);
         Train(world, enemies, orders, reserved);
         Fight(world, enemies, orders);
+        Mend(world, orders, reserved);
         return orders;
     }
+
+    /// <summary>Repairs what is badly damaged, but only with money that nothing more urgent needs.</summary>
+    private void Mend(World world, List<Command> orders, long reserved)
+    {
+        long spare = world.Players[player].Credits - reserved;
+        foreach (Building b in world.Buildings)
+        {
+            if (b.Owner != player || b.PackingLeft > 0 || b.SellingLeft > 0) continue;
+            if (b.Repairing && spare < 0) orders.Add(new RepairCommand(player, b.Id, false));
+            else if (!b.Repairing && spare >= RepairReserve && b.Health < b.Type.MaxHealth / 4 * 3) orders.Add(new RepairCommand(player, b.Id, true));
+        }
+    }
+
+    private const int RepairReserve = 300;
 
     /// <summary>Keeps a base: power, income, then production, then turrets. Returns the money that should be left for it.</summary>
     private long Construct(World world, List<Entity> enemies, List<Command> orders)
