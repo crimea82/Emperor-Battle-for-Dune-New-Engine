@@ -5,9 +5,12 @@
     </Project>
   </Folder>
   <Folder Name="/src/">
+    <Project Path="src/Emperor.Assets/Emperor.Assets.csproj" />
+    <Project Path="src/Emperor.Import/Emperor.Import.csproj" />
     <Project Path="src/Emperor.Sim/Emperor.Sim.csproj" />
   </Folder>
   <Folder Name="/tests/">
+    <Project Path="tests/Emperor.Assets.Tests/Emperor.Assets.Tests.csproj" />
     <Project Path="tests/Emperor.Sim.Tests/Emperor.Sim.Tests.csproj" />
   </Folder>
 </Solution>
