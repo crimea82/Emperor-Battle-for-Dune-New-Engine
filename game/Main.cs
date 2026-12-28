@@ -1,0 +1,288 @@
+using Emperor.Sim;
+using Godot;
+
+namespace Emperor.Game;
+
+/// <summary>
+/// Runs the simulation at a fixed rate, draws it, and turns input into commands.
+/// Game state is only ever changed by passing commands to World.Step.
+/// </summary>
+public partial class Main : Node3D
+{
+    private const double TickSeconds = 1.0 / 25;
+    private const int MaxTicksPerFrame = 50; // slow down rather than spiral when the machine cannot keep up
+    private const float ClickPixels = 6f;
+
+    private readonly Dictionary<int, EntityView> views = new();
+    private readonly SortedSet<int> selection = new();
+    private readonly List<Command> commands = new();
+    private readonly CameraRig rig = new();
+    private readonly Overlay overlay = new();
+    private readonly Node3D scene = new();
+    private MapView mapView = null!;
+    private double pending;
+    private Vector2? dragStart;
+
+    public World World { get; private set; } = null!;
+    public Camera3D Camera => rig.Camera;
+    public CameraRig Rig => rig;
+    public Overlay Overlay => overlay;
+    public IEnumerable<EntityView> Views => views.Values;
+    public IReadOnlyCollection<int> Selection => selection;
+    public bool Paused { get; private set; }
+    public double Speed { get; set; } = 1;
+    public int ShotCount { get; private set; }
+
+    public bool IsSelected(int id) => selection.Contains(id);
+
+    public override void _Ready()
+    {
+        AddChild(new WorldEnvironment
+        {
+            Environment = new Godot.Environment
+            {
+                BackgroundMode = Godot.Environment.BGMode.Color,
+                BackgroundColor = new Color(0.10f, 0.08f, 0.07f),
+                AmbientLightSource = Godot.Environment.AmbientSource.Color,
+                AmbientLightColor = new Color(0.75f, 0.70f, 0.72f),
+                AmbientLightEnergy = 0.4f,
+            },
+        });
+        AddChild(new DirectionalLight3D
+        {
+            Rotation = new Vector3(-0.95f, 0.7f, 0),
+            LightColor = new Color(1f, 0.94f, 0.82f),
+            LightEnergy = 0.75f,
+            ShadowEnabled = true,
+            DirectionalShadowMaxDistance = 70f,
+        });
+        AddChild(scene);
+        AddChild(rig);
+        var layer = new CanvasLayer();
+        AddChild(layer);
+        overlay.Game = this;
+        layer.AddChild(overlay);
+        Restart();
+
+        foreach (string arg in OS.GetCmdlineUserArgs())
+            if (arg.StartsWith("--selftest=")) AddChild(new SelfTest(this, arg["--selftest=".Length..]));
+    }
+
+    private void Restart()
+    {
+        foreach (Node child in scene.GetChildren()) child.QueueFree();
+        views.Clear();
+        selection.Clear();
+        commands.Clear();
+        pending = 0;
+        overlay.Banner = "";
+        World = Scenario.Create();
+        mapView = new MapView(World.Map);
+        scene.AddChild(mapView);
+        SyncViews();
+        rig.MapSize = new Vector2(World.Map.Width, World.Map.Height);
+        rig.LookAtGround(14, 32);
+    }
+
+    // ---- Simulation and drawing ----
+
+    public override void _Process(double delta)
+    {
+        if (!Paused)
+        {
+            pending = Math.Min(pending + delta * Speed, MaxTicksPerFrame * TickSeconds);
+            for (; pending >= TickSeconds; pending -= TickSeconds) Tick();
+        }
+        float alpha = (float)(pending / TickSeconds);
+        foreach (EntityView view in views.Values)
+        {
+            Vector3? lookAt = view.Entity is Unit { AttackTarget: not 0 } u && views.TryGetValue(u.AttackTarget, out var target)
+                ? target.Position : null;
+            view.Draw(alpha, (float)delta, lookAt);
+        }
+    }
+
+    private void Tick()
+    {
+        World.Step(commands);
+        commands.Clear();
+        foreach (EntityView view in views.Values) view.Ticked();
+        // Events come first: they may name entities that are about to lose their view.
+        foreach (SimEvent e in World.Events)
+        {
+            if (e is ShotFired shot && views.TryGetValue(shot.Attacker, out var from) && views.TryGetValue(shot.Target, out var to))
+            {
+                ShotCount++;
+                overlay.AddShot(from.Position + Vector3.Up * from.Top * 0.55f, to.Position + Vector3.Up * to.Top * 0.5f);
+            }
+            else if (e is Destroyed destroyed && views.TryGetValue(destroyed.Entity.Id, out var view))
+                Explode(view.Position, destroyed.Entity is Building ? 2.5f : 0.9f);
+        }
+        SyncViews();
+        mapView.Refresh();
+        if (IsBeaten(Scenario.Enemy)) overlay.Banner = "Victory";
+        else if (IsBeaten(Scenario.Human)) overlay.Banner = "Defeat";
+    }
+
+    private bool IsBeaten(int player) =>
+        !World.Units.Any(u => u.Owner == player) && !World.Buildings.Any(b => b.Owner == player);
+
+    private void SyncViews()
+    {
+        var alive = new HashSet<int>();
+        foreach (Entity entity in World.Units.Cast<Entity>().Concat(World.Buildings))
+        {
+            alive.Add(entity.Id);
+            if (views.ContainsKey(entity.Id)) continue;
+            views[entity.Id] = new EntityView(entity);
+            scene.AddChild(views[entity.Id]);
+        }
+        foreach (int id in views.Keys.Where(id => !alive.Contains(id)).ToList())
+        {
+            views[id].QueueFree();
+            views.Remove(id);
+            selection.Remove(id);
+        }
+    }
+
+    private void Explode(Vector3 at, float size)
+    {
+        var material = new StandardMaterial3D
+        {
+            AlbedoColor = new Color(1f, 0.6f, 0.15f, 0.9f),
+            ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
+            Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
+        };
+        var ball = new MeshInstance3D { Mesh = new SphereMesh { Material = material }, Position = at + Vector3.Up * 0.3f, Scale = Vector3.One * 0.1f };
+        scene.AddChild(ball);
+        Tween tween = ball.CreateTween();
+        tween.TweenProperty(ball, "scale", Vector3.One * size * 2, 0.35);
+        tween.Parallel().TweenProperty(material, "albedo_color:a", 0f, 0.35);
+        tween.TweenCallback(Callable.From(ball.QueueFree));
+    }
+
+    public string StatusText()
+    {
+        string text = $"Credits: {World.Players[Scenario.Human].Credits}    Speed: {(Paused ? "paused" : $"x{Speed}")}    {Engine.GetFramesPerSecond()} fps";
+        var units = Selected().ToList();
+        if (units.Count == 1)
+        {
+            Unit u = units[0];
+            text += $"\n{u.Type.Name}  {u.Health}/{u.Type.MaxHealth}  {u.Activity}" + (u.Type.IsHarvester ? $"  spice {u.Cargo}/{u.Type.SpiceCapacity}" : "");
+        }
+        else if (units.Count > 1)
+            text += "\n" + string.Join(", ", units.GroupBy(u => u.Type.Name).Select(g => $"{g.Count()} {g.Key}"));
+        return text;
+    }
+
+    // ---- Input ----
+
+    public override void _UnhandledInput(InputEvent e)
+    {
+        switch (e)
+        {
+            case InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: true } button:
+                dragStart = button.Position;
+                break;
+            case InputEventMouseMotion motion when dragStart is { } start:
+                overlay.SelectionBox = start.DistanceTo(motion.Position) > ClickPixels ? BoxBetween(start, motion.Position) : null;
+                break;
+            case InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: false } button when dragStart is { } start:
+                Select(start, button.Position, button.ShiftPressed);
+                dragStart = null;
+                overlay.SelectionBox = null;
+                break;
+            case InputEventMouseButton { ButtonIndex: MouseButton.Right, Pressed: true } button:
+                Order(button.Position);
+                break;
+            case InputEventKey { Pressed: true, Echo: false } key:
+                PressKey(key.Keycode);
+                break;
+        }
+    }
+
+    private void PressKey(Key key)
+    {
+        switch (key)
+        {
+            case Key.H:
+                foreach (Unit u in Selected().Where(u => u.Type.IsHarvester)) commands.Add(new HarvestCommand(Scenario.Human, u.Id));
+                break;
+            case Key.X:
+                foreach (Unit u in Selected()) commands.Add(new StopCommand(Scenario.Human, u.Id));
+                break;
+            case Key.Space: Paused = !Paused; break;
+            case Key.Equal or Key.Plus or Key.KpAdd: Speed = Math.Min(8, Speed * 2); break;
+            case Key.Minus or Key.KpSubtract: Speed = Math.Max(0.5, Speed / 2); break;
+            case Key.R: Restart(); break;
+        }
+    }
+
+    private IEnumerable<Unit> Selected() => World.Units.Where(u => selection.Contains(u.Id));
+
+    private static Rect2 BoxBetween(Vector2 a, Vector2 b) => new Rect2(a, b - a).Abs();
+
+    private void Select(Vector2 from, Vector2 to, bool add)
+    {
+        if (!add) selection.Clear();
+        if (from.DistanceTo(to) > ClickPixels)
+        {
+            Rect2 box = BoxBetween(from, to);
+            foreach (EntityView view in views.Values)
+                if (view.Entity is Unit { Owner: Scenario.Human } && !Camera.IsPositionBehind(view.Position) &&
+                    box.HasPoint(ScreenPosition(view)))
+                    selection.Add(view.Entity.Id);
+        }
+        else if (EntityAt(to) is Unit { Owner: Scenario.Human } unit && !selection.Add(unit.Id) && add)
+            selection.Remove(unit.Id);
+        foreach (EntityView view in views.Values) view.Selected = selection.Contains(view.Entity.Id);
+    }
+
+    private void Order(Vector2 screen)
+    {
+        var units = Selected().ToList();
+        if (units.Count == 0) return;
+        if (EntityAt(screen) is { } target && target.Owner != Scenario.Human)
+        {
+            foreach (Unit u in units) commands.Add(new AttackCommand(Scenario.Human, u.Id, target.Id));
+            return;
+        }
+        if (CellAt(screen) is not { } cell) return;
+        if (World.Map.SpiceAt(cell) > 0)
+        {
+            foreach (Unit u in units.Where(u => u.Type.IsHarvester)) commands.Add(new HarvestCommand(Scenario.Human, u.Id));
+            units.RemoveAll(u => u.Type.IsHarvester);
+        }
+        foreach (var (unit, goal) in Formation.Spread(World.Map, units, cell))
+            commands.Add(new MoveCommand(Scenario.Human, unit.Id, goal));
+    }
+
+    public Vector2 ScreenPosition(EntityView view) => Camera.UnprojectPosition(view.Position + Vector3.Up * view.Top * 0.4f);
+
+    /// <summary>The unit drawn closest to a screen position, else the building standing there.</summary>
+    private Entity? EntityAt(Vector2 screen)
+    {
+        // Half a tile at the current zoom, but never too small to click.
+        float reach = Math.Max(14f, 0.5f * GetViewport().GetVisibleRect().Size.Y / (2f * Mathf.Tan(Mathf.DegToRad(Camera.Fov / 2)) * rig.Distance));
+        Entity? best = null;
+        foreach (EntityView view in views.Values)
+        {
+            if (view.Entity is not Unit || Camera.IsPositionBehind(view.Position)) continue;
+            float distance = ScreenPosition(view).DistanceTo(screen);
+            if (distance > reach) continue;
+            best = view.Entity;
+            reach = distance;
+        }
+        if (best != null || CellAt(screen) is not { } cell) return best;
+        int id = World.Map.BuildingAt(cell);
+        return World.Buildings.FirstOrDefault(b => b.Id == id);
+    }
+
+    private Cell? CellAt(Vector2 screen)
+    {
+        Vector3 origin = Camera.ProjectRayOrigin(screen), ray = Camera.ProjectRayNormal(screen);
+        if (new Plane(Vector3.Up, 0).IntersectsRay(origin, ray) is not { } hit) return null;
+        var cell = new Cell(Mathf.FloorToInt(hit.X), Mathf.FloorToInt(hit.Z));
+        return World.Map.Contains(cell) ? cell : null;
+    }
+}

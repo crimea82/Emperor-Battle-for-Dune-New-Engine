@@ -5,10 +5,23 @@ Licence: GPL-3.0 (see LICENSE). Needs the user's own game files; no game assets 
 
 - `src/Emperor.Sim`: deterministic simulation (fixed tick, integers only, no engine dependency)
 - `tests/Emperor.Sim.Tests`: run with `dotnet test`
+- `game/`: Godot 4.8 (.NET) display and controls; it draws simulation state and only changes it through commands
 - `reference/`: not in git; clone the third-party projects at the commits listed in the handoff
 - `docs/handoff-2026-12-28.md`: goals, decisions, map format findings
 
+## Running
+
+Needs Linux, the .NET 10 SDK and the Linux .NET build of Godot 4.8 (`Godot_v4.8-stable_mono_linux_x86_64.zip` from the
+official godotengine/godot releases), unpacked into `tools/` or named by `$GODOT`.
+
+    ./play.sh                          # build and play
+    ./play.sh --selftest=/some/folder  # play a scripted game through input events and save screenshots
+    dotnet test                        # simulation tests
+
 ## Status, 2026-12-28
+
+The first milestone is playable with placeholder shapes, a built-in map and invented stats. The enemy has no AI:
+it harvests and shoots at what comes into range.
 
 Handoff steps 1-4 are done.
 xanlib's tests: 74 passed, 1 skipped (these do not use real game files).
@@ -25,4 +38,4 @@ Known limits:
 - Every other player is an enemy; there are no alliances.
 - Determinism is tested within one process, not yet across machines.
 
-Next: the Godot display (placeholder shapes work without game files), then the XBF round-trip and importer once the ISOs are available.
+Next: production and base building or an enemy AI, then the XBF round-trip and importer once the ISOs are available.
