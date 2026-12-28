@@ -21,6 +21,9 @@ public class RulesTests
         Clerk
         [Tank] // comment
         PrimaryBuilding = Plant, Yard
+        SecondaryBuilding = Port
+        UpgradedPrimaryRequired = TRUE
+        TechLevel = 5
         Terrain = Rock, Sand
         Cost = 500
         BuildTime = 90 //was 100
@@ -69,6 +72,29 @@ public class RulesTests
         Occupy = bbb
         DeployTile = 1,1 1,0
         Health = 4000
+        PrimaryBuilding = Yard
+        UpgradeCost = 700
+        UpgradeTechLevel = 4
+        [BuildingTypes]
+        Plant
+        Hangar
+        Port
+        Museum
+        [Yard]
+        ConYard = TRUE
+        Occupy = b
+        [Hangar]
+        PrimaryBuilding = Yard
+        Occupy = b
+        Cost = 20
+        [Port]
+        PrimaryBuilding = Yard
+        SecondaryBuilding = Hangar
+        Occupy = b
+        Cost = 30
+        [Museum]
+        PrimaryBuilding = Yard
+        Occupy = b
         """;
 
     private readonly OriginalRules rules = new(RulesFile.Parse(Text.Replace("\n", "\r\n")));
@@ -85,6 +111,17 @@ public class RulesTests
         UnitType truck = rules.Unit("Truck");
         Assert.Equal((true, 700, 3), (truck.IsHarvester, truck.SpiceCapacity, truck.UnloadPerTick));
         Assert.Equal(150, rules.SpiceValue);
+    }
+
+    [Fact]
+    public void ConvertsUpgradesAndTechLevels()
+    {
+        UnitType tank = rules.Unit("Tank");
+        Assert.Equal((5, true, "Port"), (tank.TechLevel, tank.NeedsUpgrade, Assert.Single(tank.Requires!)));
+        BuildingType plant = rules.Building("Plant");
+        Assert.Equal((700, 720, 4), (plant.UpgradeCost, plant.UpgradeTicks, plant.UpgradeTechLevel));
+        // The port is needed by the tank and the hangar by the port; nothing needs the museum.
+        Assert.Equal(new[] { "Hangar", "Plant", "Port" }, rules.Building("Yard").Builds!.Select(b => b.Name).Order());
     }
 
     [Fact]

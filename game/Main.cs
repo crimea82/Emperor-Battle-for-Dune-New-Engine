@@ -37,6 +37,8 @@ public partial class Main : Node3D
     public string MapId { get; private set; } = BuiltIn;
     /// <summary>Original maps: start with a whole base instead of a construction yard.</summary>
     public bool FullBase { get; private set; }
+    /// <summary>Original maps: limits what both sides can build, 1 to 8.</summary>
+    public int TechLevel { get; private set; } = World.MaxTechLevel;
     /// <summary>The building waiting for a place under the mouse.</summary>
     public BuildingType? Placing => World.Buildings.FirstOrDefault(b => b.Id == placingYard)?.Ready;
     private ModelLibrary? models;
@@ -104,12 +106,20 @@ public partial class Main : Node3D
             GetTree().Quit(1);
             wanted = BuiltIn;
         }
-        Load(wanted, OS.GetCmdlineUserArgs().Contains("--base"));
+        int tech = World.MaxTechLevel;
+        if (Option("--tech=") is { } level && (!int.TryParse(level, out tech) || tech is < 1 or > World.MaxTechLevel))
+        {
+            GD.PrintErr($"The tech level must be 1 to {World.MaxTechLevel}, not \"{level}\".");
+            GetTree().Quit(1);
+            tech = World.MaxTechLevel;
+        }
+        Load(wanted, OS.GetCmdlineUserArgs().Contains("--base"), tech);
         if (test != null) AddChild(new SelfTest(this, test));
     }
 
-    public void Load(string mapId, bool fullBase = false)
+    public void Load(string mapId, bool fullBase = false, int techLevel = World.MaxTechLevel)
     {
+        TechLevel = techLevel;
         FullBase = fullBase;
         MapId = mapId;
         Restart();
@@ -139,7 +149,7 @@ public partial class Main : Node3D
         else
         {
             if (ModelLibrary.Available(GameData)) models ??= new ModelLibrary(GameData);
-            var game = OriginalSkirmish.Create(GameData, MapId, FullBase);
+            var game = OriginalSkirmish.Create(GameData, MapId, FullBase, TechLevel);
             World = game.World;
             Heights = new HeightField(World.Map.Width, World.Map.Height, game.Map.Heights);
             Opponent = new ComputerPlayer(Scenario.Enemy, OriginalSkirmish.Computer);
@@ -373,6 +383,7 @@ public partial class Main : Node3D
                 placingYard = 0;
                 Tool = Tool.None;
                 break;
+            case Key.U: Upgrade(true); break;
             case Key.T: Toggle(Tool.Repair); break;
             case Key.V: Toggle(Tool.Sell); break;
             case Key.B:
@@ -451,6 +462,11 @@ public partial class Main : Node3D
         if (!World.CanPlace(type, origin) || !World.IsNearBase(Scenario.Human, type, origin)) return; // keep looking for a place
         commands.Add(new PlaceCommand(Scenario.Human, placingYard, origin));
         placingYard = 0;
+    }
+
+    public void Upgrade(bool on)
+    {
+        if (SelectedBuilding is { } b) commands.Add(new UpgradeCommand(Scenario.Human, b.Id, on));
     }
 
     public void CancelTrain(int item)

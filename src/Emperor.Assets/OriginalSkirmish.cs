@@ -31,7 +31,7 @@ public sealed class OriginalSkirmish
 
     /// <param name="data">Folder with the extracted archives.</param>
     /// <param name="fullBase">Start with a working base and harvesters instead of a construction vehicle.</param>
-    public static OriginalSkirmish Create(string data, string mapId, bool fullBase = false)
+    public static OriginalSkirmish Create(string data, string mapId, bool fullBase = false, int techLevel = World.MaxTechLevel)
     {
         if (!Maps(data).TryGetValue(mapId, out string? folder)) throw new ArgumentException($"There is no map {mapId}.");
         MapFile file = MapFile.Parse(File.ReadAllBytes(Path.Combine(folder, "test.xbf")));
@@ -51,7 +51,7 @@ public sealed class OriginalSkirmish
         for (int i = 0; i < 2; i++)
         {
             BuildingType yard = rules.Building(houses[i] + "ConYard");
-            Player player = world.AddPlayer(5000, yard);
+            Player player = world.AddPlayer(5000, yard, techLevel);
             Cell? keepFree = null;
             if (fullBase)
             {

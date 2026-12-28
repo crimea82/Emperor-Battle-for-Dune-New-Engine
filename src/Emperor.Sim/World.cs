@@ -9,6 +9,7 @@ public sealed class World
     public const int CellSize = 1024;
     public const int CreditsPerSpice = 1; // placeholder until the original rules are imported
 
+    public const int MaxTechLevel = 8; // the highest in the original rules
     public const int MaxQueue = 10;
     public const int MaxPlacementDistance = 6; // tiles from an own building; MaxBuildingPlacementTileDist in the original rules
     /// <summary>For turning a vehicle into a yard or back: the length of the original animations.</summary>
@@ -57,9 +58,9 @@ public sealed class World
     // ---- Setup ----
 
     /// <param name="yard">What the player's construction vehicles become.</param>
-    public Player AddPlayer(long credits = 0, BuildingType? yard = null)
+    public Player AddPlayer(long credits = 0, BuildingType? yard = null, int techLevel = MaxTechLevel)
     {
-        var player = new Player { Id = players.Count, Credits = credits, Yard = yard };
+        var player = new Player { Id = players.Count, Credits = credits, Yard = yard, TechLevel = techLevel };
         players.Add(player);
         return player;
     }
@@ -101,8 +102,19 @@ public sealed class World
 
     private static int Gap(int a, int aSize, int b, int bSize) => Math.Max(0, Math.Max(b - (a + aSize), a - (b + bSize)));
 
-    public bool HasRequirement(int player, BuildingType type) =>
-        type.Requires is not { Count: > 0 } any || buildings.Exists(b => b.Owner == player && any.Contains(b.Type.Name, StringComparer.OrdinalIgnoreCase));
+    /// <summary>What keeps this item from being ordered, the most lasting reason first.</summary>
+    public OrderLock LockOn(Building building, int item)
+    {
+        var (level, upgrade, any) = building.Type.Needs(item);
+        return level > players[building.Owner].TechLevel ? OrderLock.TechLevel
+            : upgrade && !building.Upgraded ? OrderLock.Upgrade
+            : !HasAny(building.Owner, any) ? OrderLock.Building : OrderLock.None;
+    }
+
+    public bool CanUpgrade(Building b) => b.Type.UpgradeCost > 0 && !b.Upgraded && b.Type.UpgradeTechLevel <= players[b.Owner].TechLevel;
+
+    public bool HasAny(int player, IReadOnlyList<string>? names) =>
+        names is not { Count: > 0 } any || buildings.Exists(b => b.Owner == player && any.Contains(b.Type.Name, StringComparer.OrdinalIgnoreCase));
 
     public Building AddBuilding(Player owner, BuildingType type, Cell origin)
     {
@@ -137,7 +149,11 @@ public sealed class World
             if (building.SellingLeft > 0) continue;
             if (building.Repairing && Tick % RepairInterval == 0) Repair(building);
             if (building.SetupLeft > 0) building.SetupLeft--;
-            else if (building.PackingLeft == 0) Produce(building);
+            else if (building.PackingLeft == 0)
+            {
+                Produce(building);
+                if (building.Upgrading) Upgrade(building);
+            }
             if (building.OwesUnit && TryDeliver(building, building.Type.FreeUnit!)) building.OwesUnit = false;
             if (building.Type.Weapon != null) Defend(building);
         }
@@ -166,6 +182,12 @@ public sealed class World
             case RepairCommand repair:
                 building.Repairing = repair.On && building.Health < building.Type.MaxHealth;
                 return;
+            case UpgradeCommand upgrade when !upgrade.On:
+                CancelUpgrade(building);
+                return;
+            case UpgradeCommand:
+                building.Upgrading = CanUpgrade(building);
+                return;
             case SellCommand:
                 ClearProduction(building);
                 building.Repairing = false;
@@ -177,7 +199,7 @@ public sealed class World
         switch (command)
         {
             case TrainCommand train when train.Item >= 0 && train.Item < building.Type.ItemCount && building.Items.Count < MaxQueue:
-                if (building.Type.Builds is { } builds && !HasRequirement(command.Player, builds[train.Item])) return;
+                if (LockOn(building, train.Item) != OrderLock.None) return;
                 building.Items.Add(train.Item);
                 break;
             case PlaceCommand place when building.Ready is { } type && CanPlace(type, place.Origin) && IsNearBase(command.Player, type, place.Origin):
@@ -385,6 +407,7 @@ public sealed class World
             Building building = AddBuilding(players[unit.Owner], yard, DeployOrigin(yard, unit.Cell));
             building.Health = Converted(unit.Health, unit.Type.MaxHealth, yard.MaxHealth);
             building.SetupLeft = DeployTicks;
+            building.Upgraded = unit.Upgraded;
             events.Add(new Transformed(unit, building));
         }
     }
@@ -404,6 +427,7 @@ public sealed class World
             Cell cell = Footprint(yard.Type, yard.Origin).Where(c => OccupantAt(c) == 0 && Map.CanPass(c, type.MoveClass))
                 .MinBy(c => ((c.X - middle.X) * (c.X - middle.X) + (c.Y - middle.Y) * (c.Y - middle.Y), Map.Index(c)));
             Unit unit = AddUnit(players[yard.Owner], type, cell);
+            unit.Upgraded = yard.Upgraded;
             unit.Health = Converted(yard.Health, yard.Type.MaxHealth, type.MaxHealth);
             if (pathfinder.FindPath(cell, yard.PackGoal!.Value, type.MoveClass) is { } path) SetCourse(unit, Activity.Moving, yard.PackGoal.Value, path);
             events.Add(new Transformed(yard, unit));
@@ -432,8 +456,10 @@ public sealed class World
         if (health == building.Type.MaxHealth) building.Repairing = false;
     }
 
+    /// <summary>Also gives up an unfinished upgrade.</summary>
     private void ClearProduction(Building building)
     {
+        CancelUpgrade(building);
         players[building.Owner].Credits += building.Paid;
         building.Items.Clear();
         building.Progress = building.Paid = 0;
@@ -476,6 +502,29 @@ public sealed class World
         if (!TryDeliver(building, units[building.Items[0]])) return; // waits for room at the exit
         building.Items.RemoveAt(0);
         building.Progress = building.Paid = 0;
+    }
+
+    /// <summary>Paid for like production, and as slow when power is short.</summary>
+    private void Upgrade(Building building)
+    {
+        BuildingType type = building.Type;
+        Player player = players[building.Owner];
+        if (player.LowPower && Tick % LowPowerSlowdown != 0) return;
+        int due = (int)((long)type.UpgradeCost * (building.UpgradeProgress + 1) / type.UpgradeTicks) - building.UpgradePaid;
+        if (player.Credits < due) return;
+        player.Credits -= due;
+        building.UpgradePaid += due;
+        if (++building.UpgradeProgress < type.UpgradeTicks) return;
+        building.Upgraded = true;
+        building.Upgrading = false;
+        building.UpgradeProgress = building.UpgradePaid = 0;
+    }
+
+    private void CancelUpgrade(Building building)
+    {
+        players[building.Owner].Credits += building.UpgradePaid;
+        building.Upgrading = false;
+        building.UpgradeProgress = building.UpgradePaid = 0;
     }
 
     private bool TryDeliver(Building building, UnitType type)
@@ -732,7 +781,7 @@ public sealed class World
 
         Add(Tick);
         Add(nextId);
-        foreach (Player p in players) Add(p.Credits);
+        foreach (Player p in players) { Add(p.Credits); Add(p.TechLevel); }
         for (int i = 0; i < Map.CellCount; i++)
         {
             Cell c = Map.CellAt(i);
@@ -746,6 +795,7 @@ public sealed class World
             AddCell(b.Origin); AddCell(b.DockCell); AddCell(b.ExitCell); AddCell(b.Rally);
             Add(b.SetupLeft); Add(b.PackingLeft); AddCell(b.PackGoal);
             Add(b.Repairing ? 1 : 0); Add(b.SellingLeft);
+            Add(b.Upgraded ? 1 : 0); Add(b.Upgrading ? 1 : 0); Add(b.UpgradeProgress); Add(b.UpgradePaid);
             Add(b.OwesUnit ? 1 : 0); Add(b.AttackTarget); Add(b.Reload);
             Add(b.Items.Count);
             foreach (int item in b.Items) Add(item);
@@ -754,6 +804,7 @@ public sealed class World
         {
             Add(u.Id); Add(u.Owner); Add((long)u.Activity); Add(u.Cargo); Add(u.Progress);
             Add(u.Health); Add(u.Reload); Add(u.AttackTarget); Add(u.Pursue ? 1 : 0);
+            Add(u.Upgraded ? 1 : 0);
             Add(u.BlockedTicks); Add(u.RetryIn); Add(u.AutoHarvest ? 1 : 0);
             AddCell(u.Cell); AddCell(u.NextCell); AddCell(u.Target);
             Add(u.Path.Count - u.PathIndex);

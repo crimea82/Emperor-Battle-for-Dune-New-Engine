@@ -15,6 +15,9 @@ public sealed class OriginalRules(RulesFile rules)
     private readonly Dictionary<string, UnitType> units = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>Credits in one full tile of spice.</summary>
+    /// <summary>The rules give a time only for the refinery pad; we use it for all.</summary>
+    private const int DefaultUpgradeTicks = 720;
+
     public int SpiceValue => (int)rules.Number("General", "SpiceValue");
 
     public UnitType Unit(string name)
@@ -33,7 +36,10 @@ public sealed class OriginalRules(RulesFile rules)
             Cost: Whole(name, "Cost"),
             BuildTicks: Math.Max(1, Whole(name, "BuildTime")),
             Size: Math.Max(1, Whole(name, "Size")),
-            Deploys: rules.Flag(name, "MCV") == true);
+            Deploys: rules.Flag(name, "MCV") == true,
+            TechLevel: Whole(name, "TechLevel"),
+            NeedsUpgrade: rules.Flag(name, "UpgradedPrimaryRequired") == true,
+            Requires: rules.List(name, "SecondaryBuilding"));
     }
 
     public BuildingType Building(string name)
@@ -61,13 +67,19 @@ public sealed class OriginalRules(RulesFile rules)
             FreeUnit: refinery && rules.Text(name, "GetUnitWhenBuilt") is { } unit ? Unit(unit) : null,
             Weapon: WeaponOf(name),
             WeaponNeedsPower: rules.Flag(name, "DisableWithLowPower") == true,
-            PacksInto: rules.Flag(name, "ConYard") == true && rules.Text(name, "Resource") is { } vehicle ? Unit(vehicle) : null);
+            PacksInto: rules.Flag(name, "ConYard") == true && rules.Text(name, "Resource") is { } vehicle ? Unit(vehicle) : null,
+            TechLevel: Whole(name, "TechLevel"),
+            NeedsUpgrade: rules.Flag(name, "UpgradedPrimaryRequired") == true,
+            UpgradeCost: products.Count > 0 || rules.Flag(name, "ConYard") == true ? Whole(name, "UpgradeCost") : 0, // the others would gain nothing here
+            UpgradeTicks: Math.Max(1, (int)rules.Number(name, "UpgradeBuildTime", DefaultUpgradeTicks)),
+            UpgradeTechLevel: Whole(name, "UpgradeTechLevel"));
     }
 
     /// <summary>What a construction yard can build, as far as it does something in the simulation.</summary>
     private List<BuildingType> BuildingsOf(string yard)
     {
         var buildings = new List<BuildingType>();
+        var idle = new List<BuildingType>(); // do nothing themselves, but others may need them
         foreach (string name in rules.Section("BuildingTypes").Select(l => l.Key).Distinct(StringComparer.OrdinalIgnoreCase))
         {
             if (!rules.Has(name) || !rules.List(name, "PrimaryBuilding").Contains(yard, StringComparer.OrdinalIgnoreCase)) continue;
@@ -76,6 +88,14 @@ public sealed class OriginalRules(RulesFile rules)
             if (house != null && !house.Equals(rules.Text(yard, "House"), StringComparison.OrdinalIgnoreCase)) continue;
             BuildingType type = Building(name);
             if (type.PowerGenerated > 0 || type.Dock != null || type.Produces != null || type.Weapon != null) buildings.Add(type);
+            else idle.Add(type);
+        }
+        var needed = buildings.SelectMany(b => (b.Requires ?? []).Concat(b.Produces?.SelectMany(u => u.Requires ?? []) ?? [])).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        while (idle.Find(b => needed.Contains(b.Name)) is { } step)
+        {
+            idle.Remove(step);
+            buildings.Add(step);
+            needed.UnionWith(step.Requires ?? []);
         }
         return buildings.OrderBy(t => t.Weapon != null).ThenBy(t => t.Cost).ToList();
     }

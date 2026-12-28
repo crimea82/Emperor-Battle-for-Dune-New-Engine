@@ -10,6 +10,8 @@ public partial class BuildPanel : PanelContainer
     private readonly Label title = new();
     private readonly List<(Button Button, ProgressBar Bar)> rows = new();
     private int shown;
+    private readonly ProgressBar upgradeBar = new() { ShowPercentage = false, CustomMinimumSize = new Vector2(0, 6), MouseFilter = MouseFilterEnum.Ignore };
+    public Button UpgradeButton { get; } = new() { FocusMode = FocusModeEnum.None, Alignment = HorizontalAlignment.Left, CustomMinimumSize = new Vector2(0, 34) };
 
     public Main? Game { get; set; }
     public IReadOnlyList<Button> Buttons => rows.Select(r => r.Button).ToList();
@@ -18,6 +20,13 @@ public partial class BuildPanel : PanelContainer
     {
         list.AddThemeConstantOverride("separation", 6);
         list.AddChild(title);
+        UpgradeButton.Pressed += () => Game!.Upgrade(true);
+        UpgradeButton.GuiInput += e =>
+        {
+            if (e is InputEventMouseButton { ButtonIndex: MouseButton.Right, Pressed: true }) Game!.Upgrade(false);
+        };
+        list.AddChild(UpgradeButton);
+        list.AddChild(upgradeBar);
         AddChild(list);
         CustomMinimumSize = new Vector2(210, 0);
         SetAnchorsAndOffsetsPreset(LayoutPreset.TopRight, LayoutPresetMode.Minsize, 10);
@@ -36,20 +45,31 @@ public partial class BuildPanel : PanelContainer
         }
         if (shown != building.Id) Rebuild(building);
 
-        title.Text = $"{building.Type.Name}   {building.Queue.Count}/{World.MaxQueue}";
+        title.Text = $"{building.Type.Name}   {building.Queue.Count}/{World.MaxQueue}" + (building.Upgraded ? "   upgraded" : "");
+        World world = Game!.World;
+        UpgradeButton.Visible = upgradeBar.Visible = world.CanUpgrade(building);
+        UpgradeButton.Text = $"U. Upgrade  {building.Type.UpgradeCost}" + (building.Upgrading ? "   in progress" : "");
+        upgradeBar.Value = 100.0 * building.UpgradeProgress / building.Type.UpgradeTicks;
         for (int i = 0; i < rows.Count; i++)
         {
             int count = building.Queue.Count(item => item == i);
             bool active = building.Queue.Count > 0 && building.Queue[0] == i;
             var (name, cost, ticks) = building.Type.Item(i);
             string note = active && building.Ready != null ? "   PLACE IT" : count > 0 ? $"   x{count}" : "";
-            if (building.Type.Builds is { } builds && !Game!.World.HasRequirement(building.Owner, builds[i]))
-                note = "   needs " + builds[i].Requires![0];
-            rows[i].Button.Disabled = note.StartsWith("   needs") && count == 0;
+            OrderLock reason = world.LockOn(building, i);
+            if (reason == OrderLock.Upgrade) note = "   needs upgrade";
+            if (reason == OrderLock.Building) note = "   needs " + OwnName(building, building.Type.Needs(i).Buildings!);
+            rows[i].Button.Visible = rows[i].Bar.Visible = reason != OrderLock.TechLevel; // not in this game at all
+            rows[i].Button.Disabled = reason != OrderLock.None && count == 0;
             rows[i].Button.Text = $"{i + 1}. {name}  {cost}{note}";
             rows[i].Bar.Value = active ? 100.0 * building.Progress / ticks : 0;
         }
+        if (Size.Y > GetCombinedMinimumSize().Y) Size = Vector2.Zero; // rows have gone
     }
+
+    /// <summary>Any house's building will do; name the one that this player can build.</summary>
+    private string OwnName(Building building, IReadOnlyList<string> names) =>
+        Game!.World.Players[building.Owner].Yard?.Builds?.FirstOrDefault(b => names.Contains(b.Name, StringComparer.OrdinalIgnoreCase))?.Name ?? names[0];
 
     private void Rebuild(Building building)
     {
@@ -77,6 +97,7 @@ public partial class BuildPanel : PanelContainer
             list.AddChild(bar);
             rows.Add((button, bar));
         }
+        UpgradeButton.Visible = upgradeBar.Visible = Game!.World.CanUpgrade(building);
         Size = Vector2.Zero; // shrink back to fit after showing a longer list
     }
 }

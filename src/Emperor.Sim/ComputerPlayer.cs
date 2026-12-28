@@ -38,6 +38,7 @@ public sealed class ComputerPlayer
         if (world.Tick % settings.ThinkInterval != 0) return orders;
         var enemies = world.Units.Cast<Entity>().Concat(world.Buildings).Where(e => e.Owner != player).ToList();
         long reserved = Construct(world, enemies, orders);
+        reserved += Upgrade(world, orders, reserved);
         Train(world, enemies, orders, reserved);
         Fight(world, enemies, orders);
         Mend(world, orders, reserved);
@@ -57,6 +58,20 @@ public sealed class ComputerPlayer
     }
 
     private const int RepairReserve = 300;
+
+    /// <summary>One upgrade at a time, once the base earns money. Returns what is still to be paid for it.</summary>
+    private long Upgrade(World world, List<Command> orders, long reserved)
+    {
+        var own = world.Buildings.Where(b => b.Owner == player && b.PackingLeft == 0 && b.SellingLeft == 0).ToList();
+        if (own.Find(b => b.Upgrading) is { } busy) return busy.Type.UpgradeCost - busy.UpgradePaid;
+        if (!own.Exists(b => b.DockCell != null)) return 0;
+        // Units first, as they win the game; the cheapest upgrade among those.
+        var next = own.Where(b => b.SetupLeft == 0 && world.CanUpgrade(b) && Enumerable.Range(0, b.Type.ItemCount).Any(i => world.LockOn(b, i) == OrderLock.Upgrade))
+            .OrderBy(b => b.Type.Produces == null).ThenBy(b => b.Type.UpgradeCost).ThenBy(b => b.Id).FirstOrDefault();
+        if (next == null || world.Players[player].Credits - reserved < next.Type.UpgradeCost * 3 / 2) return 0;
+        orders.Add(new UpgradeCommand(player, next.Id, true));
+        return next.Type.UpgradeCost;
+    }
 
     /// <summary>Keeps a base: power, income, then production, then turrets. Returns the money that should be left for it.</summary>
     private long Construct(World world, List<Entity> enemies, List<Command> orders)
@@ -103,7 +118,7 @@ public sealed class ComputerPlayer
         {
             int best = -1;
             for (int i = 0; i < options.Count; i++)
-                if (match(options[i]) && world.HasRequirement(player, options[i]) && (best < 0 || options[i].Cost < options[best].Cost)) best = i;
+                if (match(options[i]) && world.LockOn(yard, i) == OrderLock.None && (best < 0 || options[i].Cost < options[best].Cost)) best = i;
             return best;
         }
         int power = Cheapest(t => t.PowerGenerated > 0);
@@ -123,9 +138,22 @@ public sealed class ComputerPlayer
             // The army comes first: one turret per attack made, more only when rich.
             if (wanted >= 0 && own.Count(b => b.Type.Weapon != null) >= Waves && me.Credits < 2 * options[wanted].Cost) wanted = -1;
         }
+        if (wanted < 0)
+        {
+            // Rich enough for what the best units need, one step of the chain at a time.
+            wanted = Cheapest(t => own.TrueForAll(b => b.Type.Name != t.Name) && Unlocks(t));
+            if (wanted >= 0 && me.Credits < 2 * options[wanted].Cost) wanted = -1;
+        }
         // Something may be out of reach only because its requirement, a power plant, is gone.
         if (wanted < 0) return power >= 0 && me.PowerGenerated == 0 ? power : null;
         return power >= 0 && me.PowerUsed + options[wanted].PowerUsed > me.PowerGenerated ? power : wanted;
+
+        // Whether something waits for this building, directly or through other buildings.
+        bool Unlocks(BuildingType t) => own.Exists(b => b.Type.Produces != null && Enumerable.Range(0, b.Type.ItemCount).Any(i =>
+            world.LockOn(b, i) == OrderLock.Building && Leads(t, b.Type.Needs(i).Buildings!, 0)));
+        bool Leads(BuildingType t, IReadOnlyList<string> goal, int depth) => goal.Contains(t.Name, StringComparer.OrdinalIgnoreCase) ||
+            (depth < 4 && options.Any(o => goal.Contains(o.Name, StringComparer.OrdinalIgnoreCase) && o.TechLevel <= me.TechLevel && o.Requires is { Count: > 0 } next &&
+                !world.HasAny(player, next) && Leads(t, next, depth + 1)));
     }
 
     /// <summary>Close to the yard; turrets a little way towards the enemy.</summary>
@@ -162,10 +190,11 @@ public sealed class ComputerPlayer
             for (int i = 0; i < b.Queue.Count; i++)
                 if (b.Type.Produces![b.Queue[i]] is { IsHarvester: true } type) reserved += type.Cost - (i == 0 ? b.Paid : 0);
 
+        bool Can(Building b, Func<UnitType, bool> match) => IndexOf(b.Type.Produces!, match) is >= 0 and var i && world.LockOn(b, i) == OrderLock.None;
         bool hasRefinery = world.Buildings.Any(b => b.Owner == player && b.DockCell != null);
         int harvesters = counts.Where(c => c.Key.IsHarvester).Sum(c => c.Value);
         if (hasRefinery && harvesters < settings.Harvesters && reserved == 0 && world.Map.TotalSpice() > 0 &&
-            producers.Find(b => b.Type.Produces!.Any(t => t.IsHarvester)) is { } factory)
+            producers.Find(b => Can(b, t => t.IsHarvester)) is { } factory)
         {
             int harvester = IndexOf(factory.Type.Produces!, t => t.IsHarvester);
             orders.Add(new TrainCommand(player, factory.Id, harvester));
@@ -174,7 +203,7 @@ public sealed class ComputerPlayer
 
         // A lost yard is replaced as well, but the barracks keep working meanwhile.
         if (reserved == 0 && !counts.Keys.Any(t => t.Deploys) && !world.Buildings.Any(b => b.Owner == player && b.Type.Builds != null) &&
-            producers.Find(b => b.Type.Produces!.Any(t => t.Deploys)) is { } workshop)
+            producers.Find(b => Can(b, t => t.Deploys)) is { } workshop)
         {
             foreach (int item in workshop.Queue) orders.Add(new CancelTrainCommand(player, workshop.Id, item));
             orders.Add(new TrainCommand(player, workshop.Id, IndexOf(workshop.Type.Produces!, t => t.Deploys)));
@@ -192,7 +221,7 @@ public sealed class ComputerPlayer
             if (b.Queue.Count > 0) continue;
             int best = -1;
             for (int i = 0; i < items.Count; i++)
-                if (items[i].Weapon != null && items[i].Cost + reserved <= credits &&
+                if (items[i].Weapon != null && world.LockOn(b, i) == OrderLock.None && items[i].Cost + reserved <= credits &&
                     (best < 0 || counts.GetValueOrDefault(items[i]) < counts.GetValueOrDefault(items[best])))
                     best = i;
             if (best < 0) continue;

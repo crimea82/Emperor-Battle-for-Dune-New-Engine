@@ -32,8 +32,9 @@ public partial class Overlay : Control
             label.MouseFilter = MouseFilterEnum.Ignore;
             AddChild(label);
         }
-        help.Text = "Left: select (drag for a group, Shift adds)   Right: move / attack / harvest   H: harvest   X: stop   Building: 1-9 build, right click sets rally point   B: construction yard\n" +
-                    "Construction vehicle: F deploys it, right click with the yard selected packs it up and drives there   T: repair buildings   V: sell buildings\n" +
+        help.Text = "Left: select (drag for a group, Shift adds)   Right: move / attack / harvest   H: harvest   X: stop   B: construction yard\n" +
+                    "Building: 1-9 build, U upgrade, right click sets rally point   T: repair buildings   V: sell buildings\n" +
+                    "Construction vehicle: F deploys it, right click with the yard selected packs it up and drives there\n" +
                     "WASD, arrows or edge: pan   Wheel: zoom   Q/E or middle drag: turn   Space: pause   +/-: speed   R: restart";
         help.AddThemeFontSizeOverride("font_size", 13);
         help.SetAnchorsAndOffsetsPreset(LayoutPreset.BottomLeft, LayoutPresetMode.Minsize, 10);

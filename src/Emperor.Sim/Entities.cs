@@ -3,11 +3,15 @@ namespace Emperor.Sim;
 /// <param name="Speed">Distance per tick on cost-100 terrain; a tile is <see cref="World.CellSize"/> across.</param>
 /// <param name="Size">Width in tiles, for drawing and spacing. Units still occupy a single tile.</param>
 /// <param name="Deploys">Can turn into its owner's <see cref="Player.Yard"/>.</param>
+/// <param name="TechLevel">The player's tech level must be at least this.</param>
+/// <param name="NeedsUpgrade">Only an upgraded building can make this.</param>
+/// <param name="Requires">Names of building types of which the player needs any one.</param>
 /// <param name="SpiceCapacity">Zero for anything that is not a harvester.</param>
 public sealed record UnitType(string Name, MoveClass MoveClass, int Speed,
     int SpiceCapacity = 0, int HarvestPerTick = 0, int UnloadPerTick = 0,
     int MaxHealth = 100, string Armour = "None", Weapon? Weapon = null,
-    int Cost = 0, int BuildTicks = 1, int Size = 1, bool Deploys = false)
+    int Cost = 0, int BuildTicks = 1, int Size = 1, bool Deploys = false,
+    int TechLevel = 0, bool NeedsUpgrade = false, IReadOnlyList<string>? Requires = null)
 {
     public bool IsHarvester => SpiceCapacity > 0;
 }
@@ -20,6 +24,8 @@ public sealed record UnitType(string Name, MoveClass MoveClass, int Speed,
 /// <param name="Requires">Names of building types of which the player needs any one before building this.</param>
 /// <param name="FreeUnit">Comes with the building, next to its dock or exit.</param>
 /// <param name="Weapon">For turrets.</param>
+/// <param name="UpgradeCost">Zero if it cannot be upgraded.</param>
+/// <param name="UpgradeTechLevel">The player's tech level must be at least this to upgrade.</param>
 /// <param name="PacksInto">The vehicle this can turn into when it has to move.</param>
 /// <param name="WeaponNeedsPower">The weapon stops when the player is short of power.</param>
 public sealed record BuildingType(string Name, int Width, int Height, Cell? Dock = null,
@@ -28,13 +34,19 @@ public sealed record BuildingType(string Name, int Width, int Height, Cell? Dock
     IReadOnlyList<string>? Layout = null,
     int Cost = 0, int BuildTicks = 1, int PowerGenerated = 0, int PowerUsed = 0,
     IReadOnlyList<BuildingType>? Builds = null, IReadOnlyList<string>? Requires = null, UnitType? FreeUnit = null,
-    Weapon? Weapon = null, bool WeaponNeedsPower = false, UnitType? PacksInto = null)
+    Weapon? Weapon = null, bool WeaponNeedsPower = false, UnitType? PacksInto = null,
+    int TechLevel = 0, bool NeedsUpgrade = false, int UpgradeCost = 0, int UpgradeTicks = 1, int UpgradeTechLevel = 0)
 {
     /// <summary>What can be ordered here: units, or buildings.</summary>
     public int ItemCount => Produces?.Count ?? Builds?.Count ?? 0;
     public (string Name, int Cost, int Ticks) Item(int index) => Produces is { } units
         ? (units[index].Name, units[index].Cost, Math.Max(1, units[index].BuildTicks))
         : (Builds![index].Name, Builds[index].Cost, Math.Max(1, Builds[index].BuildTicks));
+
+    /// <summary>What an item needs before it can be ordered.</summary>
+    public (int TechLevel, bool Upgrade, IReadOnlyList<string>? Buildings) Needs(int index) => Produces is { } units
+        ? (units[index].TechLevel, units[index].NeedsUpgrade, units[index].Requires)
+        : (Builds![index].TechLevel, Builds[index].NeedsUpgrade, Builds[index].Requires);
 
     /// <summary>Whether a tile, relative to the top-left one, is solid.</summary>
     public bool Blocks(int x, int y) =>
@@ -43,12 +55,17 @@ public sealed record BuildingType(string Name, int Width, int Height, Cell? Dock
 
 public enum Activity : byte { Idle, Moving, SeekingSpice, Harvesting, Returning, Unloading, Attacking, Deploying }
 
+/// <summary>Why something cannot be ordered.</summary>
+public enum OrderLock : byte { None, TechLevel, Upgrade, Building }
+
 public sealed class Player
 {
     public required int Id { get; init; }
     public long Credits { get; internal set; }
     /// <summary>What this player's construction vehicles become.</summary>
     public BuildingType? Yard { get; init; }
+    /// <summary>Limits what can be built during the whole game.</summary>
+    public int TechLevel { get; init; } = World.MaxTechLevel;
     public int PowerGenerated { get; internal set; }
     public int PowerUsed { get; internal set; }
     public bool LowPower => PowerUsed > PowerGenerated;
@@ -88,6 +105,11 @@ public sealed class Building : Entity
     /// <summary>Ticks until the building has turned into a vehicle, 0 = not packing.</summary>
     public int PackingLeft { get; internal set; }
     internal Cell? PackGoal { get; set; }
+    public bool Upgraded { get; internal set; }
+    public bool Upgrading { get; internal set; }
+    /// <summary>Ticks of work done on the upgrade.</summary>
+    public int UpgradeProgress { get; internal set; }
+    public int UpgradePaid { get; internal set; }
     public bool Repairing { get; internal set; }
     /// <summary>Ticks until a sold building is gone, 0 = not sold. It does nothing any more meanwhile.</summary>
     public int SellingLeft { get; internal set; }
@@ -118,6 +140,8 @@ public sealed class Unit : Entity
     /// <summary>Harvester keeps working on its own until given another order.</summary>
     internal bool AutoHarvest { get; set; }
     internal int RetryIn { get; set; }
+    /// <summary>A construction vehicle remembers that its yard was upgraded.</summary>
+    internal bool Upgraded { get; set; }
     /// <summary>Id of the entity under attack, 0 = none.</summary>
     public int AttackTarget { get; internal set; }
     /// <summary>True when ordered to attack; false when merely shooting at what came into range.</summary>

@@ -363,6 +363,7 @@ public partial class SelfTest : Node
         Shot("18-base");
         await RepairAndSell();
         if (!Main.HasGameData) return;
+        await Upgrades();
         foreach (string map in new[] { "M1", "M14", "M24" }) // other light and other ground
         {
             game.Load(map);
@@ -370,6 +371,56 @@ public partial class SelfTest : Node
             await Seconds(0.5);
             Shot("19-map-" + map);
         }
+    }
+
+    /// <summary>Upgrades the factory of a full base, then looks at a game with a low tech level.</summary>
+    private async Task Upgrades()
+    {
+        async Task<Building> Open(int techLevel)
+        {
+            game.Load("M8", fullBase: true, techLevel);
+            await Seconds(0.5);
+            Building b = game.World.Buildings.First(b => b.Type.Name == "ATFactory");
+            game.Rig.LookAtGround(b.Origin.X, b.Origin.Y);
+            await Seconds(0.3);
+            Click(MouseButton.Left, game.ScreenPosition(ViewOf(b)));
+            await Seconds(0.3);
+            return b;
+        }
+        Building factory = await Open(World.MaxTechLevel);
+        int Item(string name) => factory.Type.Produces!.ToList().FindIndex(u => u.Name == name);
+        Button Row(string name) => game.Panel.Buttons[Item(name)];
+        Check("the factory offers an upgrade", game.Panel.UpgradeButton.Visible && Row("ATMinotaurus").Disabled && !Row("ATMongoose").Disabled);
+        Check("a unit names the building it needs", Row("ATSonicTank").Text.Contains("needs ATStarport"));
+        Check("the longer panel is on screen", GetViewport().GetVisibleRect().Encloses(game.Panel.GetGlobalRect()) && !game.Panel.GetGlobalRect().Intersects(game.Tools.GetGlobalRect()));
+        Click(MouseButton.Left, game.Panel.UpgradeButton.GetGlobalRect().GetCenter());
+        await Until(() => factory.UpgradeProgress > 40, 5);
+        Shot("27-upgrading");
+        Check("a click starts it", factory.Upgrading);
+        game.Speed = 8;
+        await Until(() => factory.Upgraded, 60);
+        game.Speed = 1;
+        await Seconds(0.3);
+        Check("then the better units can be built", factory.Upgraded && !Row("ATMinotaurus").Disabled && !game.Panel.UpgradeButton.Visible);
+        Shot("28-upgraded");
+        Click(MouseButton.Left, Row("ATMinotaurus").GetGlobalRect().GetCenter());
+        await Until(() => factory.Queue.Count == 1, 2);
+        Check("and ordered", factory.Queue.SequenceEqual(new[] { Item("ATMinotaurus") }));
+
+        Building yard = game.World.Buildings.First(b => b.Type.Name == "ATConYard");
+        Push(new InputEventKey { Keycode = Key.B, Pressed = true });
+        await Seconds(0.3);
+        Check("the yard offers the hangar and the starport", new[] { "ATHanger", "ATStarport" }.All(n => game.Panel.Buttons.Any(b => b.Visible && b.Text.Contains(n))));
+        Check("its panel is on screen", GetViewport().GetVisibleRect().Encloses(game.Panel.GetGlobalRect()) && !game.Panel.GetGlobalRect().Intersects(game.Tools.GetGlobalRect()));
+        Push(new InputEventKey { Keycode = Key.U, Pressed = true });
+        await Until(() => yard.Upgrading, 2);
+        Check("U upgrades too", yard.Upgrading);
+        Shot("29-yard-upgrade");
+
+        factory = await Open(3);
+        Check("a low tech level hides the better units and the upgrade", !Row("ATMinotaurus").Visible && Row("ATMongoose").Visible && !game.Panel.UpgradeButton.Visible);
+        Check("and the panel has no empty space", game.Panel.Size.Y <= game.Panel.GetCombinedMinimumSize().Y + 1);
+        Shot("30-tech-3");
     }
 
     /// <summary>Lets a raid damage a building, then repairs and sells with the mouse.</summary>

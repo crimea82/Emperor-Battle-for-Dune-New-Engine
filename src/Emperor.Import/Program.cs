@@ -38,17 +38,19 @@ if (args is ["skirmish", var game, ..])
     // Lets the computer play itself on every multiplayer map, or on the one given.
     int limit = 20 * 60 * OriginalRules.TicksPerSecond;
     int trouble = 0;
-    foreach (string id in args.Length > 2 ? [args[2]] : OriginalSkirmish.Maps(game).Keys.ToArray())
+    // An optional number after the map, or "all", is the tech level.
+    int tech = args.Length > 3 ? int.Parse(args[3]) : World.MaxTechLevel;
+    foreach (string id in args.Length > 2 && args[2] != "all" ? [args[2]] : OriginalSkirmish.Maps(game).Keys.ToArray())
     {
         try
         {
-            var match = OriginalSkirmish.Create(game, id);
+            var match = OriginalSkirmish.Create(game, id, techLevel: tech);
             World world = match.World;
             var players = new[] { new ComputerPlayer(0, OriginalSkirmish.Computer), new ComputerPlayer(1, OriginalSkirmish.Computer) };
             bool Alive(int p) => world.Units.Any(u => u.Owner == p) || world.Buildings.Any(b => b.Owner == p);
             var earned = new long[2];
             int most = 0, slow = 0, shots = 0;
-            HashSet<string>[] built = [[], []];
+            HashSet<string>[] built = [[], []], upgraded = [[], []];
             double worst = 0;
             var clock = System.Diagnostics.Stopwatch.StartNew();
             while (world.Tick < limit && Alive(0) && Alive(1))
@@ -62,12 +64,16 @@ if (args is ["skirmish", var game, ..])
                 for (int p = 0; p < 2; p++) earned[p] += Math.Max(0, world.Players[p].Credits - before[p]);
                 shots += world.Events.OfType<ShotFired>().Count();
                 most = Math.Max(most, world.Units.Count);
-                if (world.Tick % 100 == 0) foreach (Building b in world.Buildings) built[b.Owner].Add(b.Type.Name);
+                if (world.Tick % 100 == 0) foreach (Building b in world.Buildings) 
+                {
+                    built[b.Owner].Add(b.Type.Name);
+                    if (b.Upgraded) upgraded[b.Owner].Add(b.Type.Name);
+                }
             }
             string result = !Alive(1) ? "Atreides win" : !Alive(0) ? "Harkonnen win" : "no winner";
             bool ok = earned.All(e => e > 0) && shots > 0;
             if (!ok) trouble++;
-            Console.WriteLine($"{(ok ? "ok  " : "ODD ")} {id,-4} {world.Map.Width}x{world.Map.Height} {result} at {world.Tick / OriginalRules.TicksPerSecond / 60.0:F1} min, income {earned[0]}/{earned[1]}, waves {players[0].Waves}/{players[1].Waves}, up to {most} units, {string.Join('/', built.Select(b => b.Count))} kinds of buildings, {clock.Elapsed.TotalMilliseconds / world.Tick:F2} ms per tick, worst {worst:F0}, {slow} over 50 ms");
+            Console.WriteLine($"{(ok ? "ok  " : "ODD ")} {id,-4} {world.Map.Width}x{world.Map.Height} {result} at {world.Tick / OriginalRules.TicksPerSecond / 60.0:F1} min, income {earned[0]}/{earned[1]}, waves {players[0].Waves}/{players[1].Waves}, up to {most} units, {string.Join('/', built.Select(b => b.Count))} kinds of buildings, {string.Join('/', upgraded.Select(b => b.Count))} upgraded, starport {string.Join('/', built.Select(b => b.Any(n => n.EndsWith("Starport")) ? "yes" : "no"))}, {clock.Elapsed.TotalMilliseconds / world.Tick:F2} ms per tick, worst {worst:F0}, {slow} over 50 ms");
         }
         catch (Exception e) when (e is InvalidDataException or InvalidOperationException)
         {
