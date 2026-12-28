@@ -1,3 +1,4 @@
+using Emperor.Assets;
 using Emperor.Sim;
 using Godot;
 
@@ -149,6 +150,18 @@ public partial class SelfTest : Node
         World world = game.World;
         Check("original types are used", world.Units.Any(u => u.Type.Name == "ATTrike") && world.Buildings.Any(b => b.Type.Name == "HKFactory"));
         Check("the ground has height", !game.Heights.IsFlat);
+        Check("everything has its original model", game.Views.All(v => v.Model != null));
+        foreach (string name in new[] { "ATTrike", "ATInfantry", "Harvester", "ATConYard", "HKFactory", "HKBuzzsaw" })
+        {
+            EntityView shown = game.Views.First(v => (v.Entity is Unit u ? u.Type.Name : ((Building)v.Entity).Type.Name) == name);
+            game.Rig.Distance = shown.Entity is Building ? 22 : 8;
+            game.Rig.LookAtGround(shown.Position.X, shown.Position.Z);
+            await Seconds(0.3);
+            Shot("model-" + name);
+        }
+        game.Rig.Distance = 48;
+        game.Rig.LookAtGround(game.World.Units[0].Cell.X, game.World.Units[0].Cell.Y);
+        await Seconds(0.3);
 
         // Click tiles at different heights and see whether the game understands which ones were meant.
         Unit trike = world.Units.First(u => u.Type.Name == "ATTrike");
@@ -165,10 +178,19 @@ public partial class SelfTest : Node
             await Seconds(0.3);
             Click(MouseButton.Right, ScreenOf(goal.X + 0.5f, goal.Y + 0.5f));
             await Seconds(0.3);
+            if (goal == goals[0])
+            {
+                await Until(() => ViewOf(trike).Model!.Playing == "Move", 3);
+                ModelView model = ViewOf(trike).Model!;
+                Check("moving plays the move animation", model is { Playing: "Move", Frame: >= 92 and <= 105 });
+                if (model.Playing != "Move") GD.Print($"     {model.Playing} {model.Frame}, {trike.Activity}, next {trike.NextCell}");
+            }
             if (trike.Target == goal) right++;
             else GD.Print($"     clicked {goal}, got {trike.Target}");
         }
         Check($"clicks land on the right tile at {goals.Count} heights", goals.Count > 1 && right == goals.Count);
+
+        await OriginalBattle();
 
         Building factory = world.Buildings.First(b => b.Type.Name == "ATFactory");
         game.Rig.LookAtGround(factory.Origin.X, factory.Origin.Y);
@@ -190,6 +212,78 @@ public partial class SelfTest : Node
         Shot("11-original-far");
         game.Speed = 1;
         await Seconds(2);
+    }
+
+    /// <summary>Infantry against infantry: they must be seen to shoot, and to fall.</summary>
+    private async Task OriginalBattle()
+    {
+        World world = game.World;
+        var squad = world.Units.Where(u => u.Owner == 0 && u.Type.Name == "ATInfantry").ToList();
+        Unit prey = world.Units.First(u => u.Owner == 1 && u.Type.Name == "HKLightInf");
+        foreach (Unit u in squad) game.Issue(new AttackCommand(u.Owner, u.Id, prey.Id));
+        game.Speed = 8;
+        await Until(() => squad.Any(u => world.Units.Any(e => e.Owner == 1 && Near(u, e, 14))), 120);
+        game.Speed = 1;
+        game.Rig.Distance = 14;
+        bool fired = false;
+        for (ulong end = Time.GetTicksMsec() + 60_000; (game.Fallen == null || !fired) && Time.GetTicksMsec() < end;)
+        {
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            EntityView? shooter = game.Views.FirstOrDefault(v => v.Entity is Unit { Type.Name: "ATInfantry" or "HKLightInf" } && v.Model is { Playing: "Fire 0" });
+            if (shooter == null || fired) continue;
+            fired = true;
+            game.Rig.LookAtGround(shooter.Position.X, shooter.Position.Z);
+            await Seconds(0.2);
+            Shot("12-original-firing");
+        }
+        Check("infantry plays its firing animation", fired);
+        Check("infantry falls over when killed", game.Fallen?.Model is { Playing: "Shot 1" });
+        if (game.Fallen is { } fallen)
+        {
+            game.Rig.LookAtGround(fallen.Position.X, fallen.Position.Z);
+            await Seconds(1.2);
+            Shot("13-original-fallen");
+            await Seconds(4);
+            Check("the body disappears", !IsInstanceValid(fallen));
+        }
+        game.Rig.Distance = 48;
+
+        int built = 0;
+        var missing = new List<string>();
+        ulong start = Time.GetTicksMsec();
+        foreach (string type in game.Models!.Types)
+        {
+            if (game.Models.For(type, 0) is not { } data) { missing.Add(type); continue; }
+            ModelView view = game.Models.Show(data, 0);
+            foreach (string name in data.Model.Animations.Keys) { view.Play(name); view.Advance(0.3); }
+            view.Free();
+            built++;
+        }
+        GD.Print($"     {built} models in {Time.GetTicksMsec() - start} ms, without a file: {string.Join(' ', missing)}");
+        Check("every model can be shown", built > 200);
+
+        // One soldier in several poses on open ground, to look at.
+        var poses = new List<ModelView>();
+        Vector3 middle = game.Views.First(v => v.Entity is Building { Type.Name: "ATConYard" }).Position + new Vector3(0, 0, 9);
+        foreach (var (name, part) in new[] { ("Stationary", 0.0), ("Move", 0.3), ("Move", 0.7), ("Fire 0", 0.5), ("Shot 1", 0.4), ("Shot 1", 1.0) })
+        {
+            ModelData soldier = game.Models.For("ATInfantry", 0)!;
+            ModelView view = game.Models.Show(soldier, 0);
+            XbfAnimation range = soldier.Model.Animations[name][0];
+            game.AddChild(view);
+            view.Position = game.Heights.OnGround(middle.X - 2.5f + poses.Count, middle.Z);
+            view.Play(name, once: true);
+            view.Advance(part * (range.End - range.Start) / ModelView.FrameRate);
+            poses.Add(view);
+        }
+        game.Rig.Distance = 8;
+        game.Rig.LookAtGround(middle.X, middle.Z);
+        await Seconds(0.3);
+        Shot("14-poses");
+        foreach (ModelView view in poses) view.QueueFree();
+        game.Rig.Distance = 48;
+
+        static bool Near(Unit a, Unit b, int tiles) => Math.Max(Math.Abs(a.Cell.X - b.Cell.X), Math.Abs(a.Cell.Y - b.Cell.Y)) <= tiles;
     }
 
     private async Task Production()

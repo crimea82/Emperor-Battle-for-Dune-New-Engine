@@ -30,6 +30,11 @@ public partial class Main : Node3D
     public HeightField Heights { get; private set; } = null!;
     /// <summary>Id of an original map such as "M8", or <see cref="BuiltIn"/>.</summary>
     public string MapId { get; private set; } = BuiltIn;
+    private ModelLibrary? models;
+    public ModelLibrary? Models => models;
+    public void Issue(Command command) => commands.Add(command);
+    /// <summary>The unit that last fell over, still in the scene for a moment.</summary>
+    public EntityView? Fallen { get; private set; }
     /// <summary>The extracted original game files; they are optional and never part of the repository.</summary>
     public static string GameData => Path.GetFullPath(Path.Combine(ProjectSettings.GlobalizePath("res://"), "..", "gamedata", "extracted"));
     public static bool HasGameData => File.Exists(Path.Combine(GameData, "MODEL0001", "Rules.txt")) && Directory.Exists(Path.Combine(GameData, "MAPS0001"));
@@ -118,6 +123,7 @@ public partial class Main : Node3D
         }
         else
         {
+            if (ModelLibrary.Available(GameData)) models ??= new ModelLibrary(GameData);
             var game = OriginalSkirmish.Create(GameData, MapId);
             World = game.World;
             Heights = new HeightField(World.Map.Width, World.Map.Height, game.Map.Heights);
@@ -147,7 +153,7 @@ public partial class Main : Node3D
         {
             Vector3? lookAt = view.Entity is Unit { AttackTarget: not 0 } u && views.TryGetValue(u.AttackTarget, out var target)
                 ? target.Position : null;
-            view.Draw(alpha, (float)delta, lookAt);
+            view.Draw(alpha, Paused ? 0 : (float)(delta * Speed), lookAt);
         }
     }
 
@@ -163,10 +169,30 @@ public partial class Main : Node3D
             if (e is ShotFired shot && views.TryGetValue(shot.Attacker, out var from) && views.TryGetValue(shot.Target, out var to))
             {
                 ShotCount++;
+                from.Fired();
                 overlay.AddShot(from.Position + Vector3.Up * from.Top * 0.55f, to.Position + Vector3.Up * to.Top * 0.5f);
             }
             else if (e is Destroyed destroyed && views.TryGetValue(destroyed.Entity.Id, out var view))
-                Explode(view.Position, destroyed.Entity is Building ? 2.5f : 0.9f);
+            {
+                double dying = view.Die();
+                if (dying > 0)
+                {
+                    Fallen = view;
+                    // Leaves the live entities and falls over on its own.
+                    views.Remove(destroyed.Entity.Id);
+                    selection.Remove(destroyed.Entity.Id);
+                    Tween fall = view.CreateTween();
+                    double shown = 0;
+                    fall.TweenMethod(Callable.From<double>(t => { view.Model!.Advance((t - shown) * Speed); shown = t; }), 0.0, dying, dying / Speed);
+                    fall.TweenInterval(1.0);
+                    fall.TweenCallback(Callable.From(view.QueueFree));
+                }
+                else
+                {
+                    float size = destroyed.Entity is Building b ? Math.Max(2.5f, b.Type.Width * 0.6f) : 0.9f * ((Unit)destroyed.Entity).Type.Size;
+                    Explode(view.Position, size);
+                }
+            }
         }
         SyncViews();
         if (World.Tick % SpiceInterval == 0) mapView.Refresh();
@@ -184,7 +210,7 @@ public partial class Main : Node3D
         {
             alive.Add(entity.Id);
             if (views.ContainsKey(entity.Id)) continue;
-            views[entity.Id] = new EntityView(entity, Heights);
+            views[entity.Id] = new EntityView(entity, Heights, MapId == BuiltIn ? null : models);
             scene.AddChild(views[entity.Id]);
         }
         foreach (int id in views.Keys.Where(id => !alive.Contains(id)).ToList())

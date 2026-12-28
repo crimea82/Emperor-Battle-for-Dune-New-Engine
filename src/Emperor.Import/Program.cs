@@ -76,6 +76,47 @@ if (args is ["skirmish", var game, ..])
     return trouble == 0 ? 0 : 1;
 }
 
+if (args is ["models", var art])
+{
+    // Reads every model and texture and prints totals that can be compared with other readers.
+    int models = 0, broken = 0, pictures = 0;
+    long nodes = 0, vertices = 0, faces = 0, keys = 0, shapes = 0, animations = 0, junk = 0;
+    double sum = 0;
+    foreach (string file in Directory.GetFiles(art, "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal))
+    {
+        try
+        {
+            if (file.EndsWith(".tga", StringComparison.OrdinalIgnoreCase))
+            {
+                TgaImage.Parse(File.ReadAllBytes(file));
+                pictures++;
+            }
+            if (!file.EndsWith(".xbf", StringComparison.OrdinalIgnoreCase)) continue;
+            XbfModel model = XbfModel.Parse(File.ReadAllBytes(file));
+            models++;
+            animations += model.Animations.Count;
+            foreach (XbfNode n in model.AllNodes)
+            {
+                nodes++;
+                vertices += n.Vertices.Length;
+                faces += n.Faces.Length;
+                keys += n.KeyMatrices.Length;
+                shapes += n.Shapes.Length;
+                foreach (XbfVertex v in n.Vertices) if (Math.Abs(v.Position.X) < 1e6) sum += Math.Abs(v.Position.X); else junk++;
+                foreach (var m in n.KeyMatrices) if (Math.Abs(m.M42) < 1e6) sum += Math.Abs(m.M42); else junk++;
+                foreach (var s in n.Shapes) sum += Math.Abs(s[0].Position.Z);
+            }
+        }
+        catch (InvalidDataException e)
+        {
+            broken++;
+            Console.WriteLine($"{Path.GetRelativePath(art, file)}: {e.Message}");
+        }
+    }
+    Console.WriteLine($"{models} models, {pictures} pictures, {broken} broken; {nodes} parts, {vertices} vertices, {faces} faces, {keys} keys, {shapes} shapes, {animations} animations, sum {sum:F0}, {junk} junk numbers");
+    return broken == 0 ? 0 : 1;
+}
+
 if (args is ["rules", var folder])
 {
     var rules = new OriginalRules(RulesFile.Parse(File.ReadAllText(Path.Combine(folder, "MODEL0001", "Rules.txt"), System.Text.Encoding.Latin1)));
@@ -91,7 +132,7 @@ if (args is ["rules", var folder])
 
 if (args is not ["extract", var index, var data, var target])
 {
-    Console.Error.WriteLine("Usage: Emperor.Import extract <index.RFH> <data.RFD> <target folder>\n       Emperor.Import maps <folder> [picture folder]\n       Emperor.Import rules <extracted folder>\n       Emperor.Import skirmish <extracted folder> [map id]");
+    Console.Error.WriteLine("Usage: Emperor.Import extract <index.RFH> <data.RFD> <target folder>\n       Emperor.Import maps <folder> [picture folder]\n       Emperor.Import models <folder>\n       Emperor.Import rules <extracted folder>\n       Emperor.Import skirmish <extracted folder> [map id]");
     return 2;
 }
 

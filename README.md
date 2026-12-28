@@ -38,12 +38,20 @@ Findings from the real files:
 - `MODEL0001/Rules.txt` holds the original rules. The game runs at 20 ticks per second (6600 ticks = 5.5 minutes).
 - One tile is 32 game units; ranges are in tiles, speeds in game units per tick. Passable terrain is listed per unit, and almost no
   ground unit may enter a dustbowl.
+- Our own model reader gives the same part, vertex, face, key and shape totals as xanlib for the 1,271 models of `3DDATA0001`, and
+  reads all 2,460 pictures there. `Emperor.Import models <folder>` prints the totals.
+- Models are left-handed with 32 units per tile and face -Z. In 26 unit models the parts named "right" lie at -X, in 4 at +X.
+- `MODEL0001/ArtIni.txt` names the model of each unit and building. `_H0` is the detailed, undamaged one.
+- Animations are named frame ranges in the model's effect data, played at one frame per tick.
+- Pure blue in textures marked `=` takes the player's colour, magenta is see-through, `!` marks glowing ones. Parts named `#...` are
+  helpers and `?...` appear only in special states. These readings are inferred from how the models look.
+- Vertex animations come with a table that says which shape belongs to which frame; the numbers in front of the shapes do not.
 - Building footprints are drawn in `Occupy` rows. We treat `b` as solid and s, d, p, n as open; that reading is a guess.
 
 ## Status, 2026-12-28
 
 Playable on the original multiplayer maps with the original unit, weapon and building values, as Atreides against a Harkonnen computer,
-still with placeholder shapes. The computer plays full matches against itself on all 34 multiplayer maps. The computer
+with the original animated models. The computer plays full matches against itself on all 34 multiplayer maps. The computer
 opponent harvests, replaces lost harvesters, builds an army, defends its base and attacks in growing waves.
 
 Handoff steps 1-4 are done.
@@ -51,10 +59,15 @@ xanlib's tests: 74 passed, 1 skipped (these do not use real game files).
 
 The simulation has terrain rules, A* pathfinding, movement with tile occupancy, building placement,
 move/attack/harvest/stop orders, the harvester loop, combat, unit production with rally points and a state hash.
-Buildings cannot be constructed during a game yet, and there is no map loading.
+Buildings cannot be constructed during a game yet.
 C# and Godot 4 are confirmed by the user, provided everything runs on Linux.
 
 Known limits:
+- Models: turrets do not turn on their own, damage states and building-up models are not shown, glow, smoke, muzzle flashes and
+  projectiles are missing, and only the most detailed version is drawn. Parts with separate rotation/scale/move keys stay still.
+  Vertex animation jumps from shape to shape instead of blending.
+- Some types have no `_H0` model in the archives read so far (silos, `HKRepairPad`, `ORHelipad`); they keep placeholder shapes.
+- The ground still uses plain colours instead of the original textures.
 - Movement costs per terrain come from CorrinoEngine and are not checked against the game.
 - Not used from the original rules yet: tech levels, upgrades, power, promotions, flying units, second weapons, blast radius, abilities.
 - The harvesting rate, starting base and starting credits are ours; the original starts with a construction vehicle.
@@ -67,4 +80,4 @@ Known limits:
 - Every other player is an enemy; there are no alliances.
 - Determinism is tested within one process, not yet across machines.
 
-Next: show the original models, then base building.
+Next: base building.

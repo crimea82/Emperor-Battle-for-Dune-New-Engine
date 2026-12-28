@@ -37,6 +37,7 @@ public sealed class RulesFile
     }
 
     public bool Has(string section) => sections.ContainsKey(section);
+    public IReadOnlyCollection<string> Sections => sections.Keys;
     public IReadOnlyList<(string Key, string Value)> Section(string name) =>
         sections.TryGetValue(name, out var lines) ? lines : throw new InvalidDataException($"Rules.txt has no [{name}].");
 

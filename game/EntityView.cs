@@ -1,3 +1,4 @@
+using Emperor.Assets;
 using Emperor.Sim;
 using Godot;
 
@@ -20,8 +21,15 @@ public partial class EntityView : Node3D
 
     public bool Selected { set => ring.Visible = value; }
 
-    public EntityView(Entity entity, HeightField heights)
+    /// <summary>The original model, when there is one.</summary>
+    public ModelView? Model { get; }
+    private readonly ModelData? modelData;
+
+    public EntityView(Entity entity, HeightField heights, ModelLibrary? models = null)
     {
+        string type = entity is Unit u ? u.Type.Name : ((Building)entity).Type.Name;
+        modelData = models?.For(type, entity.Owner);
+        if (modelData != null) Model = models!.Show(modelData, entity.Owner);
         Entity = entity;
         this.heights = heights;
         previous = current = PositionOf(entity, heights);
@@ -46,6 +54,11 @@ public partial class EntityView : Node3D
         float radius;
         switch (Entity)
         {
+            case var _ when Model != null:
+                body.AddChild(Model);
+                Top = modelData!.Bounds.End.Y;
+                radius = Entity is Unit unit ? 0.35f + 0.45f * unit.Type.Size : 0f;
+                break;
             case Building { Type.Layout: not null } b:
                 BuildFootprint(b, colour, dark, metal);
                 Top = 2.4f;
@@ -88,7 +101,7 @@ public partial class EntityView : Node3D
                 radius = 0.55f;
                 break;
         }
-        if (Entity is Unit { Type.Size: > 1 } big)
+        if (Model == null && Entity is Unit { Type.Size: > 1 } big)
         {
             float scale = big.Type.IsHarvester ? big.Type.Size * 0.8f : big.Type.Size;
             body.Scale = Vector3.One * scale;
@@ -132,6 +145,46 @@ public partial class EntityView : Node3D
         return part;
     }
 
+    /// <summary>Seconds of game time to show; the pace follows the game's speed and stops with it.</summary>
+    private void Animate(float delta)
+    {
+        if (Model == null) return;
+        if (Entity is Unit unit)
+        {
+            if (shooting && Model.Finished) shooting = false;
+            string wanted = unit.NextCell != null ? "Move" : unit.Activity switch
+            {
+                Activity.Harvesting => "Harv Eat Hold",
+                Activity.Unloading => "Harv Unload Hold",
+                _ => "Stationary",
+            };
+            if (wanted != "Stationary") shooting = false;
+            if (!shooting) Model.Play(wanted);
+        }
+        Model.Advance(delta);
+    }
+
+    private bool shooting;
+
+    /// <summary>Call when the unit fires.</summary>
+    public void Fired()
+    {
+        // Often longer than the time between shots, so let it play through instead of starting over each time.
+        if (shooting || Model?.Has("Fire 0") != true) return;
+        shooting = true;
+        Model.Play("Fire 0", once: true, restart: true);
+    }
+
+    /// <summary>Starts the death animation, if the model has one that leaves a body, and says how long it takes.</summary>
+    public double Die()
+    {
+        if (Model?.Has("Shot 1") != true) return 0;
+        ring.Visible = false;
+        Model.Play("Shot 1", once: true);
+        XbfAnimation range = modelData!.Model.Animations["Shot 1"][0];
+        return (range.End - range.Start + 1) / ModelView.FrameRate;
+    }
+
     /// <summary>Call after every simulation tick.</summary>
     public void Ticked()
     {
@@ -144,6 +197,7 @@ public partial class EntityView : Node3D
     public void Draw(float alpha, float delta, Vector3? lookAt)
     {
         Position = previous.Lerp(current, alpha);
+        Animate(delta);
         if (Entity is not Unit unit) return;
         Vector3 direction = current - previous;
         if (direction.LengthSquared() < 1e-6f && lookAt is { } target) direction = target - Position;

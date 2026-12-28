@@ -1,0 +1,73 @@
+using Emperor.Assets;
+using Godot;
+
+namespace Emperor.Game;
+
+/// <summary>An original model in the scene, playing one of its named animations.</summary>
+public partial class ModelView : Node3D
+{
+    private readonly ModelLibrary? library;
+    private readonly ModelData? data;
+    private readonly int player;
+    private readonly List<(Node3D Node, ModelPart Part)> moving = new();
+    private XbfAnimation range;
+    private string? playing;
+    private bool once;
+    private double time;
+    private int shownFrame = -1;
+
+    /// <summary>Frames per second; the original advances one per tick.</summary>
+    public const double FrameRate = OriginalRules.TicksPerSecond;
+
+    public ModelView(ModelLibrary library, ModelData data, int player)
+    {
+        (this.library, this.data, this.player) = (library, data, player);
+        var nodes = new List<Node3D>();
+        for (int i = 0; i < data.Parts.Count; i++)
+        {
+            ModelPart part = data.Parts[i];
+            Node3D node = part.Drawn ? new MeshInstance3D { Mesh = library.MeshOf(part, data.Model, player, 0) } : new Node3D();
+            node.Transform = ModelLibrary.ToGodot(part.Node.TransformAt(0));
+            nodes.Add(node);
+            (part.Parent < 0 ? this : nodes[part.Parent]).AddChild(node);
+            if (part.Node.KeyMatrices.Length > 1 || part.Node.Shapes.Length > 1) moving.Add((node, part));
+        }
+        Play("Stationary");
+    }
+
+    public ModelView() { }
+
+    public bool Has(string animation) => data!.Model.Animations.ContainsKey(animation);
+    public string? Playing => playing;
+    public int Frame => shownFrame;
+    public bool Finished => once && time * FrameRate > range.End - range.Start;
+
+    /// <summary>Starts an animation unless it is already running. Falls back to standing still.</summary>
+    public void Play(string animation, bool once = false, bool restart = false)
+    {
+        if (data == null || (playing == animation && !restart)) return;
+        playing = animation;
+        this.once = once;
+        time = 0;
+        range = data.Model.Animations.TryGetValue(animation, out var ranges) || data.Model.Animations.TryGetValue("Stationary", out ranges) ? ranges[0] : default;
+        Show(range.Start);
+    }
+
+    public void Advance(double seconds)
+    {
+        time += seconds;
+        int length = range.End - range.Start + 1, frame = (int)(time * FrameRate);
+        Show(range.Start + (once ? Math.Min(frame, length - 1) : frame % length));
+    }
+
+    private void Show(int frame)
+    {
+        if (frame == shownFrame) return;
+        shownFrame = frame;
+        foreach (var (node, part) in moving)
+        {
+            if (part.Node.KeyMatrices.Length > 1) node.Transform = ModelLibrary.ToGodot(part.Node.TransformAt(frame));
+            if (node is MeshInstance3D shape && part.Node.ShapeAt(frame) is > -1 and var index) shape.Mesh = library!.MeshOf(part, data!.Model, player, index);
+        }
+    }
+}
