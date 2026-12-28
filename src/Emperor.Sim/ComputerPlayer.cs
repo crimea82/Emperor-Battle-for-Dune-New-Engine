@@ -6,9 +6,10 @@ namespace Emperor.Sim;
 /// <param name="FirstWave">Units needed for the first attack.</param>
 /// <param name="WaveGrowth">Extra units for each further attack.</param>
 /// <param name="DefendRadius">Tiles around own buildings in which intruders are attacked.</param>
+/// <param name="Turrets">How many turrets to keep once the rest of the base stands.</param>
 /// <param name="NoticeRadius">Tiles in which attackers turn on armed enemies before anything else.</param>
 public sealed record ComputerSettings(int ThinkInterval = 25, int Harvesters = 2, int FirstAttackTick = 3000,
-    int FirstWave = 6, int WaveGrowth = 2, int MaxWave = 16, int DefendRadius = 10, int NoticeRadius = 7);
+    int FirstWave = 6, int WaveGrowth = 2, int MaxWave = 16, int DefendRadius = 10, int NoticeRadius = 7, int Turrets = 2);
 
 /// <summary>
 /// A computer opponent. It only reads the world and issues ordinary commands, so it plays by the same rules as a person.
@@ -36,12 +37,80 @@ public sealed class ComputerPlayer
         var orders = new List<Command>();
         if (world.Tick % settings.ThinkInterval != 0) return orders;
         var enemies = world.Units.Cast<Entity>().Concat(world.Buildings).Where(e => e.Owner != player).ToList();
-        Train(world, enemies, orders);
+        long reserved = Construct(world, enemies, orders);
+        Train(world, enemies, orders, reserved);
         Fight(world, enemies, orders);
         return orders;
     }
 
-    private void Train(World world, List<Entity> enemies, List<Command> orders)
+    /// <summary>Keeps a base: power, income, then production, then turrets. Returns the money that should be left for it.</summary>
+    private long Construct(World world, List<Entity> enemies, List<Command> orders)
+    {
+        if (world.Buildings.FirstOrDefault(b => b.Owner == player && b.Type.Builds != null) is not { } yard) return 0;
+        if (yard.Ready is { } ready)
+        {
+            if (Site(world, yard, ready, enemies) is { } site) orders.Add(new PlaceCommand(player, yard.Id, site));
+            else orders.Add(new CancelTrainCommand(player, yard.Id, yard.Queue[0])); // no room, take the money back
+            return 0;
+        }
+        if (yard.Queue.Count > 0) return yard.Type.Item(yard.Queue[0]).Cost - yard.Paid;
+        if (NextBuilding(world, yard) is not { } next) return 0;
+        orders.Add(new TrainCommand(player, yard.Id, next));
+        return yard.Type.Item(next).Cost;
+    }
+
+    private int? NextBuilding(World world, Building yard)
+    {
+        var options = yard.Type.Builds!;
+        var own = world.Buildings.Where(b => b.Owner == player).ToList();
+        Player me = world.Players[player];
+        int Cheapest(Func<BuildingType, bool> match)
+        {
+            int best = -1;
+            for (int i = 0; i < options.Count; i++)
+                if (match(options[i]) && world.HasRequirement(player, options[i]) && (best < 0 || options[i].Cost < options[best].Cost)) best = i;
+            return best;
+        }
+        int power = Cheapest(t => t.PowerGenerated > 0);
+        if (me.LowPower && power >= 0) return power;
+
+        // Replacing lost harvesters comes before any new building; Train sees to that.
+        if (world.Map.TotalSpice() > 0 && own.Exists(b => b.DockCell != null) && own.Exists(b => b.Type.Produces?.Any(t => t.IsHarvester) == true) &&
+            world.Units.Count(u => u.Owner == player && u.Type.IsHarvester) < settings.Harvesters) return null;
+
+        int wanted = -1;
+        if (!own.Exists(b => b.DockCell != null) && world.Map.TotalSpice() > 0) wanted = Cheapest(t => t.Dock != null);
+        // One of each kind of building that trains units.
+        if (wanted < 0) wanted = Cheapest(t => t.Produces != null && !own.Exists(b => b.Type.Name == t.Name));
+        if (wanted < 0 && own.Count(b => b.Type.Weapon != null) < settings.Turrets)
+        {
+            wanted = Cheapest(t => t.Weapon != null);
+            // The army comes first: one turret per attack made, more only when rich.
+            if (wanted >= 0 && own.Count(b => b.Type.Weapon != null) >= Waves && me.Credits < 2 * options[wanted].Cost) wanted = -1;
+        }
+        // Something may be out of reach only because its requirement, a power plant, is gone.
+        if (wanted < 0) return power >= 0 && me.PowerGenerated == 0 ? power : null;
+        return power >= 0 && me.PowerUsed + options[wanted].PowerUsed > me.PowerGenerated ? power : wanted;
+    }
+
+    /// <summary>Close to the yard; turrets a little way towards the enemy.</summary>
+    private Cell? Site(World world, Building yard, BuildingType type, List<Entity> enemies)
+    {
+        var near = new Cell(yard.Origin.X + yard.Type.Width / 2, yard.Origin.Y + yard.Type.Height / 2);
+        if (type.Weapon != null && enemies.OfType<Building>().MinBy(e => (DistanceSquared(near, e), e.Id)) is { } enemy)
+        {
+            int dx = enemy.Origin.X - near.X, dy = enemy.Origin.Y - near.Y, length = Math.Max(1, Math.Max(Math.Abs(dx), Math.Abs(dy)));
+            near = new Cell(near.X + dx * TurretDistance / length, near.Y + dy * TurretDistance / length);
+        }
+        bool Allowed(Cell c) => world.IsNearBase(player, type, c);
+        return Placement.Find(world, type, near, 2, SiteRadius, Allowed) ?? Placement.Find(world, type, near, 1, SiteRadius, Allowed);
+    }
+
+    private const int SiteRadius = 24;
+    private const int TurretDistance = 12;
+
+    /// <param name="setAside">Money for the building under construction.</param>
+    private void Train(World world, List<Entity> enemies, List<Command> orders, long setAside)
     {
         // Counts include what is already queued.
         var counts = new Dictionary<UnitType, int>();
@@ -68,6 +137,7 @@ public sealed class ComputerPlayer
             reserved = factory.Type.Produces![harvester].Cost;
         }
 
+        reserved += setAside;
         long credits = world.Players[player].Credits;
         foreach (Building b in producers)
         {
@@ -105,6 +175,7 @@ public sealed class ComputerPlayer
         var armed = enemies.Where(e => e is Unit { Type.Weapon: not null }).ToList();
 
         var threats = armed.Where(e => IsThreat(world, (Unit)e)).ToList();
+        armed.AddRange(enemies.Where(e => e is Building { Type.Weapon: not null }));
         if (threats.Count == 0 && enemies.Count > 0 && world.Tick >= settings.FirstAttackTick &&
             home.Count >= Math.Min(settings.MaxWave, settings.FirstWave + Waves * settings.WaveGrowth))
         {

@@ -17,9 +17,13 @@ public static class Scenario
     public static readonly UnitType Harvester = new("Harvester", MoveClass.Vehicle, 80, 600, 6, 12, 600, "Heavy", Cost: 1000, BuildTicks: 400);
     public static readonly UnitType Tank = new("Tank", MoveClass.Vehicle, 110, MaxHealth: 300, Armour: "Heavy", Weapon: Cannon, Cost: 700, BuildTicks: 250);
     public static readonly UnitType Infantry = new("Infantry", MoveClass.Infantry, 60, MaxHealth: 80, Weapon: Rifle, Cost: 100, BuildTicks: 75);
-    public static readonly BuildingType Refinery = new("Refinery", 3, 2, new Cell(1, 2), 1500);
-    public static readonly BuildingType Barracks = new("Barracks", 2, 2, MaxHealth: 900, Produces: new[] { Infantry }, Exit: new Cell(0, 2));
-    public static readonly BuildingType Factory = new("Factory", 3, 2, MaxHealth: 1400, Produces: new[] { Tank, Harvester }, Exit: new Cell(1, 2));
+    public static readonly BuildingType Refinery = new("Refinery", 3, 2, new Cell(1, 2), 1500, Cost: 1500, BuildTicks: 500, PowerUsed: 40, Requires: new[] { "Windtrap" }, FreeUnit: Harvester);
+    public static readonly BuildingType Windtrap = new("Windtrap", 2, 2, MaxHealth: 700, Cost: 225, BuildTicks: 200, PowerGenerated: 100);
+    public static readonly BuildingType Turret = new("Turret", 1, 1, MaxHealth: 600, Cost: 500, BuildTicks: 200, PowerUsed: 25, Requires: new[] { "Barracks" },
+        Weapon: Cannon with { Name = "Turret", Range = 7 * World.CellSize }, WeaponNeedsPower: true);
+    public static readonly BuildingType Barracks = new("Barracks", 2, 2, MaxHealth: 900, Produces: new[] { Infantry }, Exit: new Cell(0, 2), Cost: 225, BuildTicks: 250, PowerUsed: 20, Requires: new[] { "Windtrap" });
+    public static readonly BuildingType Factory = new("Factory", 3, 2, MaxHealth: 1400, Produces: new[] { Tank, Harvester }, Exit: new Cell(1, 2), Cost: 1000, BuildTicks: 600, PowerUsed: 40, Requires: new[] { "Windtrap" });
+    public static readonly BuildingType Yard = new("Construction yard", 3, 3, MaxHealth: 2000, Builds: new[] { Windtrap, Barracks, Factory, Refinery, Turret });
 
     public static World Create()
     {
@@ -29,6 +33,8 @@ public static class Scenario
         world.AddBuilding(human, Refinery, new(8, 34));
         world.AddBuilding(human, Barracks, new(5, 30));
         world.AddBuilding(human, Factory, new(8, 39));
+        world.AddBuilding(human, Yard, new(14, 38));
+        world.AddBuilding(human, Windtrap, new(4, 35));
         world.AddUnit(human, Harvester, new(13, 34));
         world.AddUnit(human, Harvester, new(13, 36));
         for (int i = 0; i < 4; i++) world.AddUnit(human, Tank, new(9 + 2 * i, 30));
@@ -37,6 +43,8 @@ public static class Scenario
         world.AddBuilding(enemy, Refinery, new(37, 9));
         world.AddBuilding(enemy, Barracks, new(31, 8));
         world.AddBuilding(enemy, Factory, new(40, 5));
+        world.AddBuilding(enemy, Yard, new(41, 11));
+        world.AddBuilding(enemy, Windtrap, new(35, 5));
         world.AddUnit(enemy, Harvester, new(35, 10));
         world.AddUnit(enemy, Harvester, new(35, 12));
         for (int i = 0; i < 3; i++) world.AddUnit(enemy, Tank, new(33 + 3 * i, 15));

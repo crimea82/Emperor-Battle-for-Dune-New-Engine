@@ -136,6 +136,7 @@ public partial class SelfTest : Node
 
         if (Main.HasGameData) await OriginalMap();
         else GD.Print("skip original map: no game files");
+        await Construction();
         GD.Print($"fps {Engine.GetFramesPerSecond()}, tick {game.World.Tick}");
     }
 
@@ -144,7 +145,7 @@ public partial class SelfTest : Node
     {
         game.OpponentActive = false;
         game.Speed = 1;
-        game.Load("M8");
+        game.Load("M8", fullBase: true);
         await Seconds(1);
         Shot("9-original");
         World world = game.World;
@@ -284,6 +285,81 @@ public partial class SelfTest : Node
         game.Rig.Distance = 48;
 
         static bool Near(Unit a, Unit b, int tiles) => Math.Max(Math.Abs(a.Cell.X - b.Cell.X), Math.Abs(a.Cell.Y - b.Cell.Y)) <= tiles;
+    }
+
+    /// <summary>From a construction yard to a harvesting base, by mouse and keyboard only.</summary>
+    private async Task Construction()
+    {
+        game.OpponentActive = false;
+        game.Speed = 1;
+        game.Load(Main.HasGameData ? "M8" : Main.BuiltIn);
+        await Seconds(0.5);
+        World world = game.World;
+        Player me = world.Players[Scenario.Human];
+        Building yard = world.Buildings.First(b => b.Owner == Scenario.Human && b.Type.Builds != null);
+        var builds = yard.Type.Builds!;
+        int plant = builds.ToList().FindIndex(t => t.PowerGenerated > 0), refinery = builds.ToList().FindIndex(t => t.Dock != null);
+        Push(new InputEventKey { Keycode = Key.B, Pressed = true });
+        await Seconds(0.3);
+        Check("B opens the construction yard", game.SelectedBuilding == yard && game.Panel.Buttons.Count == builds.Count &&
+            GetViewport().GetVisibleRect().Encloses(game.Panel.GetGlobalRect()));
+        if (Main.HasGameData) Check("the refinery is locked without a windtrap", game.Panel.Buttons[refinery].Disabled);
+        Shot("15-yard");
+
+        async Task<Building?> Build(int item, string shot)
+        {
+            Click(MouseButton.Left, game.Panel.Buttons[item].GetGlobalRect().GetCenter());
+            game.Speed = 8;
+            await Until(() => yard.Ready != null, 60);
+            game.Speed = 1;
+            await Seconds(0.3);
+            Click(MouseButton.Left, game.Panel.Buttons[item].GetGlobalRect().GetCenter());
+            await Seconds(0.2);
+            Check($"{builds[item].Name}: a finished building follows the mouse", game.Placing == builds[item]);
+
+            game.Rig.Distance = 48;
+            game.Rig.LookAtGround(yard.Origin.X, yard.Origin.Y);
+            await Seconds(0.2);
+            Vector2 middle = ScreenOf(yard.Origin.X + yard.Type.Width / 2f, yard.Origin.Y + yard.Type.Height / 2f);
+            Push(new InputEventMouseMotion { Position = middle, GlobalPosition = middle });
+            await Seconds(0.2);
+            Shot(shot + "-blocked");
+            int before = world.Buildings.Count;
+            Click(MouseButton.Left, middle);
+            await Seconds(0.3);
+            Check("it cannot stand on the yard", world.Buildings.Count == before && game.Placing != null);
+
+            Cell site = Placement.Find(world, builds[item], new Cell(yard.Origin.X + 2, yard.Origin.Y + 5), 1, 25, c => world.IsNearBase(Scenario.Human, builds[item], c))!.Value;
+            Vector2 at = ScreenOf(site.X + builds[item].Width / 2 + 0.5f, site.Y + builds[item].Height / 2 + 0.5f);
+            Push(new InputEventMouseMotion { Position = at, GlobalPosition = at });
+            await Seconds(0.2);
+            Shot(shot + "-outline");
+            Click(MouseButton.Left, at);
+            await Until(() => world.Buildings.Count > before, 3);
+            Building? built = world.Buildings.Count > before ? world.Buildings[^1] : null;
+            Check("a click puts it where the outline was", built?.Type == builds[item] && built.Origin == site && game.Placing == null);
+            if (built == null) return null;
+            await Seconds(1.5);
+            Shot(shot + "-rising");
+            if (Main.HasGameData) Check("it is seen going up", ViewOf(built).Rising != null);
+            await Until(() => ViewOf(built).Rising == null, 10);
+            Check("then the finished building stands", ViewOf(built).Rising == null && ViewOf(built).Model?.Visible != false);
+            return built;
+        }
+
+        int power = me.PowerGenerated;
+        await Build(plant, "16-windtrap");
+        Check("the windtrap gives power", me.PowerGenerated > power);
+        int harvesters = world.Units.Count(u => u.Type.IsHarvester && u.Owner == Scenario.Human);
+        await Build(refinery, "17-refinery");
+        await Until(() => world.Units.Count(u => u.Type.IsHarvester && u.Owner == Scenario.Human) > harvesters, 3);
+        Check("the refinery comes with a harvester", world.Units.Count(u => u.Type.IsHarvester && u.Owner == Scenario.Human) == harvesters + 1);
+        long credits = me.Credits;
+        game.Speed = 8;
+        await Until(() => me.Credits > credits, 120);
+        Check("the new base earns credits", me.Credits > credits);
+        game.Speed = 1;
+        Shot("18-base");
     }
 
     private async Task Production()

@@ -10,6 +10,8 @@ public sealed class World
     public const int CreditsPerSpice = 1; // placeholder until the original rules are imported
 
     public const int MaxQueue = 10;
+    public const int MaxPlacementDistance = 6; // tiles from an own building; MaxBuildingPlacementTileDist in the original rules
+    private const int LowPowerSlowdown = 2;    // our own choice; the original's effect on production is unknown
     private const int MaxExitDistance = 3; // how far from a blocked exit a new unit may appear, in tiles
     private const int RepathAfter = 10;   // ticks blocked before looking for a way around
     private const int GiveUpAfter = 60;   // ticks blocked before a move order ends
@@ -66,14 +68,26 @@ public sealed class World
     public bool CanPlace(BuildingType type, Cell origin)
     {
         foreach (Cell c in Footprint(type, origin))
-            if (!Map.IsBuildable(c) || OccupantAt(c) != 0) return false;
-        foreach (Building b in buildings)
-            if ((b.DockCell is { } d && Covers(type, origin, d)) || (b.ExitCell is { } e && Covers(type, origin, e))) return false;
+            if (!IsFree(type, origin, c)) return false;
         return IsOpen(type.Dock) && IsOpen(type.Exit);
 
         bool IsOpen(Cell? door) => door is not { } c ||
             (!type.Blocks(c.X, c.Y) && Map.CanPass(new Cell(origin.X + c.X, origin.Y + c.Y), MoveClass.Vehicle));
     }
+
+    /// <summary>Whether one tile of a new building's footprint could be used. Units may stand where it leaves the ground open.</summary>
+    public bool IsFree(BuildingType type, Cell origin, Cell c) =>
+        Map.IsBuildable(c) && (OccupantAt(c) == 0 || !type.Blocks(c.X - origin.X, c.Y - origin.Y)) &&
+        !buildings.Exists(b => b.DockCell == c || b.ExitCell == c);
+
+    /// <summary>Players may only build close to what they already have.</summary>
+    public bool IsNearBase(int player, BuildingType type, Cell origin) => buildings.Exists(b => b.Owner == player &&
+        Math.Max(Gap(b.Origin.X, b.Type.Width, origin.X, type.Width), Gap(b.Origin.Y, b.Type.Height, origin.Y, type.Height)) <= MaxPlacementDistance);
+
+    private static int Gap(int a, int aSize, int b, int bSize) => Math.Max(0, Math.Max(b - (a + aSize), a - (b + bSize)));
+
+    public bool HasRequirement(int player, BuildingType type) =>
+        type.Requires is not { Count: > 0 } any || buildings.Exists(b => b.Owner == player && any.Contains(b.Type.Name, StringComparer.OrdinalIgnoreCase));
 
     public Building AddBuilding(Player owner, BuildingType type, Cell origin)
     {
@@ -82,6 +96,7 @@ public sealed class World
         var building = new Building { Id = nextId++, Owner = owner.Id, Type = type, Origin = origin, Health = type.MaxHealth };
         buildings.Add(building);
         foreach (Cell c in Footprint(type, origin)) Map.SetBuilding(c, building.Id, type.Blocks(c.X - origin.X, c.Y - origin.Y));
+        CountPower();
         return building;
     }
 
@@ -101,7 +116,12 @@ public sealed class World
             Think(unit);
             Move(unit);
         }
-        foreach (Building building in buildings) Produce(building);
+        foreach (Building building in buildings)
+        {
+            Produce(building);
+            if (building.OwesUnit && TryDeliver(building, building.Type.FreeUnit!)) building.OwesUnit = false;
+            if (building.Type.Weapon != null) Defend(building);
+        }
         ApplyHits();
         Tick++;
     }
@@ -119,11 +139,17 @@ public sealed class World
     private void Apply(BuildingCommand command)
     {
         Building? building = buildings.Find(b => b.Id == command.Building);
-        if (building == null || building.Owner != command.Player || building.Type.Produces is not { } produces) return;
+        if (building == null || building.Owner != command.Player || building.Type.ItemCount == 0) return;
         switch (command)
         {
-            case TrainCommand train when train.Item >= 0 && train.Item < produces.Count && building.Items.Count < MaxQueue:
+            case TrainCommand train when train.Item >= 0 && train.Item < building.Type.ItemCount && building.Items.Count < MaxQueue:
+                if (building.Type.Builds is { } builds && !HasRequirement(command.Player, builds[train.Item])) return;
                 building.Items.Add(train.Item);
+                break;
+            case PlaceCommand place when building.Ready is { } type && CanPlace(type, place.Origin) && IsNearBase(command.Player, type, place.Origin):
+                building.Items.RemoveAt(0);
+                building.Progress = building.Paid = 0;
+                AddBuilding(players[command.Player], type, place.Origin).OwesUnit = type.FreeUnit != null;
                 break;
             case CancelTrainCommand cancel:
                 int index = building.Items.LastIndexOf(cancel.Item);
@@ -191,7 +217,7 @@ public sealed class World
                 else PlanHarvest(unit);
                 break;
             case Activity.Idle when unit.Type.Weapon != null && (Tick + unit.Id) % GuardInterval == 0:
-                if (NearestEnemyInRange(unit) is { } enemy) Engage(unit, enemy, pursue: false);
+                if (NearestEnemyInRange(unit.Position, unit.Owner, unit.Type.Weapon) is { } enemy) Engage(unit, enemy, pursue: false);
                 break;
             case Activity.SeekingSpice when arrived:
                 unit.Activity = Activity.Harvesting;
@@ -299,18 +325,19 @@ public sealed class World
     private void Produce(Building building)
     {
         if (building.Items.Count == 0) return;
-        UnitType type = building.Type.Produces![building.Items[0]];
-        int total = Math.Max(1, type.BuildTicks);
+        var (_, cost, total) = building.Type.Item(building.Items[0]);
         if (building.Progress < total)
         {
             Player player = players[building.Owner];
-            int due = (int)((long)type.Cost * (building.Progress + 1) / total) - building.Paid;
+            if (player.LowPower && Tick % LowPowerSlowdown != 0) return;
+            int due = (int)((long)cost * (building.Progress + 1) / total) - building.Paid;
             if (player.Credits < due) return;
             player.Credits -= due;
             building.Paid += due;
             building.Progress++;
         }
-        if (building.Progress < total || !TryDeliver(building, type)) return; // waits for room at the exit
+        if (building.Progress < total || building.Type.Produces is not { } units) return; // buildings wait to be placed
+        if (!TryDeliver(building, units[building.Items[0]])) return; // waits for room at the exit
         building.Items.RemoveAt(0);
         building.Progress = building.Paid = 0;
     }
@@ -318,7 +345,7 @@ public sealed class World
     private bool TryDeliver(Building building, UnitType type)
     {
         bool IsFree(Cell c) => (type.MoveClass == MoveClass.Air || OccupantAt(c) == 0) && !buildings.Exists(b => b.DockCell == c);
-        Cell exit = building.ExitCell!.Value;
+        Cell exit = (building.ExitCell ?? building.DockCell)!.Value;
         var way = pathfinder.FindNearest(exit, IsFree, type.MoveClass);
         if (way == null || way.Count > MaxExitDistance) return false;
         Unit unit = AddUnit(players[building.Owner], type, way.Count > 0 ? way[^1] : exit);
@@ -329,7 +356,41 @@ public sealed class World
         return true;
     }
 
+    private void CountPower()
+    {
+        foreach (Player p in players) p.PowerGenerated = p.PowerUsed = 0;
+        foreach (Building b in buildings)
+        {
+            players[b.Owner].PowerGenerated += b.Type.PowerGenerated;
+            players[b.Owner].PowerUsed += b.Type.PowerUsed;
+        }
+    }
+
     // ---- Combat ----
+
+    /// <summary>Turrets shoot at whatever comes into range.</summary>
+    private void Defend(Building turret)
+    {
+        Weapon weapon = turret.Type.Weapon!;
+        if (turret.Reload > 0) turret.Reload--;
+        if (turret.Type.WeaponNeedsPower && players[turret.Owner].LowPower)
+        {
+            turret.AttackTarget = 0;
+            return;
+        }
+        (int, int) at = Centre(turret);
+        if (FindEntity(turret.AttackTarget) is not { } target || !InRange(at, target, weapon.Range))
+        {
+            turret.AttackTarget = 0;
+            if ((Tick + turret.Id) % GuardInterval != 0 || NearestEnemyInRange(at, turret.Owner, weapon) is not { } enemy) return;
+            turret.AttackTarget = enemy.Id;
+            target = enemy;
+        }
+        if (turret.Reload > 0) return;
+        turret.Reload = weapon.ReloadTicks;
+        hits.Add((target.Id, weapon.DamageTo(target.Armour)));
+        events.Add(new ShotFired(turret.Id, target.Id));
+    }
 
     private static void Engage(Unit unit, Entity target, bool pursue)
     {
@@ -403,21 +464,20 @@ public sealed class World
             events.Add(new Destroyed(building));
         }
         units.RemoveAll(u => u.Health <= 0);
-        buildings.RemoveAll(b => b.Health <= 0);
+        if (buildings.RemoveAll(b => b.Health <= 0) > 0) CountPower();
     }
 
     /// <summary>Every other player is an enemy. Units are preferred to buildings, then the closest, then the lowest id.</summary>
-    private Entity? NearestEnemyInRange(Unit unit)
+    private Entity? NearestEnemyInRange((int X, int Y) from, int owner, Weapon weapon)
     {
-        Weapon weapon = unit.Type.Weapon!;
         Entity? Closest(IEnumerable<Entity> candidates)
         {
             Entity? best = null;
             long bestDistance = (long)weapon.Range * weapon.Range;
             foreach (Entity e in candidates)
             {
-                if (e.Owner == unit.Owner || !weapon.CanHit(e)) continue;
-                long distance = DistanceSquared(unit.Position, e);
+                if (e.Owner == owner || !weapon.CanHit(e)) continue;
+                long distance = DistanceSquared(from, e);
                 if (distance > bestDistance || (best != null && distance == bestDistance)) continue;
                 best = e;
                 bestDistance = distance;
@@ -457,6 +517,8 @@ public sealed class World
 
     // ---- Helpers ----
 
+    private static (int X, int Y) Centre(Building b) =>
+        ((2 * b.Origin.X + b.Type.Width) * CellSize / 2, (2 * b.Origin.Y + b.Type.Height) * CellSize / 2);
     private static (int X, int Y) Centre(Cell c) => (c.X * CellSize + CellSize / 2, c.Y * CellSize + CellSize / 2);
 
     /// <summary>Rechecks the terrain too: a building may have gone up since the path was found.</summary>
@@ -515,9 +577,6 @@ public sealed class World
         if (unit.Type.MoveClass != MoveClass.Air) occupant[Map.Index(c)] = 0;
     }
 
-    private static bool Covers(BuildingType t, Cell origin, Cell c) =>
-        c.X >= origin.X && c.Y >= origin.Y && c.X < origin.X + t.Width && c.Y < origin.Y + t.Height;
-
     private static IEnumerable<Cell> Footprint(BuildingType t, Cell origin)
     {
         for (int y = 0; y < t.Height; y++)
@@ -549,6 +608,7 @@ public sealed class World
         {
             Add(b.Id); Add(b.Owner); Add(b.Health); Add(b.Progress); Add(b.Paid);
             AddCell(b.Origin); AddCell(b.DockCell); AddCell(b.ExitCell); AddCell(b.Rally);
+            Add(b.OwesUnit ? 1 : 0); Add(b.AttackTarget); Add(b.Reload);
             Add(b.Items.Count);
             foreach (int item in b.Items) Add(item);
         }

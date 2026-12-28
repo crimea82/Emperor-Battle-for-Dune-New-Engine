@@ -5,7 +5,7 @@ namespace Emperor.Assets;
 
 /// <summary>
 /// Sets up a two-player game on an original map: Atreides (player 0) against Harkonnen (player 1).
-/// The original starts with a construction vehicle; until buildings can be built, each side gets a small base.
+/// The original starts with a construction vehicle; ours starts with the construction yard already standing.
 /// </summary>
 public sealed class OriginalSkirmish
 {
@@ -28,7 +28,8 @@ public sealed class OriginalSkirmish
     }
 
     /// <param name="data">Folder with the extracted archives.</param>
-    public static OriginalSkirmish Create(string data, string mapId)
+    /// <param name="fullBase">Start with a working base and harvesters instead of just the construction yard.</param>
+    public static OriginalSkirmish Create(string data, string mapId, bool fullBase = false)
     {
         if (!Maps(data).TryGetValue(mapId, out string? folder)) throw new ArgumentException($"There is no map {mapId}.");
         MapFile file = MapFile.Parse(File.ReadAllBytes(Path.Combine(folder, "test.xbf")));
@@ -48,9 +49,9 @@ public sealed class OriginalSkirmish
         for (int i = 0; i < 2; i++)
         {
             Player player = world.AddPlayer(5000);
-            foreach (string building in new[] { "ConYard", "Refinery", "Barracks", "Factory" })
+            foreach (string building in fullBase ? new[] { "ConYard", "Refinery", "Barracks", "Factory", "SmWindtrap" } : ["ConYard"])
                 Place(world, player, rules.Building(houses[i] + building), starts[i]);
-            foreach (string unit in new[] { "Harvester", "Harvester" }.Concat(escorts[i]))
+            foreach (string unit in (fullBase ? new[] { "Harvester", "Harvester" } : []).Concat(escorts[i]))
                 Place(world, player, rules.Unit(unit), starts[i]);
         }
         return new OriginalSkirmish { World = world, Map = file, Name = Path.GetFileName(folder), Starts = starts };
@@ -60,37 +61,24 @@ public sealed class OriginalSkirmish
     {
         // Prefer a free strip all around, so that units can get between buildings.
         foreach (int gap in new[] { 2, 1, 0 })
-        {
-            var padded = new BuildingType(type.Name, type.Width + 2 * gap, type.Height + 2 * gap);
-            foreach (Cell c in Around(new Cell(near.X - type.Width / 2, near.Y - type.Height / 2), 40))
+            if (Placement.Find(world, type, near, gap, 40) is { } site)
             {
-                if (!world.CanPlace(type, c) || !world.CanPlace(padded, new Cell(c.X - gap, c.Y - gap))) continue;
-                world.AddBuilding(player, type, c);
+                world.AddBuilding(player, type, site);
                 return;
             }
-        }
         throw new InvalidDataException($"No room for {type.Name} near {near}.");
     }
 
     private static void Place(World world, Player player, UnitType type, Cell near)
     {
-        foreach (Cell c in Around(near, 40))
+        foreach (Cell c in Placement.Around(near, 40))
         {
             if (!world.Map.CanPass(c, type.MoveClass) || world.Map.BuildingAt(c) != 0) continue;
             // Leave as much room as the unit looks like it needs.
-            if (Around(c, type.Size).Any(n => world.Map.Contains(n) && world.OccupantAt(n) != 0)) continue;
+            if (Placement.Around(c, type.Size).Any(n => world.Map.Contains(n) && world.OccupantAt(n) != 0)) continue;
             world.AddUnit(player, type, c);
             return;
         }
         throw new InvalidDataException($"No room for {type.Name} near {near}.");
-    }
-
-    /// <summary>Tiles in growing rings.</summary>
-    private static IEnumerable<Cell> Around(Cell centre, int radius)
-    {
-        for (int r = 0; r <= radius; r++)
-            for (int y = -r; y <= r; y++)
-                for (int x = -r; x <= r; x++)
-                    if (Math.Max(Math.Abs(x), Math.Abs(y)) == r) yield return new Cell(centre.X + x, centre.Y + y);
     }
 }

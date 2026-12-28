@@ -25,11 +25,18 @@ public partial class Main : Node3D
     private MapView mapView = null!;
     private double pending;
     private Vector2? dragStart;
+    private Vector2 mouse;
+    private int placingYard; // id of the yard whose finished building follows the mouse, 0 = none
+    private readonly PlacementView outline = new();
 
     public World World { get; private set; } = null!;
     public HeightField Heights { get; private set; } = null!;
     /// <summary>Id of an original map such as "M8", or <see cref="BuiltIn"/>.</summary>
     public string MapId { get; private set; } = BuiltIn;
+    /// <summary>Original maps: start with a whole base instead of a construction yard.</summary>
+    public bool FullBase { get; private set; }
+    /// <summary>The building waiting for a place under the mouse.</summary>
+    public BuildingType? Placing => World.Buildings.FirstOrDefault(b => b.Id == placingYard)?.Ready;
     private ModelLibrary? models;
     public ModelLibrary? Models => models;
     public void Issue(Command command) => commands.Add(command);
@@ -78,6 +85,7 @@ public partial class Main : Node3D
         });
         AddChild(scene);
         AddChild(rig);
+        AddChild(outline);
         var layer = new CanvasLayer();
         AddChild(layer);
         overlay.Game = this;
@@ -94,12 +102,13 @@ public partial class Main : Node3D
             GetTree().Quit(1);
             wanted = BuiltIn;
         }
-        Load(wanted);
+        Load(wanted, OS.GetCmdlineUserArgs().Contains("--base"));
         if (test != null) AddChild(new SelfTest(this, test));
     }
 
-    public void Load(string mapId)
+    public void Load(string mapId, bool fullBase = false)
     {
+        FullBase = fullBase;
         MapId = mapId;
         Restart();
     }
@@ -111,6 +120,7 @@ public partial class Main : Node3D
         selection.Clear();
         commands.Clear();
         pending = 0;
+        placingYard = 0;
         overlay.Banner = "";
         Cell start;
         if (MapId == BuiltIn)
@@ -124,7 +134,7 @@ public partial class Main : Node3D
         else
         {
             if (ModelLibrary.Available(GameData)) models ??= new ModelLibrary(GameData);
-            var game = OriginalSkirmish.Create(GameData, MapId);
+            var game = OriginalSkirmish.Create(GameData, MapId, FullBase);
             World = game.World;
             Heights = new HeightField(World.Map.Width, World.Map.Height, game.Map.Heights);
             Opponent = new ComputerPlayer(Scenario.Enemy, OriginalSkirmish.Computer);
@@ -148,6 +158,8 @@ public partial class Main : Node3D
             pending = Math.Min(pending + delta * Speed, MaxTicksPerFrame * TickSeconds);
             for (; pending >= TickSeconds; pending -= TickSeconds) Tick();
         }
+        if (Placing is { } type && CellAt(mouse) is { } cell) outline.Show(World, Heights, Scenario.Human, type, OriginAt(type, cell));
+        else outline.Visible = false;
         float alpha = (float)(pending / TickSeconds);
         foreach (EntityView view in views.Values)
         {
@@ -210,7 +222,7 @@ public partial class Main : Node3D
         {
             alive.Add(entity.Id);
             if (views.ContainsKey(entity.Id)) continue;
-            views[entity.Id] = new EntityView(entity, Heights, MapId == BuiltIn ? null : models);
+            views[entity.Id] = new EntityView(entity, Heights, MapId == BuiltIn ? null : models, isNew: World.Tick > 0);
             scene.AddChild(views[entity.Id]);
         }
         foreach (int id in views.Keys.Where(id => !alive.Contains(id)).ToList())
@@ -240,6 +252,9 @@ public partial class Main : Node3D
     public string StatusText()
     {
         string text = $"Credits: {World.Players[Scenario.Human].Credits}    Speed: {(Paused ? "paused" : $"x{Speed}")}    {Engine.GetFramesPerSecond()} fps";
+        Player me = World.Players[Scenario.Human];
+        text += $"\nPower: {me.PowerUsed} of {me.PowerGenerated} used" + (me.LowPower ? "    LOW POWER - build windtraps" : "");
+        if (Placing is { } waiting) return text + $"\nPlace the {waiting.Name}: left click, right click or Esc to wait";
         var units = Selected().ToList();
         if (units.Count == 1)
         {
@@ -258,6 +273,7 @@ public partial class Main : Node3D
     /// <summary>A drag that began on the map is followed here, before the panel can swallow its end.</summary>
     public override void _Input(InputEvent e)
     {
+        if (e is InputEventMouse at) mouse = at.Position;
         switch (e)
         {
             case InputEventMouseMotion motion when dragStart is { } start:
@@ -276,6 +292,12 @@ public partial class Main : Node3D
     {
         switch (e)
         {
+            case InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: true } button when Placing != null:
+                Place(button.Position);
+                break;
+            case InputEventMouseButton { ButtonIndex: MouseButton.Right, Pressed: true } when Placing != null:
+                placingYard = 0; // it stays ready
+                break;
             case InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: true } button:
                 dragStart = button.Position;
                 break;
@@ -298,6 +320,13 @@ public partial class Main : Node3D
             case Key.X:
                 foreach (Unit u in Selected()) commands.Add(new StopCommand(Scenario.Human, u.Id));
                 break;
+            case Key.Escape: placingYard = 0; break;
+            case Key.B:
+                if (World.Buildings.FirstOrDefault(b => b.Owner == Scenario.Human && b.Type.Builds != null) is not { } yard) break;
+                selection.Clear();
+                selection.Add(yard.Id);
+                foreach (EntityView view in views.Values) view.Selected = view.Entity.Id == yard.Id;
+                break;
             case Key.Space: Paused = !Paused; break;
             case Key.Equal or Key.Plus or Key.KpAdd: Speed = Math.Min(8, Speed * 2); break;
             case Key.Minus or Key.KpSubtract: Speed = Math.Max(0.5, Speed / 2); break;
@@ -308,7 +337,21 @@ public partial class Main : Node3D
 
     public void Train(int item)
     {
-        if (SelectedBuilding is { } b) commands.Add(new TrainCommand(Scenario.Human, b.Id, item));
+        if (SelectedBuilding is not { } b) return;
+        if (b.Ready != null && b.Queue[0] == item) placingYard = b.Id;
+        else commands.Add(new TrainCommand(Scenario.Human, b.Id, item));
+    }
+
+    /// <summary>The building is centred under the mouse.</summary>
+    private static Cell OriginAt(BuildingType type, Cell cell) => new(cell.X - type.Width / 2, cell.Y - type.Height / 2);
+
+    private void Place(Vector2 screen)
+    {
+        if (Placing is not { } type || CellAt(screen) is not { } cell) return;
+        Cell origin = OriginAt(type, cell);
+        if (!World.CanPlace(type, origin) || !World.IsNearBase(Scenario.Human, type, origin)) return; // keep looking for a place
+        commands.Add(new PlaceCommand(Scenario.Human, placingYard, origin));
+        placingYard = 0;
     }
 
     public void CancelTrain(int item)

@@ -3,7 +3,7 @@ using Emperor.Sim;
 namespace Emperor.Assets;
 
 /// <summary>
-/// Turns the original Rules.txt into simulation types. Not covered yet: tech levels, upgrades, power, promotions,
+/// Turns the original Rules.txt into simulation types. Not covered yet: tech levels, upgrades, promotions,
 /// flying units, more than one weapon per unit, blast radius and special abilities.
 /// </summary>
 public sealed class OriginalRules(RulesFile rules)
@@ -50,7 +50,32 @@ public sealed class OriginalRules(RulesFile rules)
             Armour: rules.List(name, "Armour").FirstOrDefault() ?? "Building",
             Produces: products.Count > 0 && door != null ? products : null,
             Exit: products.Count > 0 ? door : null,
-            Layout: layout);
+            Layout: layout,
+            Cost: Whole(name, "Cost"),
+            BuildTicks: Math.Max(1, Whole(name, "BuildTime")),
+            PowerGenerated: Whole(name, "PowerGenerated"),
+            PowerUsed: Whole(name, "PowerUsed"),
+            Builds: rules.Flag(name, "ConYard") == true ? BuildingsOf(name) : null,
+            Requires: rules.List(name, "SecondaryBuilding"),
+            FreeUnit: refinery && rules.Text(name, "GetUnitWhenBuilt") is { } unit ? Unit(unit) : null,
+            Weapon: WeaponOf(name),
+            WeaponNeedsPower: rules.Flag(name, "DisableWithLowPower") == true);
+    }
+
+    /// <summary>What a construction yard can build, as far as it does something in the simulation.</summary>
+    private List<BuildingType> BuildingsOf(string yard)
+    {
+        var buildings = new List<BuildingType>();
+        foreach (string name in rules.Section("BuildingTypes").Select(l => l.Key).Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            if (!rules.Has(name) || !rules.List(name, "PrimaryBuilding").Contains(yard, StringComparer.OrdinalIgnoreCase)) continue;
+            // Shared buildings such as the refinery exist once per house and can be built by every yard: keep the yard's own.
+            string? house = rules.Text(name, "House");
+            if (house != null && !house.Equals(rules.Text(yard, "House"), StringComparison.OrdinalIgnoreCase)) continue;
+            BuildingType type = Building(name);
+            if (type.PowerGenerated > 0 || type.Dock != null || type.Produces != null || type.Weapon != null) buildings.Add(type);
+        }
+        return buildings.OrderBy(t => t.Weapon != null).ThenBy(t => t.Cost).ToList();
     }
 
     private List<UnitType> ProductsOf(string building)

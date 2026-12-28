@@ -3,7 +3,7 @@ using Godot;
 
 namespace Emperor.Game;
 
-/// <summary>Buttons for what the selected building can produce. Left click trains, right click cancels.</summary>
+/// <summary>Buttons for what the selected building can make. Left click orders or places, right click cancels.</summary>
 public partial class BuildPanel : PanelContainer
 {
     private readonly VBoxContainer list = new();
@@ -28,26 +28,30 @@ public partial class BuildPanel : PanelContainer
     public override void _Process(double delta)
     {
         Building? building = Game?.SelectedBuilding;
-        var items = building?.Type.Produces;
-        Visible = items != null;
-        if (building == null || items == null)
+        Visible = building?.Type.ItemCount > 0;
+        if (building == null || !Visible)
         {
             shown = 0;
             return;
         }
-        if (shown != building.Id) Rebuild(building, items);
+        if (shown != building.Id) Rebuild(building);
 
         title.Text = $"{building.Type.Name}   {building.Queue.Count}/{World.MaxQueue}";
         for (int i = 0; i < rows.Count; i++)
         {
             int count = building.Queue.Count(item => item == i);
             bool active = building.Queue.Count > 0 && building.Queue[0] == i;
-            rows[i].Button.Text = $"{i + 1}. {items[i].Name}  {items[i].Cost}" + (count > 0 ? $"   x{count}" : "");
-            rows[i].Bar.Value = active ? 100.0 * building.Progress / Math.Max(1, items[i].BuildTicks) : 0;
+            var (name, cost, ticks) = building.Type.Item(i);
+            string note = active && building.Ready != null ? "   PLACE IT" : count > 0 ? $"   x{count}" : "";
+            if (building.Type.Builds is { } builds && !Game!.World.HasRequirement(building.Owner, builds[i]))
+                note = "   needs " + builds[i].Requires![0];
+            rows[i].Button.Disabled = note.StartsWith("   needs") && count == 0;
+            rows[i].Button.Text = $"{i + 1}. {name}  {cost}{note}";
+            rows[i].Bar.Value = active ? 100.0 * building.Progress / ticks : 0;
         }
     }
 
-    private void Rebuild(Building building, IReadOnlyList<UnitType> items)
+    private void Rebuild(Building building)
     {
         foreach (var (button, bar) in rows)
         {
@@ -58,7 +62,7 @@ public partial class BuildPanel : PanelContainer
         }
         rows.Clear();
         shown = building.Id;
-        for (int i = 0; i < items.Count; i++)
+        for (int i = 0; i < building.Type.ItemCount; i++)
         {
             int item = i;
             // No keyboard focus: Space must keep pausing the game instead of pressing the last button.

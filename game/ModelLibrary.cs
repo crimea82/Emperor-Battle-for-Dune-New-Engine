@@ -33,7 +33,7 @@ public sealed class ModelLibrary
     private readonly RulesFile art;
     private readonly Dictionary<string, string> files = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, string> textureFiles = new(StringComparer.OrdinalIgnoreCase);
-    private readonly Dictionary<(string, int), ModelData?> models = new();
+    private readonly Dictionary<(string, int, string), ModelData?> models = new();
     private readonly Dictionary<(string, int, bool), StandardMaterial3D> materials = new();
 
     public static bool Available(string data) =>
@@ -53,11 +53,12 @@ public sealed class ModelLibrary
     }
 
     /// <summary>The detailed model for a unit or building of the rules, or null if there is none.</summary>
-    public ModelData? For(string type, int player)
+    /// <param name="state">H0 is the detailed, undamaged model; HC the one that builds itself up.</param>
+    public ModelData? For(string type, int player, string state = "H0")
     {
-        if (models.TryGetValue((type, player), out var known)) return known;
+        if (models.TryGetValue((type, player, state), out var known)) return known;
         ModelData? data = null;
-        if (art.Has(type) && art.Text(type, "Xaf")?.Trim('"') is { } name && files.TryGetValue(name + "_H0.xbf", out string? file))
+        if (art.Has(type) && art.Text(type, "Xaf")?.Trim('"') is { } name && files.TryGetValue($"{name}_{state}.xbf", out string? file))
         {
             try
             {
@@ -68,7 +69,7 @@ public sealed class ModelLibrary
                 GD.PushWarning($"{file}: {e.Message}");
             }
         }
-        return models[(type, player)] = data;
+        return models[(type, player, state)] = data;
     }
 
     private ModelData Build(XbfModel model, int player)

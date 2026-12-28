@@ -48,6 +48,7 @@ if (args is ["skirmish", var game, ..])
             bool Alive(int p) => world.Units.Any(u => u.Owner == p) || world.Buildings.Any(b => b.Owner == p);
             var earned = new long[2];
             int most = 0, slow = 0, shots = 0;
+            HashSet<string>[] built = [[], []];
             double worst = 0;
             var clock = System.Diagnostics.Stopwatch.StartNew();
             while (world.Tick < limit && Alive(0) && Alive(1))
@@ -61,11 +62,12 @@ if (args is ["skirmish", var game, ..])
                 for (int p = 0; p < 2; p++) earned[p] += Math.Max(0, world.Players[p].Credits - before[p]);
                 shots += world.Events.OfType<ShotFired>().Count();
                 most = Math.Max(most, world.Units.Count);
+                if (world.Tick % 100 == 0) foreach (Building b in world.Buildings) built[b.Owner].Add(b.Type.Name);
             }
             string result = !Alive(1) ? "Atreides win" : !Alive(0) ? "Harkonnen win" : "no winner";
             bool ok = earned.All(e => e > 0) && shots > 0;
             if (!ok) trouble++;
-            Console.WriteLine($"{(ok ? "ok  " : "ODD ")} {id,-4} {world.Map.Width}x{world.Map.Height} {result} at {world.Tick / OriginalRules.TicksPerSecond / 60.0:F1} min, income {earned[0]}/{earned[1]}, waves {players[0].Waves}/{players[1].Waves}, up to {most} units, {clock.Elapsed.TotalMilliseconds / world.Tick:F2} ms per tick, worst {worst:F0}, {slow} over 50 ms");
+            Console.WriteLine($"{(ok ? "ok  " : "ODD ")} {id,-4} {world.Map.Width}x{world.Map.Height} {result} at {world.Tick / OriginalRules.TicksPerSecond / 60.0:F1} min, income {earned[0]}/{earned[1]}, waves {players[0].Waves}/{players[1].Waves}, up to {most} units, {string.Join('/', built.Select(b => b.Count))} kinds of buildings, {clock.Elapsed.TotalMilliseconds / world.Tick:F2} ms per tick, worst {worst:F0}, {slow} over 50 ms");
         }
         catch (Exception e) when (e is InvalidDataException or InvalidOperationException)
         {

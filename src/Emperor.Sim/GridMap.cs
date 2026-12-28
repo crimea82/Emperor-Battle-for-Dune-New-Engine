@@ -27,6 +27,9 @@ public sealed class GridMap
         solid = new bool[terrain.Length];
     }
 
+    /// <summary>The same ground and spice without the buildings.</summary>
+    public GridMap Copy() => new(Width, Height, terrain, spice);
+
     public bool Contains(Cell c) => c.X >= 0 && c.Y >= 0 && c.X < Width && c.Y < Height;
     public int Index(Cell c) => c.Y * Width + c.X;
     public Cell CellAt(int index) => new(index % Width, index / Width);

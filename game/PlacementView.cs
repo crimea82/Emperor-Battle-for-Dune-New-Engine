@@ -1,0 +1,45 @@
+using Emperor.Sim;
+using Godot;
+
+namespace Emperor.Game;
+
+/// <summary>The outline of a building about to be placed: red tiles are in the way, faint ones stay open ground.</summary>
+public partial class PlacementView : MeshInstance3D
+{
+    private readonly ImmediateMesh tiles = new();
+
+    public PlacementView()
+    {
+        Mesh = tiles;
+        CastShadow = ShadowCastingSetting.Off;
+        MaterialOverride = new StandardMaterial3D
+        {
+            VertexColorUseAsAlbedo = true,
+            ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
+            Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
+            CullMode = BaseMaterial3D.CullModeEnum.Disabled,
+            NoDepthTest = true,
+        };
+    }
+
+    public void Show(World world, HeightField heights, int player, BuildingType type, Cell origin)
+    {
+        Visible = true;
+        bool near = world.IsNearBase(player, type, origin);
+        tiles.ClearSurfaces();
+        tiles.SurfaceBegin(Mesh.PrimitiveType.Triangles);
+        for (int y = 0; y < type.Height; y++)
+            for (int x = 0; x < type.Width; x++)
+            {
+                var cell = new Cell(origin.X + x, origin.Y + y);
+                bool door = type.Dock == new Cell(x, y) || type.Exit == new Cell(x, y);
+                Color colour = !near || !world.IsFree(type, origin, cell) ? new Color(1f, 0.15f, 0.1f) : door ? new Color(1f, 0.9f, 0.3f) : new Color(0.3f, 1f, 0.4f);
+                colour.A = type.Blocks(x, y) || door ? 0.55f : 0.22f;
+                tiles.SurfaceSetColor(colour);
+                Vector3 At(float dx, float dz) => heights.OnGround(cell.X + dx, cell.Y + dz) + Vector3.Up * 0.06f;
+                const float a = 0.04f, b = 0.96f;
+                foreach (Vector3 corner in new[] { At(a, a), At(b, a), At(b, b), At(a, a), At(b, b), At(a, b) }) tiles.SurfaceAddVertex(corner);
+            }
+        tiles.SurfaceEnd();
+    }
+}

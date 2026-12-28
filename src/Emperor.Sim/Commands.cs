@@ -10,9 +10,11 @@ public sealed record HarvestCommand(int Player, int Unit) : UnitCommand(Player, 
 public sealed record StopCommand(int Player, int Unit) : UnitCommand(Player, Unit);
 
 public abstract record BuildingCommand(int Player, int Building) : Command(Player);
-/// <param name="Item">Index into the building type's <see cref="BuildingType.Produces"/> list.</param>
+/// <param name="Item">Index into the building type's <see cref="BuildingType.Produces"/> or <see cref="BuildingType.Builds"/> list.</param>
 public sealed record TrainCommand(int Player, int Building, int Item) : BuildingCommand(Player, Building);
-/// <summary>Removes the last queued unit of this kind and refunds what was paid for it.</summary>
+/// <summary>Puts the finished building of a construction yard on the map.</summary>
+public sealed record PlaceCommand(int Player, int Building, Cell Origin) : BuildingCommand(Player, Building);
+/// <summary>Removes the last queued item of this kind and refunds what was paid for it.</summary>
 public sealed record CancelTrainCommand(int Player, int Building, int Item) : BuildingCommand(Player, Building);
 /// <summary>Where new units go; null to leave them at the exit.</summary>
 public sealed record RallyCommand(int Player, int Building, Cell? Goal) : BuildingCommand(Player, Building);

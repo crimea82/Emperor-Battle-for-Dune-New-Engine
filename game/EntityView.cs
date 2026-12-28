@@ -25,11 +25,25 @@ public partial class EntityView : Node3D
     public ModelView? Model { get; }
     private readonly ModelData? modelData;
 
-    public EntityView(Entity entity, HeightField heights, ModelLibrary? models = null)
+    /// <summary>Shows a new building going up; gone once it stands.</summary>
+    public ModelView? Rising { get; private set; }
+    private float rise = 1f; // the same for placeholder shapes, 0 to 1
+
+    /// <param name="isNew">Just built, as opposed to being there when the game starts.</param>
+    public EntityView(Entity entity, HeightField heights, ModelLibrary? models = null, bool isNew = false)
     {
         string type = entity is Unit u ? u.Type.Name : ((Building)entity).Type.Name;
         modelData = models?.For(type, entity.Owner);
         if (modelData != null) Model = models!.Show(modelData, entity.Owner);
+        if (isNew && entity is Building)
+        {
+            if (Model != null && models!.For(type, entity.Owner, "HC") is { } rising && rising.Model.Animations.ContainsKey("Construct"))
+            {
+                Rising = models.Show(rising, entity.Owner);
+                Rising.Play("Construct", once: true);
+            }
+            else rise = 0.05f;
+        }
         Entity = entity;
         this.heights = heights;
         previous = current = PositionOf(entity, heights);
@@ -56,6 +70,11 @@ public partial class EntityView : Node3D
         {
             case var _ when Model != null:
                 body.AddChild(Model);
+                if (Rising != null)
+                {
+                    body.AddChild(Rising);
+                    Model.Visible = false;
+                }
                 Top = modelData!.Bounds.End.Y;
                 radius = Entity is Unit unit ? 0.35f + 0.45f * unit.Type.Size : 0f;
                 break;
@@ -148,6 +167,19 @@ public partial class EntityView : Node3D
     /// <summary>Seconds of game time to show; the pace follows the game's speed and stops with it.</summary>
     private void Animate(float delta)
     {
+        if (rise < 1f)
+        {
+            rise = Math.Min(1f, rise + delta / 2f);
+            body.Scale = new Vector3(1f, rise, 1f);
+        }
+        if (Rising != null)
+        {
+            Rising.Advance(delta);
+            if (!Rising.Finished) return;
+            Rising.QueueFree();
+            Rising = null;
+            Model!.Visible = true;
+        }
         if (Model == null) return;
         if (Entity is Unit unit)
         {

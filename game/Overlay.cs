@@ -30,7 +30,7 @@ public partial class Overlay : Control
             label.MouseFilter = MouseFilterEnum.Ignore;
             AddChild(label);
         }
-        help.Text = "Left: select (drag for a group, Shift adds)   Right: move / attack / harvest   H: harvest   X: stop   Building: 1-9 train, right click sets rally point\n" +
+        help.Text = "Left: select (drag for a group, Shift adds)   Right: move / attack / harvest   H: harvest   X: stop   Building: 1-9 build, right click sets rally point   B: construction yard\n" +
                     "WASD, arrows or edge: pan   Wheel: zoom   Q/E or middle drag: turn   Space: pause   +/-: speed   R: restart";
         help.AddThemeFontSizeOverride("font_size", 13);
         help.SetAnchorsAndOffsetsPreset(LayoutPreset.BottomLeft, LayoutPresetMode.Minsize, 10);

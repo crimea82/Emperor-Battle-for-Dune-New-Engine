@@ -15,11 +15,25 @@ public sealed record UnitType(string Name, MoveClass MoveClass, int Speed,
 /// <param name="Layout">Rows of the footprint, 'b' where it is solid. All solid when left out.</param>
 /// <param name="Produces">Units that can be built here. Requires an exit.</param>
 /// <param name="Exit">Where new units appear, given like the dock.</param>
+/// <param name="Builds">Buildings that can be built here. They wait here until they are placed.</param>
+/// <param name="Requires">Names of building types of which the player needs any one before building this.</param>
+/// <param name="FreeUnit">Comes with the building, next to its dock or exit.</param>
+/// <param name="Weapon">For turrets.</param>
+/// <param name="WeaponNeedsPower">The weapon stops when the player is short of power.</param>
 public sealed record BuildingType(string Name, int Width, int Height, Cell? Dock = null,
     int MaxHealth = 1000, string Armour = "Building",
     IReadOnlyList<UnitType>? Produces = null, Cell? Exit = null,
-    IReadOnlyList<string>? Layout = null)
+    IReadOnlyList<string>? Layout = null,
+    int Cost = 0, int BuildTicks = 1, int PowerGenerated = 0, int PowerUsed = 0,
+    IReadOnlyList<BuildingType>? Builds = null, IReadOnlyList<string>? Requires = null, UnitType? FreeUnit = null,
+    Weapon? Weapon = null, bool WeaponNeedsPower = false)
 {
+    /// <summary>What can be ordered here: units, or buildings.</summary>
+    public int ItemCount => Produces?.Count ?? Builds?.Count ?? 0;
+    public (string Name, int Cost, int Ticks) Item(int index) => Produces is { } units
+        ? (units[index].Name, units[index].Cost, Math.Max(1, units[index].BuildTicks))
+        : (Builds![index].Name, Builds[index].Cost, Math.Max(1, Builds[index].BuildTicks));
+
     /// <summary>Whether a tile, relative to the top-left one, is solid.</summary>
     public bool Blocks(int x, int y) =>
         x >= 0 && y >= 0 && x < Width && y < Height && (Layout == null || Layout[y][x] == 'b');
@@ -31,6 +45,9 @@ public sealed class Player
 {
     public required int Id { get; init; }
     public long Credits { get; internal set; }
+    public int PowerGenerated { get; internal set; }
+    public int PowerUsed { get; internal set; }
+    public bool LowPower => PowerUsed > PowerGenerated;
 }
 
 /// <summary>Anything that can be shot at.</summary>
@@ -50,7 +67,7 @@ public sealed class Building : Entity
     public Cell? DockCell => Type.Dock is { } d ? new Cell(Origin.X + d.X, Origin.Y + d.Y) : null;
     public Cell? ExitCell => Type.Exit is { } e ? new Cell(Origin.X + e.X, Origin.Y + e.Y) : null;
 
-    /// <summary>Items being built, as indexes into Type.Produces. The first one is in progress.</summary>
+    /// <summary>Items being built, as indexes into Type.Produces or Type.Builds. The first one is in progress.</summary>
     public IReadOnlyList<int> Queue => Items;
     internal List<int> Items { get; } = new();
     /// <summary>Ticks of work done on the first item.</summary>
@@ -58,6 +75,14 @@ public sealed class Building : Entity
     /// <summary>Credits already spent on the first item.</summary>
     public int Paid { get; internal set; }
     public Cell? Rally { get; internal set; }
+    /// <summary>The finished building that waits to be placed, if any.</summary>
+    public BuildingType? Ready => Type.Builds is { } b && Items.Count > 0 && Progress >= Type.Item(Items[0]).Ticks ? b[Items[0]] : null;
+    /// <summary>The unit that comes with the building has not appeared yet.</summary>
+    internal bool OwesUnit { get; set; }
+    /// <summary>What the turret shoots at, 0 = nothing.</summary>
+    public int AttackTarget { get; internal set; }
+    /// <summary>Ticks until the turret can fire again.</summary>
+    public int Reload { get; internal set; }
 }
 
 public sealed class Unit : Entity
