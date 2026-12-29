@@ -66,7 +66,7 @@ public sealed partial class World
     /// <summary>What was hit takes the full damage; the blast reaches the others nearby, except whoever fired.</summary>
     private void Land(Weapon weapon, int owner, int attacker, (int X, int Y) at, Entity? victim)
     {
-        if (victim != null) hits.Add((victim.Id, weapon.DamageTo(victim.Armour)));
+        if (victim != null) hits.Add((victim.Id, weapon.DamageTo(victim.Armour), attacker));
         if (victim is Unit target && CanDeviate(weapon, target)) gassed.Add((target, owner, weapon.DeviateTicks));
         if (weapon.BlastRadius == 0) return;
         foreach (Entity e in units.Cast<Entity>().Concat(buildings))
@@ -77,7 +77,7 @@ public sealed partial class World
             long damage = weapon.DamageTo(e.Armour);
             if (weapon.Fades) damage = damage * (weapon.BlastRadius - Root(distance)) / weapon.BlastRadius;
             if (e.Owner == owner) damage = damage * weapon.FriendlyPercent / 100;
-            if (damage > 0) hits.Add((e.Id, (int)damage));
+            if (damage > 0) hits.Add((e.Id, (int)damage, attacker));
         }
     }
 

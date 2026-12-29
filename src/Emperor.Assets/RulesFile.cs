@@ -4,17 +4,20 @@ namespace Emperor.Assets;
 
 /// <summary>
 /// Reads Rules.txt: sections of "key = value" lines with // comments. Keys can repeat, and sections can be reopened.
-/// Everything after a section's first VeterancyLevel describes promotions and is left out.
+/// Everything from a section's first VeterancyLevel on describes promotions and is kept apart.
 /// </summary>
 public sealed class RulesFile
 {
     private readonly Dictionary<string, List<(string Key, string Value)>> sections = new(StringComparer.OrdinalIgnoreCase);
 
+    private readonly Dictionary<string, List<List<(string Key, string Value)>>> promotions = new(StringComparer.OrdinalIgnoreCase);
+
     public static RulesFile Parse(string text)
     {
         var rules = new RulesFile();
         List<(string, string)>? section = null;
-        bool promotions = false;
+        List<List<(string, string)>> levels = [];
+        bool promoting = false;
         foreach (string raw in text.Split('\n'))
         {
             int comment = raw.IndexOf("//", StringComparison.Ordinal);
@@ -25,13 +28,19 @@ public sealed class RulesFile
                 int end = line.IndexOf(']');
                 string name = (end < 0 ? line[1..] : line[1..end]).Trim();
                 if (!rules.sections.TryGetValue(name, out section)) rules.sections[name] = section = [];
-                promotions = false;
+                if (!rules.promotions.TryGetValue(name, out levels!)) rules.promotions[name] = levels = [];
+                promoting = false;
                 continue;
             }
             int equals = line.IndexOf('=');
             string key = (equals < 0 ? line : line[..equals]).Trim(), value = equals < 0 ? "" : line[(equals + 1)..].Trim();
-            if (key.Equals("VeterancyLevel", StringComparison.OrdinalIgnoreCase)) promotions = true;
-            if (!promotions) section?.Add((key, value));
+            if (key.Equals("VeterancyLevel", StringComparison.OrdinalIgnoreCase))
+            {
+                promoting = true;
+                levels.Add([]);
+            }
+            if (promoting) levels[^1].Add((key, value));
+            else section?.Add((key, value));
         }
         return rules;
     }
@@ -50,7 +59,12 @@ public sealed class RulesFile
         Text(section, key)?.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries) ?? [];
     public bool? Flag(string section, string key) => Text(section, key) is { } t ? t.Equals("true", StringComparison.OrdinalIgnoreCase) || t == "1" : null;
 
+    /// <summary>For each promotion, lowest first, what it sets; its VeterancyLevel is the score it takes.</summary>
+    public IReadOnlyList<IReadOnlyList<(string Key, string Value)>> Promotions(string section) => promotions.TryGetValue(section, out var levels) ? levels : [];
+
     /// <summary>Decimal rather than floating point, so that converted values are the same on every machine.</summary>
     public decimal Number(string section, string key, decimal fallback = 0) =>
-        Text(section, key) is { } t && decimal.TryParse(t.Split(' ', '\t', ',')[0], NumberStyles.Number, CultureInfo.InvariantCulture, out decimal n) ? n : fallback;
+        Text(section, key) is { } t ? Number(t, fallback) : fallback;
+    public static decimal Number(string value, decimal fallback = 0) =>
+        decimal.TryParse(value.Split(' ', '\t', ',')[0], NumberStyles.Number, CultureInfo.InvariantCulture, out decimal n) ? n : fallback;
 }

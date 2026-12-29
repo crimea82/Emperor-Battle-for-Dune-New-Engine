@@ -75,6 +75,8 @@ public partial class Overlay : Control
             bool selected = Game.IsSelected(view.Entity.Id);
             int max = view.Entity is Unit u ? u.Type.MaxHealth : ((Building)view.Entity).Type.MaxHealth;
             Vector3 at = view.Position + Vector3.Up * (view.Top + 0.25f);
+            if (view.Entity is Unit { Level: > 0 } hero && !camera.IsPositionBehind(at) && Game.Models?.Chevrons(hero.Level) is { } chevrons)
+                DrawTextureRect(chevrons, new Rect2(camera.UnprojectPosition(at) + new Vector2(-37, -10), new Vector2(18, 18)), false);
             if ((!selected && view.Entity.Health == max && !(view.Entity is Unit h && (h.Shield < h.Type.MaxShield || h.IsDeviated))) || camera.IsPositionBehind(at)) continue;
             float part = view.Entity.Health / (float)max, width = view.Entity is Building ? 70 : 34;
             Vector2 corner = camera.UnprojectPosition(at) - new Vector2(width / 2, 0);

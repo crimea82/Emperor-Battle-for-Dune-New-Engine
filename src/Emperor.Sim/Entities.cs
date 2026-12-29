@@ -16,6 +16,9 @@ namespace Emperor.Sim;
 /// <param name="ShieldRepair">What the shield regains per tick, even under fire.</param>
 /// <param name="SelfRepair">The same for health.</param>
 /// <param name="CanBeDeviated">Can be made to change sides for a while.</param>
+/// <param name="Score">What destroying it counts towards a promotion.</param>
+/// <param name="DamageTaken">Percent of the damage that gets through.</param>
+/// <param name="Promotions">What it gains with experience, lowest level first.</param>
 /// <param name="SpiceCapacity">Zero for anything that is not a harvester.</param>
 public sealed record UnitType(string Name, MoveClass MoveClass, int Speed,
     int SpiceCapacity = 0, int HarvestPerTick = 0, int UnloadPerTick = 0,
@@ -24,8 +27,27 @@ public sealed record UnitType(string Name, MoveClass MoveClass, int Speed,
     int TechLevel = 0, bool NeedsUpgrade = false, IReadOnlyList<string>? Requires = null,
     int Ammo = 0, Carries Carries = Carries.Nothing, UnitType? ComesWith = null,
     bool Repairs = false, bool CanBeRepaired = true, Weapon? Second = null,
-    int MaxShield = 0, int ShieldRepair = 0, int SelfRepair = 0, bool CanBeDeviated = true)
+    int MaxShield = 0, int ShieldRepair = 0, int SelfRepair = 0, bool CanBeDeviated = true,
+    int Score = 0, int DamageTaken = 100, IReadOnlyList<Promotion>? Promotions = null)
 {
+    /// <summary>This type with everything that its first promotions bring.</summary>
+    public UnitType AtLevel(int level)
+    {
+        UnitType type = this;
+        int damage = 0, armour = 0, range = 0;
+        foreach (Promotion p in (Promotions ?? []).Take(level))
+        {
+            // The larger one, so that a promotion never makes anything worse.
+            (damage, armour, range) = (Math.Max(damage, p.ExtraDamage), Math.Max(armour, p.ExtraArmour), Math.Max(range, p.ExtraRange));
+            type = type with
+            {
+                MaxHealth = Math.Max(type.MaxHealth, p.MaxHealth), Speed = Math.Max(type.Speed, p.Speed), SelfRepair = Math.Max(type.SelfRepair, p.SelfRepair),
+            };
+        }
+        Weapon? Better(Weapon? w) => w == null ? null : w with { Damage = w.Damage * (100 + damage) / 100, Range = w.Range * (100 + range) / 100 };
+        return level == 0 ? this : type with { DamageTaken = DamageTaken * (100 - armour) / 100, Weapon = Better(Weapon), Second = Better(Second) };
+    }
+
     public bool IsHarvester => SpiceCapacity > 0;
     public bool HitsAir => Weapon?.HitsAir == true || Second?.HitsAir == true;
     /// <summary>The first weapon if it can hit this, otherwise the second. Null if neither can.</summary>
@@ -44,6 +66,7 @@ public sealed record UnitType(string Name, MoveClass MoveClass, int Speed,
 /// <param name="UpgradeTechLevel">The player's tech level must be at least this to upgrade.</param>
 /// <param name="IsHelipad">Aircraft get new ammunition here, one at a time.</param>
 /// <param name="PacksInto">The vehicle this can turn into when it has to move.</param>
+/// <param name="Score">What destroying it counts towards a promotion.</param>
 /// <param name="WeaponNeedsPower">The weapon stops when the player is short of power.</param>
 public sealed record BuildingType(string Name, int Width, int Height, Cell? Dock = null,
     int MaxHealth = 1000, string Armour = "Building",
@@ -53,7 +76,8 @@ public sealed record BuildingType(string Name, int Width, int Height, Cell? Dock
     IReadOnlyList<BuildingType>? Builds = null, IReadOnlyList<string>? Requires = null, UnitType? FreeUnit = null,
     Weapon? Weapon = null, bool WeaponNeedsPower = false, UnitType? PacksInto = null,
     int TechLevel = 0, bool NeedsUpgrade = false, int UpgradeCost = 0, int UpgradeTicks = 1, int UpgradeTechLevel = 0,
-    bool IsHelipad = false)
+    bool IsHelipad = false,
+    int Score = 0)
 {
     /// <summary>What can be ordered here: units, or buildings.</summary>
     public int ItemCount => Produces?.Count ?? Builds?.Count ?? 0;
@@ -146,7 +170,15 @@ public sealed class Building : Entity
 public sealed class Unit : Entity
 {
     public override string Armour => Type.Armour;
-    public required UnitType Type { get; init; }
+    /// <summary>With what its promotions brought.</summary>
+    public UnitType Type { get; internal set; } = null!;
+    private readonly UnitType baseType = null!;
+    /// <summary>As it left the factory.</summary>
+    public required UnitType BaseType { get => baseType; init => Type = baseType = value; }
+    /// <summary>Points for the enemies it has destroyed.</summary>
+    public int Experience { get; internal set; }
+    /// <summary>Promotions so far.</summary>
+    public int Level { get; internal set; }
 
     public int Shield { get; internal set; }
     /// <summary>The player it really belongs to.</summary>

@@ -55,6 +55,7 @@ public partial class SelfTest : Node
         if (Wanted("houses") && Main.HasGameData) await Houses();
         if (Wanted("shields") && Main.HasGameData) await Shields();
         if (Wanted("deviator") && Main.HasGameData) await Deviating();
+        if (Wanted("promotions") && Main.HasGameData) await Promotions();
         GD.Print($"fps {Engine.GetFramesPerSecond()}, tick {game.World.Tick}");
     }
 
@@ -392,6 +393,39 @@ public partial class SelfTest : Node
             await Seconds(0.5);
             Shot("19-map-" + map);
         }
+    }
+
+    /// <summary>A tank earns its chevrons.</summary>
+    private async Task Promotions()
+    {
+        game.OpponentActive = false;
+        game.Load("M8", fullBase: true, human: House.Harkonnen, enemy: House.Atreides);
+        await Seconds(0.5);
+        World world = game.World;
+        UnitType Type(string name) => world.Buildings.SelectMany(b => b.Type.Produces ?? []).First(u => u.Name == name);
+        var types = world.Buildings.SelectMany(b => b.Type.Produces ?? []).Distinct().ToList();
+        Check("armed units can rise three levels", types.Where(t => t.Promotions!.Count > 0).All(t => t.Promotions!.Count == 3 && t.Weapon != null) && types.Count(t => t.Promotions!.Count == 3) > 10);
+        UnitType assault = Type("HKAssault");
+        Check("the Assault Tank's levels are the rules'", assault.Promotions!.SequenceEqual(new Promotion[] { new(10, ExtraDamage: 25), new(24, SelfRepair: 1), new(48, ExtraDamage: 50, ExtraArmour: 50) }));
+        for (int level = 1; level <= 3; level++) Check($"there is a picture for level {level}", game.Models!.Chevrons(level) != null);
+        Cell open = Placement.Around(new Cell(world.Map.Width / 2, world.Map.Height / 2), 20).First(c => Placement.Around(c, 7).All(n => world.Map.CanPass(n, MoveClass.Vehicle) && world.OccupantAt(n) == 0));
+        Unit tank = world.AddUnit(world.Players[Scenario.Human], assault, open);
+        game.Rig.Distance = 14;
+        game.Rig.LookAtGround(open.X, open.Y);
+        for (int level = 1; level <= 3; level++)
+        {
+            int points = assault.Promotions![level - 1].Score - tank.Experience;
+            world.AddUnit(world.Players[Scenario.Enemy], Type("HKAssault") with { Weapon = null, Second = null, MaxHealth = 1, Score = points }, new Cell(open.X, open.Y - 3));
+            await Until(() => tank.Level == level, 20);
+            Check($"level {level}", tank.Level == level);
+            await Seconds(0.4);
+            Shot($"98-level-{level}");
+        }
+        Check("the best ones are stronger", tank.Type is { SelfRepair: 1, DamageTaken: 50 } && tank.Type.Weapon!.Damage == assault.Weapon!.Damage * 3 / 2);
+        if (Sounds.Available(Main.GameData)) Check("each promotion is heard", game.Sounds!.Played.GetValueOrDefault("VeteranUpgrade") >= 3);
+        Click(MouseButton.Left, game.ScreenPosition(ViewOf(tank)));
+        await Seconds(0.3);
+        Check("the status names the level", game.StatusText().Contains("level 3"));
     }
 
     /// <summary>The Deviator turns a tank, which then takes orders until its time is up.</summary>

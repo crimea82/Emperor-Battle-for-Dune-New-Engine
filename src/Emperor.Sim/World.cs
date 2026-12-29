@@ -31,7 +31,7 @@ public sealed partial class World
     private const int SearchesPerTick = 4; // chases and detours beyond this wait for the next tick
     private const int GuardInterval = 8;  // ticks between an idle unit's looks for enemies
 
-    private readonly List<(int Target, int Damage)> hits = new(); // this tick's damage, applied after everyone has acted
+    private readonly List<(int Target, int Damage, int Attacker)> hits = new(); // this tick's damage, applied after everyone has acted
     private readonly List<SimEvent> events = new();
     private readonly List<Player> players = new();
     private readonly List<Unit> units = new();
@@ -70,7 +70,7 @@ public sealed partial class World
     {
         if (!Map.CanPass(cell, type.MoveClass) || (type.MoveClass != MoveClass.Air && OccupantAt(cell) != 0))
             throw new InvalidOperationException($"Cannot place {type.Name} at {cell}.");
-        var unit = new Unit { Id = nextId++, Owner = owner.Id, Home = owner.Id, Type = type, Cell = cell, Health = type.MaxHealth, Shield = type.MaxShield, AutoHarvest = type.IsHarvester, Ammo = type.Ammo };
+        var unit = new Unit { Id = nextId++, Owner = owner.Id, Home = owner.Id, BaseType = type, Cell = cell, Health = type.MaxHealth, Shield = type.MaxShield, AutoHarvest = type.IsHarvester, Ammo = type.Ammo };
         units.Add(unit);
         Occupy(unit, cell);
         return unit;
@@ -733,9 +733,10 @@ public sealed partial class World
     /// <summary>All of a tick's damage lands at once, so shooting first in id order gives no advantage.</summary>
     private void ApplyHits()
     {
-        foreach (var (id, damage) in hits)
+        foreach (var (id, dealt, attacker) in hits)
         {
-            if (FindEntity(id) is not { } target) continue;
+            if (FindEntity(id) is not { Health: > 0 } target) continue;
+            int damage = target is Unit { Type: var type } ? (int)((long)dealt * type.DamageTaken / 100) : dealt;
             int absorbed = 0;
             if (target is Unit { Shield: > 0 } shielded && damage > 0)
             {
@@ -744,6 +745,7 @@ public sealed partial class World
                 events.Add(new ShieldHit(shielded, absorbed));
             }
             target.Health = Math.Max(0, target.Health - (damage - absorbed));
+            if (target.Health == 0) Credit(attacker, target);
             if (target is Unit { Type.IsHarvester: true } harvester) harvester.ThreatenedUntil = Tick + ThreatTicks;
         }
         if (hits.Count == 0) return;
@@ -764,6 +766,7 @@ public sealed partial class World
         }
         units.RemoveAll(u => u.Health <= 0);
         if (buildings.RemoveAll(b => b.Health <= 0) > 0) CountPower();
+        Promote();
     }
 
     /// <summary>Every other player is an enemy. Units are preferred to buildings, then the closest, then the lowest id.</summary>
@@ -933,7 +936,7 @@ public sealed partial class World
         void AddUnit(Unit u)
         {
             Add(u.Id); Add(u.Owner); Add((long)u.Activity); Add(u.Cargo); Add(u.Progress);
-            Add(u.Home); Add(u.DeviatedUntil); Add(u.Health); Add(u.Shield); Add(u.Reload); Add(u.SecondReload); Add(u.Bearing); Add(u.AttackTarget); Add(u.Pursue ? 1 : 0);
+            Add(u.Home); Add(u.Experience); Add(u.Level); Add(u.DeviatedUntil); Add(u.Health); Add(u.Shield); Add(u.Reload); Add(u.SecondReload); Add(u.Bearing); Add(u.AttackTarget); Add(u.Pursue ? 1 : 0);
             Add(u.Upgraded ? 1 : 0); Add(u.Ammo); Add(u.Helipad); Add(u.ResumeTarget);
             Add(u.BlockedTicks); Add(u.RetryIn); Add(u.AutoHarvest ? 1 : 0);
             AddCell(u.Cell); AddCell(u.NextCell); AddCell(u.Target);

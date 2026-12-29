@@ -87,7 +87,7 @@ public partial class EntityView : Node3D
         previous = current = PositionOf(entity, heights);
     }
 
-    public EntityView() : this(new Unit { Id = 0, Type = Scenario.Tank }, new HeightField(1, 1)) { }
+    public EntityView() : this(new Unit { Id = 0, BaseType = Scenario.Tank }, new HeightField(1, 1)) { }
 
     private const float FlightHeight = 5f; // tiles above the ground, clear of all buildings; our own choice
     /// <summary>The carryall that holds this unit, if any.</summary>

@@ -250,7 +250,7 @@ public sealed class ComputerPlayer
         var counts = new Dictionary<UnitType, int>();
         void Count(UnitType type) => counts[type] = counts.GetValueOrDefault(type) + 1;
         foreach (Unit unit in world.AllUnits)
-            if (unit.Home == player) Count(unit.Type); // deviated ones will be back
+            if (unit.Home == player) Count(unit.BaseType); // deviated ones will be back
         var producers = world.Buildings.Where(b => b.Owner == player && b.Type.Produces != null).ToList();
         foreach (Building b in producers)
             foreach (int item in b.Queue) Count(b.Type.Produces![item]);

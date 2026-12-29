@@ -22,7 +22,7 @@ official godotengine/godot releases), unpacked into `tools/` or named by `$GODOT
     ./play.sh --tech=3                 # limit both sides to a tech level, 1 to 8 (original maps)
     ./play.sh --map=M14                # any multiplayer map, or --map=builtin
     ./play.sh --selftest=/some/folder  # play a scripted game through input events and save screenshots
-                                       # (add --parts=builtin, original, construction, aircraft, carryalls, mending, damage, shots, sound, houses, shields or deviator for some of it)
+                                       # (add --parts=builtin, original, construction, aircraft, carryalls, mending, damage, shots, sound, houses, shields, deviator or promotions for some of it)
     dotnet test                        # simulation tests
 
 ## Windows
@@ -124,7 +124,7 @@ Findings from the real files:
 Playable on the original multiplayer maps with the original unit, weapon and building values, as Atreides, Harkonnen or Ordos against a computer of any house,
 with the original animated models, terrain and light. Both sides start
 with a construction vehicle, a few soldiers and 5000 credits (`./play.sh --base` starts with a whole base). The computer can play itself on all 34 multiplayer maps;
-21 of those matches have a winner within 20 minutes; small changes move that between 20 and 26 by chance. The computer
+of 33 matches Atreides against Harkonnen, 27 have a winner within 20 minutes. On M45, M47, M48, M50 and M51 neither side finds any spice to harvest. The computer
 opponent builds its base, harvests, replaces lost harvesters and a lost construction yard, repairs damaged buildings and defends its base.
 While its army keeps up with the enemy's it saves for more harvesters, a second refinery, upgrades and the starport for the strongest tanks.
 It attacks when it is stronger, gathers its units on the way and goes for production buildings first. Badly damaged vehicles go home if
@@ -160,13 +160,17 @@ Known limits:
 - How spice looks is our own: an orange tint made with `spicetga_32.tga`. Spice mounds, dust and fog are not shown, and some terrain
   faces carry flags that we do not understand and ignore.
 - Movement costs per terrain come from CorrinoEngine and are not checked against the game.
-- Not used from the original rules yet: promotions, abilities, and weapons that need infantry to dig in (the Kindjal's big gun).
+- Not used from the original rules yet: abilities, and weapons that need infantry to dig in (the Kindjal's big gun).
 - Repair speed (12 health every 10 ticks) is the original `RepairRate`. Found no prices in the rules, so these are ours: a full repair costs
   half the building's price, and selling returns half of it in proportion to health, after 3 seconds. Few original models have a `Sell`
   animation; the others show their construction backwards.
 - Shields and self-repair: the Ordos vehicles regain 1 point of each per tick, as the rules say. We let that go on under fire, and let a
   shield take damage as the unit's armour would; the rules do not say. The shape around the vehicle is the original's, lighting it up only
-  when it is hit is our guess. Everyone else would get self-repair by promotion, which is missing.
+  when it is hit is our guess. Others get self-repair by promotion.
+- Promotions: whoever deals the last blow to an enemy gets its `Score`, and rises at the original's `VeterancyLevel`s with the original's gains, sound
+  and chevrons. As the comments there say, damage, armour and range are percentages. We let a later level replace an earlier one's
+  percentage, except where that would be a loss (the Sonic Tank's third). More health is added on the spot. A turned unit keeps
+  what it earns. The sniper's cloak at the third level is missing, and we do not know what `Elite` means.
 - The Deviator: a vehicle that is hit changes sides for `DeviateDuration`. The rules give that twice, 400 and 500 ticks; we take the later one.
   Infantry is immune, as listed there. Our choices: the gas works through shields, Deviators on
   their own only pick armed vehicles, a turned harvester stands still until told to work, a turned
@@ -199,5 +203,5 @@ Known limits:
 - The computer opponent sees the whole map, and has one difficulty (`ComputerSettings`).
 - Every other player is an enemy; there are no alliances.
 - Sound: volumes, how often the announcer repeats itself and how many sounds play at once are our choice. Nobody has compared it with the original by ear yet.
-- The Ordos lack saboteurs and Eye in the Sky. Computer against computer they won 26 of 66 games and lost 21.
+- The Ordos lack saboteurs and Eye in the Sky. Computer against computer they won 33 of 66 games and lost 24.
 - Determinism is tested within one process, not yet across machines.

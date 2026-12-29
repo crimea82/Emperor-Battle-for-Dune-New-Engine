@@ -3,8 +3,7 @@ using Emperor.Sim;
 namespace Emperor.Assets;
 
 /// <summary>
-/// Turns the original Rules.txt into simulation types. Not covered yet: promotions,
-/// more than one weapon per unit, blast radius and special abilities.
+/// Turns the original Rules.txt into simulation types. Not covered yet: special abilities.
 /// </summary>
 public sealed class OriginalRules(RulesFile rules)
 {
@@ -47,7 +46,16 @@ public sealed class OriginalRules(RulesFile rules)
             Repairs: rules.Flag(name, "Repair") == true,
             CanBeRepaired: rules.Flag(name, "CanBeRepaired") != false,
             MaxShield: Whole(name, "ShieldHealth"), ShieldRepair: Whole(name, "CanSelfRepairShield"), SelfRepair: Whole(name, "CanSelfRepair"),
-            CanBeDeviated: rules.Flag(name, "CanBeDeviated") != false); // the rest gets that by promotion
+            CanBeDeviated: rules.Flag(name, "CanBeDeviated") != false,
+            Score: Whole(name, "Score"), Promotions: rules.Promotions(name).Select(PromotionOf).ToList());
+    }
+
+    /// <summary>Not covered: the sniper's cloak, and "Elite", which the rules do not explain.</summary>
+    private static Promotion PromotionOf(IReadOnlyList<(string Key, string Value)> level)
+    {
+        decimal Value(string key) => level.LastOrDefault(l => l.Key.Equals(key, StringComparison.OrdinalIgnoreCase)).Value is { } text ? RulesFile.Number(text) : 0;
+        return new Promotion((int)Value("VeterancyLevel"), (int)Value("Health"), ToSim(Value("Speed")), (int)Value("CanSelfRepair"),
+            (int)Value("ExtraDamage"), (int)Value("ExtraArmour"), (int)Value("ExtraRange"));
     }
 
     /// <summary>"Carryalls are provided free with harvesters", says the original's description. Only one kind can be built.</summary>
@@ -88,7 +96,8 @@ public sealed class OriginalRules(RulesFile rules)
             UpgradeCost: products.Count > 0 || rules.Flag(name, "ConYard") == true ? Whole(name, "UpgradeCost") : 0, // the others would gain nothing here
             UpgradeTicks: Math.Max(1, (int)rules.Number(name, "UpgradeBuildTime", DefaultUpgradeTicks)),
             UpgradeTechLevel: Whole(name, "UpgradeTechLevel"),
-            IsHelipad: rules.Flag(name, "Helipad") == true);
+            IsHelipad: rules.Flag(name, "Helipad") == true,
+            Score: Whole(name, "Score"));
     }
 
     /// <summary>What a construction yard can build, as far as it does something in the simulation.</summary>

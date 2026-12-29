@@ -109,6 +109,22 @@ public sealed class ModelLibrary
         return ImageTexture.CreateFromImage(image);
     }
 
+    /// <summary>The original's one to three chevrons for promoted units. They are made to glow on black; here the black is see-through.</summary>
+    public Texture2D? Chevrons(int level)
+    {
+        level = Math.Clamp(level, 1, 3);
+        if (chevrons.TryGetValue(level, out var known)) return known;
+        Image? image = Picture($"!veteran{level - 1}.tga");
+        for (int y = 0; y < image?.GetHeight(); y++)
+            for (int x = 0; x < image.GetWidth(); x++)
+            {
+                Color c = image.GetPixel(x, y);
+                image.SetPixel(x, y, new Color(c.R, c.G, c.B, Math.Min(1, 2 * Math.Max(c.R, Math.Max(c.G, c.B)))));
+            }
+        return chevrons[level] = image == null ? null : ImageTexture.CreateFromImage(image);
+    }
+    private readonly Dictionary<int, Texture2D?> chevrons = new();
+
     /// <summary>A bullet, flash or explosion by its name in the art index. Null if it has nothing to draw.</summary>
     private ModelData? Effect(string? name)
     {

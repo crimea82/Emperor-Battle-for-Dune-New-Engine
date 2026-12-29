@@ -31,6 +31,8 @@ public sealed record ShotFired(int Attacker, int Target, bool Second = false) : 
 public sealed record Impact(Projectile Projectile, int Victim) : SimEvent;
 /// <summary>A unit was deviated, or came back.</summary>
 public sealed record ChangedSides(Unit Unit) : SimEvent;
+/// <summary>A unit reached one or more new levels.</summary>
+public sealed record Promoted(Unit Unit) : SimEvent;
 /// <summary>A shield took all or part of a hit.</summary>
 public sealed record ShieldHit(Unit Unit, int Absorbed) : SimEvent;
 public sealed record Destroyed(Entity Entity) : SimEvent;

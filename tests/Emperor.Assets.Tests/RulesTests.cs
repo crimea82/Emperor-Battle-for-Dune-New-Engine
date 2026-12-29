@@ -34,8 +34,17 @@ public class RulesTests
         Health = 1200
         Size = 2
         TurretAttach = Left, Right
-        VeterancyLevel = 8
+        Score = 3
+        VeterancyLevel = 8	// score required
         Health = 9999
+        VeterancyLevel = 20
+        ExtraDamage = 50 // percent
+        ExtraRange = 25
+        Speed = 4.0
+        VeterancyLevel = 40
+        CanSelfRepair = 1
+        ExtraArmour = 75
+        Elite = TRUE
         [Truck]
         PrimaryBuilding = Plant
         Terrain = Sand
@@ -116,6 +125,15 @@ public class RulesTests
         """;
 
     private readonly OriginalRules rules = new(RulesFile.Parse(Text.Replace("\n", "\r\n")));
+
+    [Fact]
+    public void ReadsPromotions()
+    {
+        UnitType tank = rules.Unit("Tank");
+        Assert.Equal(3, tank.Score);
+        Assert.Equal(new Promotion[] { new(8, MaxHealth: 9999), new(20, Speed: 128, ExtraDamage: 50, ExtraRange: 25), new(40, SelfRepair: 1, ExtraArmour: 75) }, tank.Promotions);
+        Assert.Empty(rules.Unit("Truck").Promotions!);
+    }
 
     [Fact]
     public void ConvertsUnits()
