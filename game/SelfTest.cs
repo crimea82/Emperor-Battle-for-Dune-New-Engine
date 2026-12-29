@@ -6,7 +6,7 @@ namespace Emperor.Game;
 
 /// <summary>
 /// Plays a short scripted game through real input events, saves screenshots and exits with 0 or 1.
-/// Run with: ./play.sh --selftest=/some/folder [--parts=builtin,original,construction,aircraft,carryalls]
+/// Run with: ./play.sh --selftest=/some/folder [--parts=builtin,original,construction,aircraft,carryalls,mending]
 /// </summary>
 public partial class SelfTest : Node
 {
@@ -16,7 +16,7 @@ public partial class SelfTest : Node
 
     private readonly string[]? parts;
 
-    /// <param name="parts">Which to run: builtin, original, construction, aircraft, carryalls. All when left out; separate runs can go side by side.</param>
+    /// <param name="parts">Which to run: builtin, original, construction, aircraft, carryalls, mending. All when left out; separate runs can go side by side.</param>
     public SelfTest(Main game, string folder, string[]? parts = null) => (this.game, this.folder, this.parts) = (game, folder, parts);
     public SelfTest() : this(null!, "") { }
 
@@ -46,6 +46,7 @@ public partial class SelfTest : Node
         if (Wanted("construction")) await Construction();
         if (Wanted("aircraft") && Main.HasGameData) await Aircraft();
         if (Wanted("carryalls") && Main.HasGameData) await Carryalls();
+        if (Wanted("mending") && Main.HasGameData) await Mending();
         GD.Print($"fps {Engine.GetFramesPerSecond()}, tick {game.World.Tick}");
     }
 
@@ -383,6 +384,40 @@ public partial class SelfTest : Node
             await Seconds(0.5);
             Shot("19-map-" + map);
         }
+    }
+
+    /// <summary>Has a tank shot at and repaired.</summary>
+    private async Task Mending()
+    {
+        game.OpponentActive = false;
+        game.Load("M8", fullBase: true);
+        World world = game.World;
+        await Seconds(0.3);
+        var made = world.Buildings.First(b => b.Type.Name == "ATFactory").Type.Produces!;
+        UnitType type = made.First(u => u.Name == "ATRepairUnit");
+        Cell open = Placement.Around(new Cell(world.Map.Width / 2, world.Map.Height / 2), 20).First(c => Placement.Around(c, 6).All(n => world.Map.CanPass(n, type.MoveClass) && world.OccupantAt(n) == 0));
+        Unit tank = world.AddUnit(world.Players[Scenario.Human], made.First(u => u.Name == "ATMinotaurus"), open);
+        Unit foe = world.AddUnit(world.Players[Scenario.Enemy], world.Units.First(u => u.Type.Name == "HKLightInf").Type, new Cell(open.X + 3, open.Y));
+        game.Issue(new AttackCommand(Scenario.Enemy, foe.Id, tank.Id));
+        await Until(() => foe.Health <= 0, 60);
+        int hurt = tank.Health;
+        Unit repairer = world.AddUnit(world.Players[Scenario.Human], type, new Cell(open.X, open.Y + 5));
+        game.Rig.Distance = 20;
+        game.Rig.LookAtGround(open.X, open.Y + 2);
+        await Seconds(0.2);
+        Click(MouseButton.Left, game.ScreenPosition(ViewOf(repairer)));
+        await Seconds(0.1);
+        Check("a repair vehicle can be selected", game.Selection.SequenceEqual(new[] { repairer.Id }) && ViewOf(repairer).Model != null);
+        Click(MouseButton.Right, game.ScreenPosition(ViewOf(tank)));
+        await Until(() => World.IsMending(repairer, tank), 15);
+        await Seconds(1.2);
+        Shot("39-mending");
+        Check("a right click has it repair a tank", hurt < tank.Type.MaxHealth && tank.Health > hurt && repairer.Patient == tank.Id);
+        game.Speed = 8;
+        await Until(() => tank.Health == tank.Type.MaxHealth, 60);
+        await Seconds(0.2);
+        game.Speed = 1;
+        Check("until it is whole", tank.Health == tank.Type.MaxHealth && repairer.Activity == Activity.Idle);
     }
 
     /// <summary>Watches a harvester being carried, then ferries a trike by hand.</summary>

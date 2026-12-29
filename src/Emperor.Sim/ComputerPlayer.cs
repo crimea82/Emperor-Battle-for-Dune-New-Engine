@@ -5,6 +5,7 @@ namespace Emperor.Sim;
 /// <param name="MaxHarvesters">How many to grow to while the army holds its own.</param>
 /// <param name="Refineries">How many refineries to grow to.</param>
 /// <param name="Helipads">How many to build, with one strike aircraft for each.</param>
+/// <param name="RepairVehicles">How many to keep once there are a few vehicles to repair.</param>
 /// <param name="FirstAttackTick">No attack is started before this.</param>
 /// <param name="FirstWave">Units needed for the first attack.</param>
 /// <param name="WaveGrowth">Extra units for each further attack.</param>
@@ -13,7 +14,7 @@ namespace Emperor.Sim;
 /// <param name="NoticeRadius">Tiles in which attackers turn on armed enemies before anything else.</param>
 public sealed record ComputerSettings(int ThinkInterval = 25, int Harvesters = 2, int FirstAttackTick = 3000,
     int FirstWave = 6, int WaveGrowth = 2, int MaxWave = 16, int DefendRadius = 10, int NoticeRadius = 7, int Turrets = 2,
-    int MaxHarvesters = 5, int Refineries = 2, int Helipads = 2);
+    int MaxHarvesters = 5, int Refineries = 2, int Helipads = 2, int RepairVehicles = 1);
 
 /// <summary>
 /// A computer opponent. It only reads the world and issues ordinary commands, so it plays by the same rules as a person.
@@ -305,6 +306,9 @@ public sealed class ComputerPlayer
             int best = -1;
             for (int i = 0; i < items.Count; i++)
                 if (items[i].Weapon != null && world.LockOn(b, i) == OrderLock.None && Useful(items[i]) && (best < 0 || Appeal(items[i]) > Appeal(items[best]))) best = i;
+            int repairer = IndexOf(items, t => t.Repairs);
+            if (repairer >= 0 && world.LockOn(b, repairer) == OrderLock.None && counts.Where(c => c.Key.Repairs).Sum(c => c.Value) < settings.RepairVehicles &&
+                counts.Where(c => c.Key is { Weapon: not null, CanBeRepaired: true, MoveClass.Flies: false }).Sum(c => c.Value) >= MendableArmy) best = repairer;
             if (best < 0 || items[best].Cost + reserved > credits + b.Type.Item(best).Cost / 2) continue; // paid bit by bit, so half is enough to begin
             orders.Add(new TrainCommand(player, b.Id, best));
             credits -= items[best].Cost;
@@ -342,6 +346,7 @@ public sealed class ComputerPlayer
         var threats = armed.Where(e => IsThreat(world, (Unit)e)).ToList();
         armed.AddRange(enemies.Where(e => e is Building { Type.Weapon: not null }));
         Fly(world, aircraft, enemies, armed, threats, orders);
+        Tend(world, armed, orders);
         bool raided = threats.Exists(e => e is Unit { Type.MoveClass.Flies: false }); // aircraft alone do not tie the army down
         int needed = Math.Min(settings.MaxWave, settings.FirstWave + Waves * settings.WaveGrowth);
         long ready = home.Sum(Worth), away = army.Sum(Worth) - ready;
@@ -419,6 +424,21 @@ public sealed class ComputerPlayer
         foreach (Unit u in strike) orders.Add(new AttackCommand(player, u.Id, target.Id));
     }
 
+    /// <summary>The repair vehicle goes to whoever needs it, the army included, but stays away from the fighting.</summary>
+    private void Tend(World world, List<Entity> armed, List<Command> orders)
+    {
+        foreach (Unit u in world.Units)
+        {
+            if (u.Owner != player || !u.Type.Repairs) continue;
+            bool Safe(Unit t) => !armed.Exists(e => DistanceSquared(t.Cell, e) <= GuardedRadius * GuardedRadius);
+            if (u.Patient != 0 && world.Units.FirstOrDefault(t => t.Id == u.Patient) is { } now && Safe(now)) continue;
+            var hurt = world.Units.Where(t => World.CanMend(u, t) && t.Health < t.Type.MaxHealth / 4 * 3 && Safe(t)).MinBy(t => (DistanceSquared(u.Cell, t), t.Id));
+            if (hurt != null) orders.Add(new MendCommand(player, u.Id, hurt.Id));
+            else if (u.Patient != 0) orders.Add(new StopCommand(player, u.Id));
+        }
+    }
+
+    private const int MendableArmy = 4;
     private const int GuardedRadius = 10;
     private const int MaxGuards = 3;
     private const int LastCredits = 500;

@@ -21,7 +21,7 @@ official godotengine/godot releases), unpacked into `tools/` or named by `$GODOT
     ./play.sh --tech=3                 # limit both sides to a tech level, 1 to 8 (original maps)
     ./play.sh --map=M14                # any multiplayer map, or --map=builtin
     ./play.sh --selftest=/some/folder  # play a scripted game through input events and save screenshots
-                                       # (add --parts=builtin, original, construction, aircraft or carryalls for some of it)
+                                       # (add --parts=builtin, original, construction, aircraft, carryalls or mending for some of it)
     dotnet test                        # simulation tests
 
 ## Original game files
@@ -92,7 +92,7 @@ Findings from the real files:
 Playable on the original multiplayer maps with the original unit, weapon and building values, as Atreides against a Harkonnen computer,
 with the original animated models, terrain and light. Both sides start
 with a construction vehicle, a few soldiers and 5000 credits (`./play.sh --base` starts with a whole base). The computer can play itself on all 34 multiplayer maps;
-24 of those matches have a winner within 20 minutes. The computer
+26 of those matches have a winner within 20 minutes. The computer
 opponent builds its base, harvests, replaces lost harvesters and a lost construction yard, repairs damaged buildings and defends its base.
 While its army keeps up with the enemy's it saves for more harvesters, a second refinery, upgrades and the starport for the strongest tanks.
 It attacks when it is stronger, gathers its units on the way and goes for production buildings first.
@@ -103,7 +103,7 @@ xanlib's tests: 74 passed, 1 skipped (these do not use real game files).
 
 The simulation has terrain rules, A* pathfinding, movement with tile occupancy, building placement,
 move/attack/harvest/stop orders, the harvester loop, combat, unit production with rally points, base construction,
-power, turrets, construction vehicles that deploy and pack up again, repairing and selling buildings, upgrades, tech levels, aircraft with helipads, carryalls, and a state hash.
+power, turrets, construction vehicles that deploy and pack up again, repairing and selling buildings, upgrades, tech levels, aircraft with helipads, carryalls, repair vehicles, and a state hash.
 C# and Godot 4 are confirmed by the user, provided everything runs on Linux.
 
 Known limits:
@@ -117,7 +117,10 @@ Known limits:
 - Not used from the original rules yet: promotions, second weapons, blast radius, abilities.
 - Repair speed (12 health every 10 ticks) is the original `RepairRate`. Found no prices in the rules, so these are ours: a full repair costs
   half the building's price, and selling returns half of it in proportion to health, after 3 seconds. Few original models have a `Sell`
-  animation; the others show their construction backwards. Units cannot be repaired yet.
+  animation; the others show their construction backwards.
+- Repairing units: as in the original rules only Atreides can, with a repair vehicle; the Harkonnen repair pad is commented out there. It
+  takes on vehicles and aircraft within 10 tiles by itself (`RepairTileRange`), but no infantry. Found no speed or price of its own,
+  so it works as fast as repairing buildings and costs nothing.
 - Upgrades: costs, tech levels and what they unlock are original. The rules give a time only for the refinery pad (720 ticks); we use it
   for every building. That production goes on during an upgrade is our choice. Upgraded buildings look the same as others: the original
   files have no separate models for them.
@@ -144,4 +147,4 @@ Known limits:
 - Every other player is an enemy; there are no alliances.
 - Determinism is tested within one process, not yet across machines.
 
-Next: unit repairs, damage states.
+Next: damage states.

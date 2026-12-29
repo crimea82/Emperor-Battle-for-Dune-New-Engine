@@ -60,6 +60,8 @@ public class RulesTests
         CanFly = TRUE
         AdvancedCarryall = TRUE
         Speed = 9
+        Repair = true
+        CanBeRepaired = FALSE
         [Clerk]
         PrimaryBuilding = Plant
         Speed = 1
@@ -148,6 +150,7 @@ public class RulesTests
         Assert.False(plant.Blocks(1, 1));
         Assert.Equal(new[] { "Balloon", "Truck", "Tank" }, plant.Produces!.Select(u => u.Name)); // cheapest first; not the unarmed clerk
         Assert.False(plant.IsHelipad);
+        Assert.Equal((true, false, false, true), (rules.Unit("Ferry").Repairs, rules.Unit("Ferry").CanBeRepaired, rules.Unit("Tank").Repairs, rules.Unit("Tank").CanBeRepaired));
         Assert.Equal((Carries.Harvesters, Carries.Anything, Carries.Nothing), (rules.Unit("Lifter").Carries, rules.Unit("Ferry").Carries, rules.Unit("Balloon").Carries));
         Assert.Equal(("Lifter", null), (rules.Unit("Truck").ComesWith?.Name, rules.Unit("Tank").ComesWith?.Name));
         Assert.True(rules.Building("Hangar").IsHelipad);

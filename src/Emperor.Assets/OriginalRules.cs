@@ -42,7 +42,9 @@ public sealed class OriginalRules(RulesFile rules)
             Requires: rules.List(name, "SecondaryBuilding"),
             Ammo: rules.Flag(name, "Ornithoptor") == true ? ShotsOf(name) : 0,
             Carries: rules.Flag(name, "Carryall") == true ? Carries.Harvesters : rules.Flag(name, "AdvancedCarryall") == true ? Carries.Anything : Carries.Nothing,
-            ComesWith: harvester ? HarvesterCarryall() : null);
+            ComesWith: harvester ? HarvesterCarryall() : null,
+            Repairs: rules.Flag(name, "Repair") == true,
+            CanBeRepaired: rules.Flag(name, "CanBeRepaired") != false);
     }
 
     /// <summary>"Carryalls are provided free with harvesters", says the original's description. Only one kind can be built.</summary>
@@ -119,7 +121,7 @@ public sealed class OriginalRules(RulesFile rules)
             if (!rules.Has(name) || !rules.List(name, "PrimaryBuilding").Contains(building, StringComparer.OrdinalIgnoreCase)) continue;
             UnitType type = Unit(name);
             // Only what the simulation can put to use.
-            if (type.Speed > 0 && (type.IsHarvester || type.Weapon != null || type.Deploys || type.Carries != Carries.Nothing)) products.Add(type);
+            if (type.Speed > 0 && (type.IsHarvester || type.Weapon != null || type.Deploys || type.Carries != Carries.Nothing || type.Repairs)) products.Add(type);
         }
         return products.OrderBy(t => t.Cost).ToList();
     }

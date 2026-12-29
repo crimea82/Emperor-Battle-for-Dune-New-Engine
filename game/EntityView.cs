@@ -236,6 +236,7 @@ public partial class EntityView : Node3D
             {
                 Activity.Harvesting => "Harv Eat Hold",
                 Activity.Unloading => "Harv Unload Hold",
+                Activity.Repairing when Model.Has("Fire 0") => "Fire 0",
                 _ => "Stationary",
             };
             if (wanted != "Stationary") shooting = false;

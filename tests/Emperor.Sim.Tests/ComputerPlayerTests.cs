@@ -6,7 +6,7 @@ namespace Emperor.Sim.Tests;
 
 public class ComputerPlayerTests(ITestOutputHelper output)
 {
-    private static bool IsBeaten(World w, int player) => !w.Units.Any(u => u.Owner == player) && !w.Buildings.Any(b => b.Owner == player);
+    internal static bool IsBeaten(World w, int player) => !w.Units.Any(u => u.Owner == player) && !w.Buildings.Any(b => b.Owner == player);
 
     [Fact]
     public void BeatsAnOpponentWhoDoesNothing()
@@ -67,9 +67,15 @@ public class ComputerPlayerTests(ITestOutputHelper output)
         Assert.Equal(0, raider.Health);
         Assert.Equal(0, ai.Waves);
     }
+}
+
+/// <summary>In a class of its own so that it runs beside the others.</summary>
+public class ReplayTests(ITestOutputHelper output)
+{
+    private static bool IsBeaten(World w, int player) => ComputerPlayerTests.IsBeaten(w, player);
 
     [Fact]
-    public void ComputerVersusComputerReplaysIdentically()
+    public async Task ComputerVersusComputerReplaysIdentically()
     {
         List<ulong> Play()
         {
@@ -95,6 +101,7 @@ public class ComputerPlayerTests(ITestOutputHelper output)
             Assert.Contains(players, p => p.Waves > 0); // the weaker one may rightly stay at home
             return hashes;
         }
-        Assert.Equal(Play(), Play());
+        var games = await Task.WhenAll(Task.Run(Play), Task.Run(Play));
+        Assert.Equal(games[0], games[1]);
     }
 }

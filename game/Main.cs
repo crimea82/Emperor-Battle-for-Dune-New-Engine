@@ -530,6 +530,11 @@ public partial class Main : Node3D
             units.RemoveAll(u => u.Type.Carries != Carries.Nothing);
             if (passenger.Owner == Scenario.Human || units.Count == 0) return;
         }
+        if (EntityAt(screen) is Unit patient && units.Where(u => World.CanMend(u, patient)).ToList() is { Count: > 0 } repairers)
+        {
+            foreach (Unit u in repairers) commands.Add(new MendCommand(Scenario.Human, u.Id, patient.Id));
+            return; // whoever else is selected has nothing to do there
+        }
         if (EntityAt(screen) is { } target && target.Owner != Scenario.Human)
         {
             foreach (Unit u in units) commands.Add(new AttackCommand(Scenario.Human, u.Id, target.Id));

@@ -10,6 +10,8 @@ public sealed record HarvestCommand(int Player, int Unit) : UnitCommand(Player, 
 public sealed record StopCommand(int Player, int Unit) : UnitCommand(Player, Unit);
 /// <summary>Turns a construction vehicle into a construction yard where it stands, if there is room.</summary>
 public sealed record DeployCommand(int Player, int Unit) : UnitCommand(Player, Unit);
+/// <summary>Sends a repair vehicle to one of the player's own units, wherever that goes.</summary>
+public sealed record MendCommand(int Player, int Unit, int Target) : UnitCommand(Player, Unit);
 /// <summary>Sends a carryall to pick up a unit on the ground, no matter whose.</summary>
 public sealed record CarryCommand(int Player, int Unit, int Target) : UnitCommand(Player, Unit);
 /// <summary>Has a carryall take what it holds to the goal and put it down there.</summary>

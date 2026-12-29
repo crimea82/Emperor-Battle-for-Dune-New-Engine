@@ -158,7 +158,7 @@ public class CarryingTests
         var flak = world.AddUnit(enemy, Gun with { Weapon = Gun.Weapon! with { Damage = 1000, HitsAir = true } }, new(12, 5));
         world.Step(new[] { new AttackCommand(1, flak.Id, ferry.Id) });
         world.Step();
-        Assert.Empty(world.AllUnits.Where(u => u.Owner == 0));
+        Assert.DoesNotContain(world.AllUnits, u => u.Owner == 0);
         Assert.True(world.IsBeaten(0));
     }
 

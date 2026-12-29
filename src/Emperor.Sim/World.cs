@@ -261,6 +261,9 @@ public sealed partial class World
                 Halt(unit);
                 unit.AutoHarvest = true;
                 break;
+            case MendCommand mend:
+                if (units.Find(u => u.Id == mend.Target) is { } patient && CanMend(unit, patient)) StartMending(unit, patient, ordered: true);
+                break;
             case CarryCommand carry when unit.Type.Carries == Carries.Anything && unit.Load == null:
                 if (units.Find(u => u.Id == carry.Target) is { } passenger && CanLift(passenger)) Fetch(unit, passenger);
                 break;
@@ -283,6 +286,7 @@ public sealed partial class World
             return;
         }
         if (unit.Type.Carries != Carries.Nothing && Carry(unit)) return;
+        if (unit.Type.Repairs && Mend(unit)) return;
         if (unit.NextCell != null) return; // other decisions are made on tile centres
         bool arrived = unit.Cell == unit.Target;
         switch (unit.Activity)
@@ -830,7 +834,7 @@ public sealed partial class World
         SetCourse(unit, Activity.Idle, unit.PathStart, new List<Cell>());
         unit.Target = null;
         unit.AttackTarget = 0;
-        unit.Helipad = unit.ResumeTarget = unit.Passenger = 0;
+        unit.Helipad = unit.ResumeTarget = unit.Passenger = unit.Patient = 0;
         unit.RetryIn = retry;
     }
 
@@ -894,7 +898,7 @@ public sealed partial class World
             AddCell(u.Cell); AddCell(u.NextCell); AddCell(u.Target);
             Add(u.Path.Count - u.PathIndex);
             for (int i = u.PathIndex; i < u.Path.Count; i++) AddCell(u.Path[i]);
-            Add(u.Passenger); Add(u.ThreatenedUntil); Add(u.Load != null ? 1 : 0);
+            Add(u.Passenger); Add(u.Patient); Add(u.ThreatenedUntil); Add(u.Load != null ? 1 : 0);
             if (u.Load != null) AddUnit(u.Load);
         }
     }

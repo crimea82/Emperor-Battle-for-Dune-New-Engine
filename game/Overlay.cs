@@ -35,7 +35,7 @@ public partial class Overlay : Control
         help.Text = "Left: select (drag for a group, Shift adds)   Right: move / attack / harvest   H: harvest   X: stop   B: construction yard\n" +
                     "Building: 1-9 build, U upgrade, right click sets rally point   T: repair buildings   V: sell buildings\n" +
                     "Construction vehicle: F deploys it, right click with the yard selected packs it up and drives there\n" +
-                    "Advanced carryall: right click a unit to pick it up, then right click where to set it down\n" +
+                    "Advanced carryall: right click a unit to pick it up, then right click where to set it down   Repair vehicle: right click a damaged vehicle\n" +
                     "WASD, arrows or edge: pan   Wheel: zoom   Q/E or middle drag: turn   Space: pause   +/-: speed   R: restart";
         help.AddThemeFontSizeOverride("font_size", 13);
         help.SetAnchorsAndOffsetsPreset(LayoutPreset.BottomLeft, LayoutPresetMode.Minsize, 10);
@@ -68,6 +68,7 @@ public partial class Overlay : Control
             if (!camera.IsPositionBehind(from) && !camera.IsPositionBehind(to))
                 DrawLine(camera.UnprojectPosition(from), camera.UnprojectPosition(to), new Color(1f, 0.9f, 0.4f), 2f, true);
 
+        var patients = Game.World.Units.Where(u => u.Patient != 0 && Game.World.Units.Any(t => World.IsMending(u, t))).Select(u => u.Patient).ToHashSet();
         foreach (EntityView view in Game.Views)
         {
             bool selected = Game.IsSelected(view.Entity.Id);
@@ -79,7 +80,7 @@ public partial class Overlay : Control
             DrawRect(new Rect2(corner - Vector2.One, new Vector2(width + 2, 6)), selected ? Colors.White : Colors.Black);
             DrawRect(new Rect2(corner, new Vector2(width, 4)), new Color(0.15f, 0.15f, 0.15f));
             DrawRect(new Rect2(corner, new Vector2(width * part, 4)), part > 0.5f ? Colors.LimeGreen : part > 0.25f ? Colors.Orange : Colors.Red);
-            if (view.Entity is Building { Repairing: true }) // a green cross that blinks
+            if (view.Entity is Building { Repairing: true } || patients.Contains(view.Entity.Id)) // a green cross that blinks
             {
                 Vector2 middle = corner + new Vector2(width + 14, 2);
                 Color green = now % 1.0 < 0.6 ? Colors.LimeGreen : Colors.DarkGreen;

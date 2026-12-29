@@ -9,13 +9,16 @@ namespace Emperor.Sim;
 /// <param name="Ammo">Shots until it has to return to a helipad; zero for unlimited.</param>
 /// <param name="Carries">What a carryall can pick up.</param>
 /// <param name="ComesWith">Another unit that is delivered along with this one for free.</param>
+/// <param name="Repairs">Repairs other units.</param>
+/// <param name="CanBeRepaired">Infantry cannot in the original.</param>
 /// <param name="SpiceCapacity">Zero for anything that is not a harvester.</param>
 public sealed record UnitType(string Name, MoveClass MoveClass, int Speed,
     int SpiceCapacity = 0, int HarvestPerTick = 0, int UnloadPerTick = 0,
     int MaxHealth = 100, string Armour = "None", Weapon? Weapon = null,
     int Cost = 0, int BuildTicks = 1, int Size = 1, bool Deploys = false,
     int TechLevel = 0, bool NeedsUpgrade = false, IReadOnlyList<string>? Requires = null,
-    int Ammo = 0, Carries Carries = Carries.Nothing, UnitType? ComesWith = null)
+    int Ammo = 0, Carries Carries = Carries.Nothing, UnitType? ComesWith = null,
+    bool Repairs = false, bool CanBeRepaired = true)
 {
     public bool IsHarvester => SpiceCapacity > 0;
 }
@@ -59,7 +62,7 @@ public sealed record BuildingType(string Name, int Width, int Height, Cell? Dock
         x >= 0 && y >= 0 && x < Width && y < Height && (Layout == null || Layout[y][x] == 'b');
 }
 
-public enum Activity : byte { Idle, Moving, SeekingSpice, Harvesting, Returning, Unloading, Attacking, Deploying, ToHelipad, Rearming, Fetching, Lifting, Carrying, Lowering }
+public enum Activity : byte { Idle, Moving, SeekingSpice, Harvesting, Returning, Unloading, Attacking, Deploying, ToHelipad, Rearming, Fetching, Lifting, Carrying, Lowering, Repairing }
 
 /// <summary>Those that carry harvesters do so on their own and take no orders.</summary>
 public enum Carries : byte { Nothing, Harvesters, Anything }
@@ -153,7 +156,7 @@ public sealed class Unit : Entity
     internal bool Upgraded { get; set; }
     /// <summary>Id of the entity under attack, 0 = none.</summary>
     public int AttackTarget { get; internal set; }
-    /// <summary>True when ordered to attack; false when merely shooting at what came into range.</summary>
+    /// <summary>True when ordered to attack or repair; false when merely dealing with what is in range.</summary>
     internal bool Pursue { get; set; }
     /// <summary>Ticks until the weapon can fire again.</summary>
     public int Reload { get; internal set; }
@@ -163,6 +166,8 @@ public sealed class Unit : Entity
     public int Helipad { get; internal set; }
     /// <summary>Id of the unit that a carryall is fetching, 0 = none.</summary>
     public int Passenger { get; internal set; }
+    /// <summary>Id of the unit that a repair vehicle takes care of, 0 = none.</summary>
+    public int Patient { get; internal set; }
     /// <summary>The unit that a carryall holds. It is not part of <see cref="World.Units"/> meanwhile.</summary>
     public Unit? Load { get; internal set; }
     /// <summary>Ticks until a carryall has picked up or set down its load.</summary>
