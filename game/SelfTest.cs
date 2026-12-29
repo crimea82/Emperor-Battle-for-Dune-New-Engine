@@ -55,6 +55,7 @@ public partial class SelfTest : Node
         if (Wanted("houses") && Main.HasGameData) await Houses();
         if (Wanted("shields") && Main.HasGameData) await Shields();
         if (Wanted("deviator") && Main.HasGameData) await Deviating();
+        if (Wanted("screen")) await ScreenSizes();
         if (Wanted("promotions") && Main.HasGameData) await Promotions();
         GD.Print($"fps {Engine.GetFramesPerSecond()}, tick {game.World.Tick}");
     }
@@ -393,6 +394,47 @@ public partial class SelfTest : Node
             await Seconds(0.5);
             Shot("19-map-" + map);
         }
+    }
+
+    /// <summary>Large windows, full screen and the menu's way out. Full screen needs a window manager, so it is only checked if there is one.</summary>
+    private async Task ScreenSizes()
+    {
+        game.OpponentActive = false;
+        await Seconds(0.5);
+        Window window = GetWindow();
+        Vector2 small = GetViewport().GetVisibleRect().Size;
+        Check("a small window is not enlarged, and the help stays clear of the buttons", window.ContentScaleFactor == 1 && !game.Tools.GetGlobalRect().Intersects(game.Overlay.HelpArea));
+        window.Size = new Vector2I(1920, 1200);
+        await Seconds(0.5);
+        Check($"a large one is ({window.Size}, x{window.ContentScaleFactor:F2})", window.ContentScaleFactor > 1.3f && GetViewport().GetVisibleRect().Size.X >= small.X);
+        Unit unit = game.World.Units.First(u => u.Owner == Scenario.Human);
+        game.Rig.LookAtGround(unit.Cell.X + 0.5f, unit.Cell.Y + 3);
+        await Seconds(0.3);
+        Click(MouseButton.Left, game.ScreenPosition(ViewOf(unit)));
+        await Seconds(0.3);
+        Check("clicks still hit what is under the mouse", game.Selection.SequenceEqual(new[] { unit.Id }));
+        Check("everything is on screen", GetViewport().GetVisibleRect().Encloses(game.Overlay.HelpArea) && GetViewport().GetVisibleRect().Encloses(game.Tools.GetGlobalRect()));
+        Shot("100-large");
+        Push(new InputEventKey { Keycode = Key.Escape, Pressed = true });
+        await Seconds(0.3);
+        Check("Esc opens the menu", game.Menu.Visible && GetViewport().GetVisibleRect().Encloses(game.Menu.Leave.GetGlobalRect()) && game.Menu.Start.Visible == Main.HasGameData);
+        Shot("101-menu");
+        Push(new InputEventKey { Keycode = Key.F11, Pressed = true });
+        await Seconds(1);
+        Check("F11 asks for full screen and keeps the mouse in", game.Screen.Full && Input.MouseMode == Input.MouseModeEnum.Confined && game.Menu.FullScreen.ButtonPressed);
+        if (OS.HasEnvironment("EMPEROR_WINDOW_MANAGER")) // tells that there is one
+        {
+            Check($"it fills the screen ({window.Size} of {DisplayServer.ScreenGetSize()})", window.Size == DisplayServer.ScreenGetSize());
+            Shot("102-full");
+        }
+        Click(MouseButton.Left, game.Menu.FullScreen.GetGlobalRect().GetCenter());
+        await Seconds(1);
+        Check("the menu leads back to a window", !game.Screen.Full && Input.MouseMode == Input.MouseModeEnum.Visible && window.Mode == Window.ModeEnum.Windowed);
+        Push(new InputEventKey { Keycode = Key.Escape, Pressed = true });
+        await Seconds(0.3);
+        Check("Esc closes the menu", !game.Menu.Visible);
+        window.Size = new Vector2I(1280, 720);
+        await Seconds(0.5);
     }
 
     /// <summary>A tank earns its chevrons.</summary>
@@ -1145,7 +1187,6 @@ public partial class SelfTest : Node
         game.Speed = 4;
         await Until(() => Yard() is { SetupLeft: 0 } y && ViewOf(y).Rising == null, 20);
         game.Speed = 1;
-        Push(new InputEventKey { Keycode = Key.Escape, Pressed = true });
         return Yard()!;
     }
 
@@ -1200,7 +1241,13 @@ public partial class SelfTest : Node
         if (!ok) failures++;
     }
 
-    private void Push(InputEvent e) => GetViewport().PushInput(e);
+    /// <summary>As the window system would send it: in pixels, however much the window enlarges its contents.</summary>
+    private void Push(InputEvent e)
+    {
+        float scale = GetWindow().ContentScaleFactor;
+        if (scale != 1 && e is InputEventMouse m) (m.Position, m.GlobalPosition) = (m.Position * scale, m.GlobalPosition * scale);
+        GetViewport().PushInput(e);
+    }
     private void Mouse(MouseButton button, Vector2 at, bool pressed) =>
         Push(new InputEventMouseButton { ButtonIndex = button, Position = at, GlobalPosition = at, Pressed = pressed });
 

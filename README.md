@@ -18,11 +18,12 @@ official godotengine/godot releases), unpacked into `tools/` or named by `$GODOT
 
     ./play.sh                          # build and play: a menu for house, opponent and map if the original files are there, else the built-in map
     ./play.sh --house=ordos --enemy=atreides   # skip the menu; any of atreides, harkonnen, ordos (also against itself)
+    ./play.sh --fullscreen             # or --window; F11 switches while playing, and the choice is remembered
     ./play.sh --base                   # start with a whole base instead of just a construction vehicle
     ./play.sh --tech=3                 # limit both sides to a tech level, 1 to 8 (original maps)
     ./play.sh --map=M14                # any multiplayer map, or --map=builtin
     ./play.sh --selftest=/some/folder  # play a scripted game through input events and save screenshots
-                                       # (add --parts=builtin, original, construction, aircraft, carryalls, mending, damage, shots, sound, houses, shields, deviator or promotions for some of it)
+                                       # (add --parts=builtin, original, construction, aircraft, carryalls, mending, damage, shots, sound, houses, shields, deviator, promotions or screen for some of it)
     dotnet test                        # simulation tests
 
 ## Windows
@@ -35,6 +36,9 @@ current user only and adds a start menu entry and an uninstaller. It is not sign
 
 To build it you need `makensis` (`sudo apt install nsis`) and, from the same Godot release, `Godot_v4.8-stable_mono_export_templates.tpz`: a zip file whose
 `templates/version.txt` and `templates/windows_release_x86_64*.exe` go to `~/.local/share/godot/export_templates/4.8.stable.mono/`.
+
+It starts in full screen, where the mouse stays inside so that the map scrolls at every edge. F11 or Alt+Enter switches to a window and back,
+Esc opens the menu with the way out. From 900 pixels of height on, text and buttons grow with the window.
 
 The installed game looks for the original files in `gamedata\extracted` next to `EmperorEngine.exe`, by default in
 `%LOCALAPPDATA%\Programs\EmperorEngine`. Uninstalling removes that folder too. For error messages and options start `EmperorEngine.console.exe`,

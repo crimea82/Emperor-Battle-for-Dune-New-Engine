@@ -48,6 +48,7 @@ public partial class Main : Node3D
     /// <summary>Original maps: who plays, by player number.</summary>
     public IReadOnlyList<House> Houses { get; private set; } = [House.Atreides, House.Harkonnen];
     public NewGameMenu Menu { get; } = new();
+    public ScreenMode Screen { get; private set; } = null!;
     /// <summary>The building waiting for a place under the mouse.</summary>
     public BuildingType? Placing => World.Buildings.FirstOrDefault(b => b.Id == placingYard)?.Ready;
     private ModelLibrary? models;
@@ -99,6 +100,10 @@ public partial class Main : Node3D
         AddChild(scene);
         AddChild(rig);
         AddChild(outline);
+        string[] options = OS.GetCmdlineUserArgs();
+        bool testing = options.Any(a => a.StartsWith("--selftest="));
+        Screen = new ScreenMode { Remember = !testing, Wanted = options.Contains("--fullscreen") ? true : testing || options.Contains("--window") ? false : null };
+        AddChild(Screen);
         var layer = new CanvasLayer();
         AddChild(layer);
         overlay.Game = this;
@@ -136,7 +141,7 @@ public partial class Main : Node3D
         }
         House mine = Side("--house=", House.Atreides);
         Load(wanted, OS.GetCmdlineUserArgs().Contains("--base"), tech, mine, Side("--enemy=", mine == House.Harkonnen ? House.Atreides : House.Harkonnen));
-        if (wanted != BuiltIn && OS.GetCmdlineUserArgs().Length == 0) Menu.Open();
+        if (wanted != BuiltIn && options.All(a => a is "--window" or "--fullscreen")) Menu.Open();
         if (test != null) AddChild(new SelfTest(this, test, Option("--parts=")?.Split(',')));
     }
 
@@ -549,6 +554,11 @@ public partial class Main : Node3D
 
     public override void _UnhandledInput(InputEvent e)
     {
+        if (e is InputEventKey { Pressed: true, Echo: false } f && (f.Keycode == Key.F11 || (f.Keycode == Key.Enter && f.AltPressed)))
+        {
+            Screen.Toggle();
+            return;
+        }
         if (Menu.Visible)
         {
             if (e is InputEventKey { Pressed: true, Keycode: Key.Escape or Key.G }) Menu.Hide();
@@ -595,6 +605,7 @@ public partial class Main : Node3D
             case Key.F when Selected().Any(u => u.Type.Deploys):
                 foreach (Unit u in Selected().Where(u => u.Type.Deploys)) commands.Add(new DeployCommand(Scenario.Human, u.Id));
                 break;
+            case Key.Escape when Placing == null && Tool == Tool.None: Menu.Open(); break;
             case Key.Escape:
                 placingYard = 0;
                 Tool = Tool.None;
@@ -616,7 +627,7 @@ public partial class Main : Node3D
             case Key.Equal or Key.Plus or Key.KpAdd: Speed = Math.Min(8, Speed * 2); break;
             case Key.Minus or Key.KpSubtract: Speed = Math.Max(0.5, Speed / 2); break;
             case Key.R: Restart(); break;
-            case Key.G when HasGameData: Menu.Open(); break;
+            case Key.G: Menu.Open(); break;
             case >= Key.Key1 and <= Key.Key9: Train((int)(key - Key.Key1)); break;
         }
     }

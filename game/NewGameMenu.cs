@@ -5,7 +5,7 @@ using Godot;
 
 namespace Emperor.Game;
 
-/// <summary>Chooses houses, map and rules for a game on an original map. The game stands still while it is open.</summary>
+/// <summary>Chooses houses, map and rules for a game on an original map; also full screen and the way out. The game stands still while it is open.</summary>
 public partial class NewGameMenu : CenterContainer
 {
     public OptionButton Mine { get; } = new();
@@ -14,6 +14,10 @@ public partial class NewGameMenu : CenterContainer
     public CheckBox FullBase { get; } = new() { Text = "Start with a whole base" };
     public SpinBox Tech { get; } = new() { MinValue = 1, MaxValue = World.MaxTechLevel, Value = World.MaxTechLevel };
     public Button Start { get; } = new() { Text = "Start", CustomMinimumSize = new Vector2(0, 40) };
+    public CheckBox FullScreen { get; } = new() { Text = "Full screen (F11)", FocusMode = FocusModeEnum.None };
+    public Button Leave { get; } = new() { Text = "Quit", CustomMinimumSize = new Vector2(0, 40) };
+    private readonly GridContainer choices = new() { Columns = 2 };
+    private readonly Label title = new() { HorizontalAlignment = HorizontalAlignment.Center };
     private readonly List<string> maps = new();
 
     public Main? Game { get; set; }
@@ -21,7 +25,7 @@ public partial class NewGameMenu : CenterContainer
     public override void _Ready()
     {
         SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
-        var grid = new GridContainer { Columns = 2 };
+        GridContainer grid = choices;
         grid.AddThemeConstantOverride("h_separation", 16);
         grid.AddThemeConstantOverride("v_separation", 10);
         void Row(string text, Control control)
@@ -43,11 +47,12 @@ public partial class NewGameMenu : CenterContainer
         var cancel = new Button { Text = "Back (Esc)", CustomMinimumSize = new Vector2(0, 40) };
         Start.Pressed += Begin;
         cancel.Pressed += Hide;
-        var title = new Label { Text = "New game", HorizontalAlignment = HorizontalAlignment.Center };
+        FullScreen.Pressed += () => Game!.Screen.Toggle();
+        Leave.Pressed += () => GetTree().Quit();
         title.AddThemeFontSizeOverride("font_size", 26);
         var column = new VBoxContainer();
         column.AddThemeConstantOverride("separation", 14);
-        foreach (Control c in new Control[] { title, grid, Start, cancel }) column.AddChild(c);
+        foreach (Control c in new Control[] { title, grid, Start, cancel, FullScreen, Leave }) column.AddChild(c);
         var margin = new MarginContainer();
         foreach (string side in new[] { "left", "right", "top", "bottom" }) margin.AddThemeConstantOverride("margin_" + side, 20);
         margin.AddChild(column);
@@ -58,9 +63,21 @@ public partial class NewGameMenu : CenterContainer
         Visible = false;
     }
 
-    /// <summary>Opens with the choices of the running game.</summary>
+    public override void _Process(double delta)
+    {
+        if (Visible) FullScreen.SetPressedNoSignal(Game!.Screen.Full); // F11 works here too
+    }
+
+    /// <summary>Opens with the choices of the running game. Without original files there is nothing to choose.</summary>
     public void Open()
     {
+        choices.Visible = Start.Visible = Main.HasGameData;
+        title.Text = Main.HasGameData ? "New game" : "Emperor engine";
+        if (!Main.HasGameData)
+        {
+            Show();
+            return;
+        }
         if (maps.Count == 0)
             foreach (var (id, folder) in OriginalSkirmish.Maps(Main.GameData))
             {
