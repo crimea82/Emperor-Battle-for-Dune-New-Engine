@@ -144,12 +144,18 @@ public class RulesTests
             TurretDisableIfUnitUndeployed = TRUE
             Bullet = Dart
             [Left]
+            TurretMinYRotation = -45
+            TurretMaxYRotation = 45
+            TurretYRotationAngle = 5
             Bullet = Ball
             ReloadCount = 60
             [Right]
             Bullet = Ball
             ReloadCount = 60
             [Pod]
+            TurretMinYRotation = -190.0
+            TurretMaxYRotation = 190.0
+            TurretYRotationAngle = 4.5
             Bullet = Dart
             ReloadCount = 80
             [Ball]
@@ -174,6 +180,7 @@ public class RulesTests
         Weapon first = walker.Weapon!, second = walker.Second!;
         Assert.Equal(("Left", 200, 60, 2048, 50, false), (first.Name, first.Damage, first.ReloadTicks, first.BlastRadius, first.FriendlyPercent, first.Fades));
         Assert.Equal(("Pod", 70, 80, 1024, 0, true), (second.Name, second.Damage, second.ReloadTicks, second.BlastRadius, second.FriendlyPercent, second.Fades));
+        Assert.Equal((0, 819), (first.TurnRate, second.TurnRate)); // only the pod turns all the way
         Assert.True(walker.HitsAir && !first.HitsAir);
         Assert.Null(rules.Unit("Tank").Second);
     }

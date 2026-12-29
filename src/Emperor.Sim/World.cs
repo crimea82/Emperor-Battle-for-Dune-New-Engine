@@ -281,6 +281,8 @@ public sealed partial class World
     {
         if (unit.Reload > 0) unit.Reload--;
         if (unit.SecondReload > 0) unit.SecondReload--;
+        if (unit is { AttackTarget: 0, NextCell: { } ahead, Type.Weapon.TurnRate: > 0 and var rate })
+            unit.Bearing = Bearings.Turn(unit.Bearing, Bearings.Of(ahead.X - unit.Cell.X, ahead.Y - unit.Cell.Y), rate);
         if (unit.Activity == Activity.Attacking)
         {
             Attack(unit);
@@ -642,10 +644,23 @@ public sealed partial class World
             turret.AttackTarget = enemy.Id;
             target = enemy;
         }
-        if (turret.Reload > 0) return;
+        (turret.Bearing, bool aimed) = Aim(turret.Bearing, at, target, weapon);
+        if (turret.Reload > 0 || !aimed) return;
         turret.Reload = weapon.ReloadTicks;
         Shoot(turret, at, target, weapon);
     }
+
+    /// <summary>Turns the turret towards the target. It may fire once it points there, or nearly.</summary>
+    private static (int Bearing, bool Aimed) Aim(int bearing, (int X, int Y) from, Entity target, Weapon weapon)
+    {
+        if (weapon.TurnRate == 0) return (bearing, true);
+        var to = AimAt(from, target);
+        int wanted = Bearings.Of(to.X - from.X, to.Y - from.Y);
+        bearing = Bearings.Turn(bearing, wanted, weapon.TurnRate);
+        return (bearing, Math.Abs(Bearings.Between(bearing, wanted)) <= AimTolerance);
+    }
+
+    private const int AimTolerance = Bearings.Circle / 72; // five degrees; our own choice
 
     private static void Engage(Unit unit, Entity target, bool pursue)
     {
@@ -663,6 +678,7 @@ public sealed partial class World
             Halt(unit);
             return;
         }
+        (unit.Bearing, bool aimed) = Aim(unit.Bearing, unit.Position, target, weapon);
         if (unit.Type.Ammo > 0 && unit.Ammo == 0)
         {
             if (unit.NextCell == null) FlyToHelipad(unit, unit.Pursue ? target.Id : 0);
@@ -674,7 +690,7 @@ public sealed partial class World
             unit.PathIndex = 0;
             unit.RetryIn = 0;
             if (unit.NextCell != null) return; // fires standing still only
-            if (unit.Reload == 0 && weapon == unit.Type.Weapon)
+            if (unit.Reload == 0 && aimed && weapon == unit.Type.Weapon)
             {
                 unit.Reload = weapon.ReloadTicks;
                 if (unit.Type.Ammo > 0) unit.Ammo--;
@@ -888,7 +904,7 @@ public sealed partial class World
             Add(b.SetupLeft); Add(b.PackingLeft); AddCell(b.PackGoal);
             Add(b.Repairing ? 1 : 0); Add(b.SellingLeft);
             Add(b.Upgraded ? 1 : 0); Add(b.Upgrading ? 1 : 0); Add(b.UpgradeProgress); Add(b.UpgradePaid);
-            Add(b.OwesUnit ? 1 : 0); Add(b.AttackTarget); Add(b.Reload);
+            Add(b.OwesUnit ? 1 : 0); Add(b.AttackTarget); Add(b.Reload); Add(b.Bearing);
             Add(b.Items.Count);
             foreach (int item in b.Items) Add(item);
         }
@@ -904,7 +920,7 @@ public sealed partial class World
         void AddUnit(Unit u)
         {
             Add(u.Id); Add(u.Owner); Add((long)u.Activity); Add(u.Cargo); Add(u.Progress);
-            Add(u.Health); Add(u.Reload); Add(u.SecondReload); Add(u.AttackTarget); Add(u.Pursue ? 1 : 0);
+            Add(u.Health); Add(u.Reload); Add(u.SecondReload); Add(u.Bearing); Add(u.AttackTarget); Add(u.Pursue ? 1 : 0);
             Add(u.Upgraded ? 1 : 0); Add(u.Ammo); Add(u.Helipad); Add(u.ResumeTarget);
             Add(u.BlockedTicks); Add(u.RetryIn); Add(u.AutoHarvest ? 1 : 0);
             AddCell(u.Cell); AddCell(u.NextCell); AddCell(u.Target);

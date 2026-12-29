@@ -261,7 +261,7 @@ public partial class Main : Node3D
                 else
                 {
                     overlay.AddShot(muzzle, towards);
-                    if (DrawnWeapons) Flash(models!.Hit(weapon.Name), to.Surface(muzzle), scale: HitScale);
+                    if (DrawnWeapons) Hit(weapon, to.Surface(muzzle));
                 }
             }
             else if (e is Impact impact)
@@ -274,7 +274,7 @@ public partial class Main : Node3D
                     landed.Finish();
                     spent.Add(landed);
                 }
-                if (DrawnWeapons) Flash(models!.Hit(impact.Projectile.Weapon.Name), at, scale: HitScale * (1 + impact.Projectile.Weapon.BlastRadius / (2f * World.CellSize)));
+                if (DrawnWeapons) Hit(impact.Projectile.Weapon, at);
             }
             else if (e is Transformed changed && selection.Remove(changed.From.Id)) selection.Add(changed.To.Id); // SyncViews makes the new view
             else if (e is Destroyed destroyed && views.TryGetValue(destroyed.Entity.Id, out var view))
@@ -335,6 +335,14 @@ public partial class Main : Node3D
 
     private const float MaxFlash = 1.3f; // tiles; the Devastator's would hide it
     private const float HitScale = 3; // our choice: the originals are tiny, as they came with particles
+
+    private const float MaxHit = 1.5f; // tiles, but some are not
+
+    private void Hit(Weapon weapon, Vector3 at)
+    {
+        if (models!.Hit(weapon.Name) is { } hit)
+            Flash(hit, at, scale: Math.Min(HitScale, MaxHit / hit.LargestSize(models)) * (1 + weapon.BlastRadius / (2f * World.CellSize)));
+    }
 
     private void Flash(ModelData? data, Vector3 at, Vector3? towards = null, float scale = 1, double pace = 1)
     {

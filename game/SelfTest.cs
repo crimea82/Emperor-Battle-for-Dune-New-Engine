@@ -456,6 +456,38 @@ public partial class SelfTest : Node
             Shot($"58-explosion-{i}");
         }
         Check("a destroyed vehicle explodes with the original's explosion", game.ExplosionCount == before + 1);
+
+        game.Load("M8", fullBase: true);
+        world = game.World;
+        await Seconds(0.3);
+        // Turrets start out pointing up the map; the prey is below them.
+        var defences = new[] { "ATConYard", "HKConYard" }.SelectMany(n => world.Buildings.First(b => b.Type.Name == n).Type.Builds!).Where(b => b.Weapon is { TurnRate: > 0 }).ToList();
+        int count = defences.Count + 2;
+        Cell row = Placement.Around(new Cell(world.Map.Width / 2, world.Map.Height / 2), world.Map.Width).First(c => Enumerable.Range(0, count).All(i =>
+            defences.All(d => world.CanPlace(d, new Cell(c.X + 3 * i, c.Y))) && world.Map.CanPass(new Cell(c.X + 3 * i, c.Y + 4), prey.MoveClass) && world.OccupantAt(new Cell(c.X + 3 * i, c.Y + 4)) == 0));
+        var guns = new[] { "ATMongoose", "ATAPC" }.Select((n, i) => (Entity)world.AddUnit(world.Players[Scenario.Human], Type(n), new Cell(row.X + 3 * i, row.Y))).ToList();
+        guns.AddRange(defences.Select((d, i) => world.AddBuilding(world.Players[Scenario.Human], d with { WeaponNeedsPower = false }, new Cell(row.X + 6 + 3 * i, row.Y))));
+        game.Rig.Distance = 19;
+        game.Rig.LookAtGround(row.X + 3 * count / 2 - 1, row.Y + 2);
+        await Seconds(0.4);
+        Shot("60-turrets-before");
+        var bait = guns.Select((_, i) => world.AddUnit(world.Players[Scenario.Enemy], prey, new Cell(row.X + 3 * i, row.Y + 4))).ToList();
+        foreach (Unit b in bait) game.Issue(new StopCommand(Scenario.Enemy, b.Id));
+        int Target(Entity e) => e is Unit u ? u.AttackTarget : ((Building)e).AttackTarget;
+        await Until(() => guns.All(g => Target(g) != 0), 10);
+        await Seconds(0.3);
+        Shot("61-turrets-turning");
+        await Seconds(5);
+        Shot("62-turrets-aimed");
+        foreach (Entity g in guns)
+        {
+            Entity at = bait.First(b => b.Id == Target(g));
+            var ends = ViewOf(g).Model!.Muzzles;
+            Vector3 barrel = ends.Aggregate(Vector3.Zero, (sum, e) => sum + e.GlobalPosition) / ends.Count - ViewOf(g).Position, way = ViewOf(at).Position - ViewOf(g).Position;
+            float off = Mathf.RadToDeg(new Vector2(barrel.X, barrel.Z).AngleTo(new Vector2(way.X, way.Z)));
+            string name = g is Unit u ? u.Type.Name : ((Building)g).Type.Name;
+            Check($"{name} points its barrel at the target ({off:F0} degrees off)", ends.Count > 0 && Math.Abs(off) < 30); // the APC's sits beside the middle
+        }
     }
 
     /// <summary>Has a factory shot at in steps, repaired a little and then destroyed.</summary>

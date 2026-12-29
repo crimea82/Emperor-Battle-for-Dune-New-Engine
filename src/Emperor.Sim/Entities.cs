@@ -133,6 +133,8 @@ public sealed class Building : Entity
     public int AttackTarget { get; internal set; }
     /// <summary>Ticks until the turret can fire again.</summary>
     public int Reload { get; internal set; }
+    /// <summary>Where the turret points, see <see cref="Bearings"/>.</summary>
+    public int Bearing { get; internal set; }
 }
 
 public sealed class Unit : Entity
@@ -165,6 +167,8 @@ public sealed class Unit : Entity
     /// <summary>Ticks until the weapon can fire again.</summary>
     public int Reload { get; internal set; }
     public int SecondReload { get; internal set; }
+    /// <summary>Where the turret points, whichever way the unit itself faces. Means nothing without a turret.</summary>
+    public int Bearing { get; internal set; }
     /// <summary>Shots left, for types that carry a limited number.</summary>
     public int Ammo { get; internal set; }
     /// <summary>Id of the helipad that is flown to or used, 0 = none. Nobody else can use it meanwhile.</summary>

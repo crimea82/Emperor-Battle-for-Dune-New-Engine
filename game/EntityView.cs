@@ -324,6 +324,16 @@ public partial class EntityView : Node3D
     }
 
     private bool shooting;
+    private int previousBearing, bearing;
+    private bool HasTurret => (Entity is Unit u ? u.Type.Weapon : ((Building)Entity).Type.Weapon) is { TurnRate: > 0 };
+
+    private void TurnTurret(float alpha)
+    {
+        if (!HasTurret) return;
+        float at = previousBearing + Bearings.Between(previousBearing, bearing) * alpha;
+        Model?.Turn(at * Mathf.Tau / Bearings.Circle - body.Rotation.Y);
+    }
+
     private int muzzle, secondMuzzle;
 
     /// <summary>Where the next shot leaves; several barrels take turns.</summary>
@@ -379,6 +389,7 @@ public partial class EntityView : Node3D
     public void Ticked()
     {
         previous = current;
+        (previousBearing, bearing) = (bearing, Entity is Unit u ? u.Bearing : ((Building)Entity).Bearing);
         current = PositionOf(Entity, heights);
         if (Carrier != null) current = Carrier.current + Vector3.Down * Carrier.Hang;
         if (Entity is Unit { IsLow: true }) current.Y += Hang - FlightHeight;
@@ -394,16 +405,21 @@ public partial class EntityView : Node3D
         Animate(delta);
         ShowDamage();
         foreach (CpuParticles3D e in emitters) e.SpeedScale = Pace;
-        if (Entity is not Unit unit) return;
+        if (Entity is not Unit unit)
+        {
+            TurnTurret(alpha);
+            return;
+        }
         Vector3 direction = current - previous;
         direction.Y = 0;
-        if (direction.LengthSquared() < 1e-6f && lookAt is { } target) direction = target - Position;
+        if (direction.LengthSquared() < 1e-6f && !HasTurret && lookAt is { } target) direction = target - Position;
         direction.Y = 0;
         if (direction.LengthSquared() > 1e-6f)
         {
             float yaw = Mathf.Atan2(-direction.X, -direction.Z);
             body.Rotation = new Vector3(0, Mathf.LerpAngle(body.Rotation.Y, yaw, 1f - Mathf.Exp(-12f * delta)), 0);
         }
+        TurnTurret(alpha);
         if (cargo != null)
         {
             float full = unit.Cargo / (float)unit.Type.SpiceCapacity;

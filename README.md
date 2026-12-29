@@ -92,7 +92,7 @@ Findings from the real files:
 Playable on the original multiplayer maps with the original unit, weapon and building values, as Atreides against a Harkonnen computer,
 with the original animated models, terrain and light. Both sides start
 with a construction vehicle, a few soldiers and 5000 credits (`./play.sh --base` starts with a whole base). The computer can play itself on all 34 multiplayer maps;
-20 of those matches have a winner within 20 minutes; small changes move that between 20 and 26 by chance. The computer
+21 of those matches have a winner within 20 minutes; small changes move that between 20 and 26 by chance. The computer
 opponent builds its base, harvests, replaces lost harvesters and a lost construction yard, repairs damaged buildings and defends its base.
 While its army keeps up with the enemy's it saves for more harvesters, a second refinery, upgrades and the starport for the strongest tanks.
 It attacks when it is stronger, gathers its units on the way and goes for production buildings first.
@@ -107,7 +107,10 @@ power, turrets, construction vehicles that deploy and pack up again, repairing a
 C# and Godot 4 are confirmed by the user, provided everything runs on Linux.
 
 Known limits:
-- Models: turrets do not turn on their own, and only the most detailed version is drawn. Parts with separate rotation/scale/move keys stay still.
+- Turrets that turn all the way round in the rules (APC, Mongoose, air defence drones, Gunship, all gun turrets) turn at the original's speed and
+  fire once they point at the target. We take `TurretYRotationAngle` for degrees per tick; the tolerance of 5 degrees is ours. The other
+  vehicles turn as a whole, at once. Barrels do not go up and down, and second weapons do not turn.
+- Models: only the most detailed version is drawn. Parts with separate rotation/scale/move keys stay still.
   Vertex animation jumps from shape to shape instead of blending.
 - Some types have no `_H0` model in the archives read so far (silos, `HKRepairPad`, `ORHelipad`); they keep placeholder shapes.
 - Damage: below two thirds and one third of its health a building switches to the original's damaged models (`_H1`, `_H2`), and most
@@ -116,7 +119,7 @@ Known limits:
 - Shots: rockets, shells, plasma and sonic waves fly at the original's speed and do their damage on arrival. Homing ones follow their target;
   the others can miss one that drives on, and then hit whichever enemy is there. Guns that the rules give speed -1 still hit at once and
   are drawn as a line. Ours are: the speed and arc of lobbed shells (16 units per tick; the original uses gravity), how close counts as
-  a hit (3/4 tile), three times larger hits, the size limit on muzzle flashes, explosions at double speed, and the look of flames and smoke trails.
+  a hit (3/4 tile), larger hits (three times, up to 1.5 tiles), the size limit on muzzle flashes, explosions at double speed, and the look of flames and smoke trails.
 - Blasts use the original radius and the original's half damage to the shooter's own side. Unless the rules say otherwise the damage falls with
   distance; that it does so evenly, down to nothing at the edge, is ours, and so is sparing the shooter itself. The computer
   opponent does not take blasts into account. It hardly matters: in 68 self-play games its own units took about 2% as much blast damage as the
@@ -152,7 +155,7 @@ Known limits:
 - Prices are paid gradually during production; whether Emperor does the same is not checked.
 - The built-in map's numbers are invented.
 - Two units meeting in a corridor one tile wide block each other until a move order gives up.
-- There is no turning of turrets or line of sight. Units fire only when standing still.
+- There is no line of sight. Units fire only when standing still.
 - The computer opponent sees the whole map, and has one difficulty (`ComputerSettings`).
 - Every other player is an enemy; there are no alliances.
 - Determinism is tested within one process, not yet across machines.

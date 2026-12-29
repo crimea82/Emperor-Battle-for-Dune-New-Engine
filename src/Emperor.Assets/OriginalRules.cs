@@ -128,12 +128,17 @@ public sealed class OriginalRules(RulesFile rules)
     }
 
     /// <summary>The first weapon only; identical ones, such as the buzzsaw's two guns, are added together.</summary>
-    private List<Weapon> WeaponsOf(string unit) => rules.List(unit, "TurretAttach").Select(GunOf).OfType<string>()
-        .Where(g => rules.Flag(g, "TurretDisableIfUnitUndeployed") != true) // infantry cannot dig in here
-        .GroupBy(g => (Bullet: rules.Text(g, "Bullet")!, Reload: Math.Max(1, Whole(g, "ReloadCount"))))
-        .Select(same => WeaponOf(same.First(), same.Key.Bullet, same.Key.Reload, same.Count())).OfType<Weapon>().ToList();
+    private List<Weapon> WeaponsOf(string unit) => rules.List(unit, "TurretAttach").Select(t => (Turret: t, Gun: GunOf(t)!)).Where(g => g.Gun != null)
+        .Where(g => rules.Flag(g.Gun, "TurretDisableIfUnitUndeployed") != true) // infantry cannot dig in here
+        .GroupBy(g => (Bullet: rules.Text(g.Gun, "Bullet")!, Reload: Math.Max(1, Whole(g.Gun, "ReloadCount"))))
+        .Select(same => WeaponOf(same.First().Gun, TurnRateOf(same.First().Turret), same.Key.Bullet, same.Key.Reload, same.Count())).OfType<Weapon>().ToList();
 
-    private Weapon? WeaponOf(string gun, string bullet, int reload, int count)
+    /// <summary>Only for turrets that turn all the way round; with the others the whole unit has to turn. Taken to be degrees per tick.</summary>
+    private int TurnRateOf(string turret) =>
+        rules.Number(turret, "TurretMinYRotation") <= -180 && rules.Number(turret, "TurretMaxYRotation") >= 180
+            ? Math.Max(1, (int)(rules.Number(turret, "TurretYRotationAngle") * Bearings.Circle / 360)) : 0;
+
+    private Weapon? WeaponOf(string gun, int turnRate, string bullet, int reload, int count)
     {
         int damage = Whole(bullet, "Damage") * count, range = (int)(rules.Number(bullet, "MaxRange") * World.CellSize);
         string? warhead = rules.Text(bullet, "Warhead");
@@ -145,7 +150,8 @@ public sealed class OriginalRules(RulesFile rules)
             Speed: SpeedOf(bullet), Homing: rules.Flag(bullet, "Homing") == true, Arcs: rules.Text(bullet, "Speed") == null,
             BlastRadius: ToSim(rules.Number(bullet, "BlastRadius")),
             FriendlyPercent: rules.Flag(bullet, "DamageFriendly") == false ? 0 : (int)rules.Number(bullet, "FriendlyDamageAmount", 100),
-            Fades: rules.Flag(bullet, "ReduceDamageWithDistance") != false);
+            Fades: rules.Flag(bullet, "ReduceDamageWithDistance") != false,
+            TurnRate: turnRate);
     }
 
     /// <summary>Negative in the rules for what hits at once. Lobbed shells have none, because gravity decides; theirs is ours.</summary>

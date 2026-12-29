@@ -16,6 +16,18 @@ public partial class ModelView : Node3D
     /// <summary>Ends of the first gun's barrels in firing order: ">>n" below "::0". Later guns are "::1" and so on.</summary>
     public IReadOnlyList<Node3D> Muzzles { get; } = [];
     public IReadOnlyList<Node3D> SecondMuzzles { get; } = [];
+    private readonly Node3D? turret;
+    private Transform3D turretRest;
+    private float turretYaw;
+
+    /// <summary>Turns the first gun's turret away from where the animation has it.</summary>
+    public void Turn(float yaw)
+    {
+        if (turret == null) return;
+        turretYaw = yaw;
+        turret.Transform = turretRest * new Transform3D(new Basis(Vector3.Up, yaw), Vector3.Zero);
+    }
+
     private XbfAnimation range;
     private string? playing;
     private bool once;
@@ -50,6 +62,8 @@ public partial class ModelView : Node3D
         var first = all.Where(i => Below(i, "::0")).ToList();
         Muzzles = InOrder(first.Count > 0 ? first : all);
         SecondMuzzles = InOrder(all.Where(i => Below(i, "::1")));
+        int joint = data.Parts.ToList().FindIndex(p => p.Node.Name.TrimStart('#').StartsWith("::0"));
+        if (joint >= 0) (turret, turretRest) = (nodes[joint], nodes[joint].Transform);
         Play("Stationary");
     }
 
@@ -110,8 +124,13 @@ public partial class ModelView : Node3D
         shownFrame = frame;
         foreach (var (node, part) in moving)
         {
-            if (part.Node.KeyMatrices.Length > 1) node.Transform = ModelLibrary.ToGodot(part.Node.TransformAt(frame));
+            if (part.Node.KeyMatrices.Length > 1)
+            {
+                node.Transform = ModelLibrary.ToGodot(part.Node.TransformAt(frame));
+                if (node == turret) turretRest = node.Transform;
+            }
             if (node is MeshInstance3D shape && part.Node.ShapeAt(frame) is > -1 and var index) shape.Mesh = library!.MeshOf(part, data!.Model, player, index);
         }
+        if (turretYaw != 0) Turn(turretYaw);
     }
 }
