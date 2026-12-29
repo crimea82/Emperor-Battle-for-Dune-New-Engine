@@ -70,7 +70,7 @@ public sealed partial class World
     {
         if (!Map.CanPass(cell, type.MoveClass) || (type.MoveClass != MoveClass.Air && OccupantAt(cell) != 0))
             throw new InvalidOperationException($"Cannot place {type.Name} at {cell}.");
-        var unit = new Unit { Id = nextId++, Owner = owner.Id, Type = type, Cell = cell, Health = type.MaxHealth, Shield = type.MaxShield, AutoHarvest = type.IsHarvester, Ammo = type.Ammo };
+        var unit = new Unit { Id = nextId++, Owner = owner.Id, Home = owner.Id, Type = type, Cell = cell, Health = type.MaxHealth, Shield = type.MaxShield, AutoHarvest = type.IsHarvester, Ammo = type.Ammo };
         units.Add(unit);
         Occupy(unit, cell);
         return unit;
@@ -95,7 +95,8 @@ public sealed partial class World
     /// <summary>Top-left tile of the yard that a vehicle on this tile would become.</summary>
     public static Cell DeployOrigin(BuildingType yard, Cell cell) => new(cell.X - yard.Width / 2, cell.Y - yard.Height / 2);
 
-    public bool CanDeploy(Unit unit) => unit.Type.Deploys && players[unit.Owner].Yard is { } yard && CanPlace(yard, DeployOrigin(yard, unit.Cell), unit.Id);
+    /// <summary>A deviated vehicle cannot, or the yard would be stolen for good. Our own choice.</summary>
+    public bool CanDeploy(Unit unit) => unit.Type.Deploys && !unit.IsDeviated && players[unit.Owner].Yard is { } yard && CanPlace(yard, DeployOrigin(yard, unit.Cell), unit.Id);
 
     /// <summary>Players may only build close to what they already have.</summary>
     public bool IsNearBase(int player, BuildingType type, Cell origin) => buildings.Exists(b => b.Owner == player &&
@@ -129,7 +130,7 @@ public sealed partial class World
     }
 
     /// <summary>Nothing left but aircraft, which do not count in the original either.</summary>
-    public bool IsBeaten(int player) => !buildings.Exists(b => b.Owner == player) && !AllUnits.Any(u => u.Owner == player && !u.Type.MoveClass.Flies);
+    public bool IsBeaten(int player) => !buildings.Exists(b => b.Owner == player) && !AllUnits.Any(u => u.Home == player && !u.Type.MoveClass.Flies);
 
     public int OccupantAt(Cell c) => occupant[Map.Index(c)];
 
@@ -167,6 +168,7 @@ public sealed partial class World
         PackYards();
         FlyProjectiles();
         ApplyHits();
+        Deviate();
         FinishSales();
         Tick++;
     }
@@ -639,7 +641,7 @@ public sealed partial class World
             return;
         }
         (int, int) at = Centre(turret);
-        if (FindEntity(turret.AttackTarget) is not { } target || !weapon.CanHit(target) || !InRange(at, target, weapon.Range))
+        if (FindEntity(turret.AttackTarget) is not { } target || target.Owner == turret.Owner || !weapon.CanHit(target) || !InRange(at, target, weapon.Range))
         {
             turret.AttackTarget = 0;
             if ((Tick + turret.Id) % GuardInterval != 0 || NearestEnemyInRange(at, turret.Owner, weapon) is not { } enemy) return;
@@ -675,7 +677,7 @@ public sealed partial class World
     /// <summary>Runs in mid-step too, so that a pursuer reacts to its target instead of finishing a stale path.</summary>
     private void Attack(Unit unit)
     {
-        if (FindEntity(unit.AttackTarget) is not { } target || unit.Type.WeaponFor(target) is not { } weapon)
+        if (FindEntity(unit.AttackTarget) is not { } target || target.Owner == unit.Owner || unit.Type.WeaponFor(target) is not { } weapon)
         {
             Halt(unit);
             return;
@@ -781,6 +783,8 @@ public sealed partial class World
             }
             return best;
         }
+        // Turning harvesters again and again would only keep everybody else from shooting them.
+        if (weapon.DeviateTicks > 0) return Closest(units.Where(u => u.Type.Weapon != null && CanDeviate(weapon, u))) ?? Closest(units.Where(u => !CanDeviate(weapon, u))) ?? Closest(buildings);
         return Closest(units) ?? Closest(buildings);
     }
 
@@ -929,7 +933,7 @@ public sealed partial class World
         void AddUnit(Unit u)
         {
             Add(u.Id); Add(u.Owner); Add((long)u.Activity); Add(u.Cargo); Add(u.Progress);
-            Add(u.Health); Add(u.Shield); Add(u.Reload); Add(u.SecondReload); Add(u.Bearing); Add(u.AttackTarget); Add(u.Pursue ? 1 : 0);
+            Add(u.Home); Add(u.DeviatedUntil); Add(u.Health); Add(u.Shield); Add(u.Reload); Add(u.SecondReload); Add(u.Bearing); Add(u.AttackTarget); Add(u.Pursue ? 1 : 0);
             Add(u.Upgraded ? 1 : 0); Add(u.Ammo); Add(u.Helipad); Add(u.ResumeTarget);
             Add(u.BlockedTicks); Add(u.RetryIn); Add(u.AutoHarvest ? 1 : 0);
             AddCell(u.Cell); AddCell(u.NextCell); AddCell(u.Target);

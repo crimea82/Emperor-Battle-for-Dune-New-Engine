@@ -39,7 +39,7 @@ public partial class EntityView : Node3D
 
     /// <summary>The original model, when there is one.</summary>
     public ModelView? Model { get; private set; }
-    private readonly ModelData? modelData;
+    private ModelData? modelData;
 
     /// <summary>What a building looks like: 0 = whole, 1 and 2 = damaged. The limits are ours, the rules give none.</summary>
     public int Damage { get; private set; }
@@ -87,7 +87,7 @@ public partial class EntityView : Node3D
         previous = current = PositionOf(entity, heights);
     }
 
-    public EntityView() : this(new Unit { Id = 0, Owner = 0, Type = Scenario.Tank }, new HeightField(1, 1)) { }
+    public EntityView() : this(new Unit { Id = 0, Type = Scenario.Tank }, new HeightField(1, 1)) { }
 
     private const float FlightHeight = 5f; // tiles above the ground, clear of all buildings; our own choice
     /// <summary>The carryall that holds this unit, if any.</summary>
@@ -228,6 +228,14 @@ public partial class EntityView : Node3D
         ClearEffects();
         effectsShown = standing;
         if (standing) AddEffects();
+    }
+
+    /// <summary>The unit now fights for somebody else and takes on their colour.</summary>
+    public void ChangeColour()
+    {
+        if (Model == null || models!.For(((Unit)Entity).Type.Name, Entity.Owner) is not { } data) return;
+        modelData = data;
+        Replace(data);
     }
 
     private void Replace(ModelData data)

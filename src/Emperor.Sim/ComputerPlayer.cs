@@ -6,6 +6,7 @@ namespace Emperor.Sim;
 /// <param name="Refineries">How many refineries to grow to.</param>
 /// <param name="Helipads">How many to build, with one strike aircraft for each.</param>
 /// <param name="RepairVehicles">How many to keep once there are a few vehicles to repair.</param>
+/// <param name="Deviators">The same for vehicles that turn others.</param>
 /// <param name="FirstAttackTick">No attack is started before this.</param>
 /// <param name="FirstWave">Units needed for the first attack.</param>
 /// <param name="WaveGrowth">Extra units for each further attack.</param>
@@ -14,7 +15,7 @@ namespace Emperor.Sim;
 /// <param name="NoticeRadius">Tiles in which attackers turn on armed enemies before anything else.</param>
 public sealed record ComputerSettings(int ThinkInterval = 25, int Harvesters = 2, int FirstAttackTick = 3000,
     int FirstWave = 6, int WaveGrowth = 2, int MaxWave = 16, int DefendRadius = 10, int NoticeRadius = 7, int Turrets = 2,
-    int MaxHarvesters = 5, int Refineries = 2, int Helipads = 2, int RepairVehicles = 1);
+    int MaxHarvesters = 5, int Refineries = 2, int Helipads = 2, int RepairVehicles = 1, int Deviators = 3);
 
 /// <summary>
 /// A computer opponent. It only reads the world and issues ordinary commands, so it plays by the same rules as a person.
@@ -79,7 +80,7 @@ public sealed class ComputerPlayer
 
         Player me = world.Players[player];
         Building? yard = own.Find(b => b.Type.Builds != null && b.SetupLeft == 0 && b.Queue.Count == 0);
-        int harvesters = world.AllUnits.Count(u => u.Owner == player && u.Type.IsHarvester);
+        int harvesters = world.AllUnits.Count(u => u.Home == player && u.Type.IsHarvester);
         int refineries = own.Count(b => b.DockCell != null);
         bool spice = world.Map.TotalSpice() > 0;
 
@@ -178,7 +179,7 @@ public sealed class ComputerPlayer
     /// <summary>Without a yard: drives a construction vehicle to the nearest place with enough room and deploys it.</summary>
     private void SettleDown(World world, List<Command> orders)
     {
-        if (world.Units.FirstOrDefault(u => u.Owner == player && u.Type.Deploys) is not { Activity: Activity.Idle } vehicle ||
+        if (world.Units.FirstOrDefault(u => u.Owner == player && u.Type.Deploys && !u.IsDeviated) is not { Activity: Activity.Idle } vehicle ||
             world.Players[player].Yard is not { } type) return;
         // Leave a way around the yard if possible.
         if ((Placement.Find(world, type, vehicle.Cell, 2, YardRadius, ignore: vehicle.Id) ?? Placement.Find(world, type, vehicle.Cell, 0, YardRadius, ignore: vehicle.Id)) is not { } site) return;
@@ -208,7 +209,7 @@ public sealed class ComputerPlayer
 
         // Replacing lost harvesters comes before any new building; Train sees to that.
         if (world.Map.TotalSpice() > 0 && own.Exists(b => b.DockCell != null) && own.Exists(b => b.Type.Produces?.Any(t => t.IsHarvester) == true) &&
-            world.AllUnits.Count(u => u.Owner == player && u.Type.IsHarvester) < settings.Harvesters) return null;
+            world.AllUnits.Count(u => u.Home == player && u.Type.IsHarvester) < settings.Harvesters) return null;
 
         int wanted = -1;
         if (!own.Exists(b => b.DockCell != null) && world.Map.TotalSpice() > 0) wanted = Cheapest(t => t.Dock != null);
@@ -248,7 +249,7 @@ public sealed class ComputerPlayer
         var counts = new Dictionary<UnitType, int>();
         void Count(UnitType type) => counts[type] = counts.GetValueOrDefault(type) + 1;
         foreach (Unit unit in world.AllUnits)
-            if (unit.Owner == player) Count(unit.Type);
+            if (unit.Home == player) Count(unit.Type); // deviated ones will be back
         var producers = world.Buildings.Where(b => b.Owner == player && b.Type.Produces != null).ToList();
         foreach (Building b in producers)
             foreach (int item in b.Queue) Count(b.Type.Produces![item]);
@@ -302,6 +303,10 @@ public sealed class ComputerPlayer
             int repairer = IndexOf(items, t => t.Repairs);
             if (repairer >= 0 && world.LockOn(b, repairer) == OrderLock.None && counts.Where(c => c.Key.Repairs).Sum(c => c.Value) < settings.RepairVehicles &&
                 counts.Where(c => c.Key is { Weapon: not null, CanBeRepaired: true, MoveClass.Flies: false }).Sum(c => c.Value) >= MendableArmy) best = repairer;
+            // Their damage says nothing about their use, so a fixed number goes along with the army.
+            int deviator = IndexOf(items, t => t.Weapon is { DeviateTicks: > 0 });
+            if (deviator >= 0 && best != repairer && world.LockOn(b, deviator) == OrderLock.None && counts.Where(c => c.Key.Weapon is { DeviateTicks: > 0 }).Sum(c => c.Value) < settings.Deviators &&
+                counts.Where(c => c.Key is { Weapon: not null, CanBeRepaired: true, MoveClass.Flies: false }).Sum(c => c.Value) >= MendableArmy) best = deviator;
             if (best < 0 || items[best].Cost + reserved > credits + b.Type.Item(best).Cost / 2) continue; // paid bit by bit, so half is enough to begin
             orders.Add(new TrainCommand(player, b.Id, best));
             credits -= items[best].Cost;
@@ -330,7 +335,7 @@ public sealed class ComputerPlayer
 
     private void Fight(World world, List<Entity> enemies, List<Command> orders)
     {
-        attackers.RemoveWhere(id => !world.Units.Any(u => u.Id == id));
+        attackers.RemoveWhere(id => !world.Units.Any(u => u.Id == id && u.Owner == player));
         var aircraft = world.Units.Where(u => u.Owner == player && u.Type is { Weapon: not null, MoveClass.Flies: true }).ToList();
         var army = world.Units.Where(u => u.Owner == player && u.Type is { Weapon: not null, MoveClass.Flies: false }).ToList();
         var home = army.Where(u => !attackers.Contains(u.Id)).ToList();
@@ -461,6 +466,12 @@ public sealed class ComputerPlayer
     /// <summary>The closest target the unit's weapon can hit; the lowest id wins a tie.</summary>
     private static Entity? Nearest(Unit unit, List<Entity> targets)
     {
+        // Deviators look for somebody armed to turn, but must not keep others from shooting at the unarmed.
+        if (unit.Type.Weapon is { DeviateTicks: > 0 } gas)
+        {
+            bool Worthwhile(Entity e) => World.CanDeviate(gas, e) && e is Unit { Type.Weapon: not null };
+            targets = targets.Exists(Worthwhile) ? targets.Where(Worthwhile).ToList() : targets.Where(e => !World.CanDeviate(gas, e)).ToList();
+        }
         Entity? best = null;
         foreach (Entity e in targets)
             if (unit.Type.WeaponFor(e) != null && (best == null ||

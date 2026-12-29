@@ -6,7 +6,7 @@ namespace Emperor.Game;
 
 /// <summary>
 /// Plays a short scripted game through real input events, saves screenshots and exits with 0 or 1.
-/// Run with: ./play.sh --selftest=/some/folder [--parts=builtin,original,construction,aircraft,carryalls,mending,damage,shots,sound,houses,shields]
+/// Run with: ./play.sh --selftest=/some/folder [--parts=builtin,original,construction,aircraft,carryalls,mending,damage,shots,sound,houses,shields,deviator]
 /// </summary>
 public partial class SelfTest : Node
 {
@@ -17,7 +17,7 @@ public partial class SelfTest : Node
     private readonly string[]? parts;
     private int checks;
 
-    /// <param name="parts">Which to run: builtin, original, construction, aircraft, carryalls, mending, damage, shots, sound, houses, shields. All when left out; separate runs can go side by side.</param>
+    /// <param name="parts">Which to run: builtin, original, construction, aircraft, carryalls, mending, damage, shots, sound, houses, shields, deviator. All when left out; separate runs can go side by side.</param>
     public SelfTest(Main game, string folder, string[]? parts = null) => (this.game, this.folder, this.parts) = (game, folder, parts);
     public SelfTest() : this(null!, "") { }
 
@@ -54,6 +54,7 @@ public partial class SelfTest : Node
         if (Wanted("sound") && Main.HasGameData) await Sound();
         if (Wanted("houses") && Main.HasGameData) await Houses();
         if (Wanted("shields") && Main.HasGameData) await Shields();
+        if (Wanted("deviator") && Main.HasGameData) await Deviating();
         GD.Print($"fps {Engine.GetFramesPerSecond()}, tick {game.World.Tick}");
     }
 
@@ -391,6 +392,44 @@ public partial class SelfTest : Node
             await Seconds(0.5);
             Shot("19-map-" + map);
         }
+    }
+
+    /// <summary>The Deviator turns a tank, which then takes orders until its time is up.</summary>
+    private async Task Deviating()
+    {
+        game.OpponentActive = false;
+        game.Load("M8", fullBase: true, human: House.Ordos, enemy: House.Harkonnen);
+        await Seconds(0.5);
+        World world = game.World;
+        UnitType Type(string name) => world.Buildings.SelectMany(b => b.Type.Produces ?? []).First(u => u.Name == name);
+        Check("the gas works for 500 ticks, infantry is immune", Type("ORDeviator").Weapon!.DeviateTicks == 500 && Type("HKAssault").CanBeDeviated && !Type("HKTrooper").CanBeDeviated);
+        Cell open = Placement.Around(new Cell(world.Map.Width / 2, world.Map.Height / 2), 20).First(c => Placement.Around(c, 7).All(n => world.Map.CanPass(n, MoveClass.Vehicle) && world.OccupantAt(n) == 0));
+        Unit deviator = world.AddUnit(world.Players[Scenario.Human], Type("ORDeviator"), new Cell(open.X, open.Y + 3));
+        Unit tank = world.AddUnit(world.Players[Scenario.Enemy], Type("HKAssault") with { Weapon = Type("HKAssault").Weapon! with { Damage = 0 }, Second = null }, new Cell(open.X, open.Y - 2));
+        game.Rig.Distance = 15;
+        game.Rig.LookAtGround(open.X, open.Y);
+        await Seconds(0.3);
+        Shot("95-before");
+        ModelView before = ViewOf(tank).Model!;
+        await Until(() => tank.Owner == Scenario.Human, 20);
+        Check("the tank changes sides", tank.Owner == Scenario.Human && tank.Home == Scenario.Enemy);
+        await Seconds(0.4);
+        Check("and its colour", ViewOf(tank).Model != before);
+        Click(MouseButton.Left, game.ScreenPosition(ViewOf(tank)));
+        await Seconds(0.3);
+        Check("it can be selected", game.Selection.SequenceEqual(new[] { tank.Id }) && game.StatusText().Contains("deviated"));
+        Shot("96-deviated");
+        Cell start = tank.Cell;
+        Click(MouseButton.Right, game.ScreenPosition(ViewOf(tank)) + new Vector2(140, 0));
+        await Until(() => tank.Cell != start, 5);
+        Check("and takes orders", tank.Cell != start);
+        game.Issue(new MoveCommand(Scenario.Human, deviator.Id, new Cell(open.X, open.Y + 20))); // or it would gas the tank again
+        game.Speed = 4;
+        await Until(() => tank.Owner == Scenario.Enemy, 30);
+        game.Speed = 1;
+        await Seconds(0.3);
+        Check("it goes back and is no longer selected", tank.Owner == Scenario.Enemy && game.Selection.Count == 0);
+        Shot("97-back");
     }
 
     /// <summary>The Ordos shields take hits, light up and recharge.</summary>

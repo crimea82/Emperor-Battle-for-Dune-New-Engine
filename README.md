@@ -22,7 +22,7 @@ official godotengine/godot releases), unpacked into `tools/` or named by `$GODOT
     ./play.sh --tech=3                 # limit both sides to a tech level, 1 to 8 (original maps)
     ./play.sh --map=M14                # any multiplayer map, or --map=builtin
     ./play.sh --selftest=/some/folder  # play a scripted game through input events and save screenshots
-                                       # (add --parts=builtin, original, construction, aircraft, carryalls, mending, damage, shots, sound, houses or shields for some of it)
+                                       # (add --parts=builtin, original, construction, aircraft, carryalls, mending, damage, shots, sound, houses, shields or deviator for some of it)
     dotnet test                        # simulation tests
 
 ## Original game files
@@ -151,6 +151,10 @@ Known limits:
 - Shields and self-repair: the Ordos vehicles regain 1 point of each per tick, as the rules say. We let that go on under fire, and let a
   shield take damage as the unit's armour would; the rules do not say. The shape around the vehicle is the original's, lighting it up only
   when it is hit is our guess. Everyone else would get self-repair by promotion, which is missing.
+- The Deviator: a vehicle that is hit changes sides for `DeviateDuration`. The rules give that twice, 400 and 500 ticks; we take the later one.
+  Infantry is immune, as listed there. Our choices: the gas works through shields, Deviators on
+  their own only pick armed vehicles, a turned harvester stands still until told to work, a turned
+  construction vehicle cannot be deployed, and nobody is beaten while turned units will still come back.
 - Repairing units: as in the original rules only Atreides can, with a repair vehicle; the Harkonnen repair pad is commented out there. It
   takes on vehicles and aircraft within 10 tiles by itself (`RepairTileRange`), but no infantry. Found no speed or price of its own,
   so it works as fast as repairing buildings and costs nothing.
@@ -179,6 +183,6 @@ Known limits:
 - The computer opponent sees the whole map, and has one difficulty (`ComputerSettings`).
 - Every other player is an enemy; there are no alliances.
 - Sound: volumes, how often the announcer repeats itself and how many sounds play at once are our choice. Nobody has compared it with the original by ear yet.
-- The Ordos are still weaker than the others: computer against computer they won 12 of 66 games and lost 30. The Deviator's gas that turns
-  units, saboteurs and Eye in the Sky are missing, and the computer does not pull damaged vehicles back to let them recover.
+- The Ordos are still weaker than the others: computer against computer they won 9 of 66 games and lost 27. Saboteurs and
+  Eye in the Sky are missing, and the computer does not pull damaged vehicles back to let them recover.
 - Determinism is tested within one process, not yet across machines.

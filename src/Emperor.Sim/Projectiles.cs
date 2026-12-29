@@ -67,6 +67,7 @@ public sealed partial class World
     private void Land(Weapon weapon, int owner, int attacker, (int X, int Y) at, Entity? victim)
     {
         if (victim != null) hits.Add((victim.Id, weapon.DamageTo(victim.Armour)));
+        if (victim is Unit target && CanDeviate(weapon, target)) gassed.Add((target, owner, weapon.DeviateTicks));
         if (weapon.BlastRadius == 0) return;
         foreach (Entity e in units.Cast<Entity>().Concat(buildings))
         {

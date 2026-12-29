@@ -7,6 +7,7 @@ namespace Emperor.Game;
 public partial class Overlay : Control
 {
     private const double ShotSeconds = 0.12;
+    private const float DeviationShown = 500; // ticks for a full bar; what the original rules give
 
     private readonly Label status = new() { Position = new Vector2(12, 8) };
     private readonly Label help = new();
@@ -74,7 +75,7 @@ public partial class Overlay : Control
             bool selected = Game.IsSelected(view.Entity.Id);
             int max = view.Entity is Unit u ? u.Type.MaxHealth : ((Building)view.Entity).Type.MaxHealth;
             Vector3 at = view.Position + Vector3.Up * (view.Top + 0.25f);
-            if ((!selected && view.Entity.Health == max && !(view.Entity is Unit h && h.Shield < h.Type.MaxShield)) || camera.IsPositionBehind(at)) continue;
+            if ((!selected && view.Entity.Health == max && !(view.Entity is Unit h && (h.Shield < h.Type.MaxShield || h.IsDeviated))) || camera.IsPositionBehind(at)) continue;
             float part = view.Entity.Health / (float)max, width = view.Entity is Building ? 70 : 34;
             Vector2 corner = camera.UnprojectPosition(at) - new Vector2(width / 2, 0);
             DrawRect(new Rect2(corner - Vector2.One, new Vector2(width + 2, 6)), selected ? Colors.White : Colors.Black);
@@ -85,6 +86,12 @@ public partial class Overlay : Control
                 DrawRect(new Rect2(corner - new Vector2(1, 6), new Vector2(width + 2, 5)), selected ? Colors.White : Colors.Black);
                 DrawRect(new Rect2(corner - new Vector2(0, 5), new Vector2(width, 3)), new Color(0.15f, 0.15f, 0.15f));
                 DrawRect(new Rect2(corner - new Vector2(0, 5), new Vector2(width * s.Shield / s.Type.MaxShield, 3)), new Color(0.35f, 0.75f, 1f));
+            }
+            if (view.Entity is Unit { IsDeviated: true } lent)
+            {
+                float left = Math.Clamp((lent.DeviatedUntil - Game.World.Tick) / DeviationShown, 0, 1);
+                DrawRect(new Rect2(corner + new Vector2(-1, 5), new Vector2(width + 2, 5)), Colors.Black);
+                DrawRect(new Rect2(corner + new Vector2(0, 6), new Vector2(width * left, 3)), new Color(0.85f, 0.4f, 1f));
             }
             if (view.Entity is Building { Repairing: true } || patients.Contains(view.Entity.Id)) // a green cross that blinks
             {

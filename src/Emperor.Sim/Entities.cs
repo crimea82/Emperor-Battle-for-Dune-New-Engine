@@ -15,6 +15,7 @@ namespace Emperor.Sim;
 /// <param name="MaxShield">Takes damage before the health does.</param>
 /// <param name="ShieldRepair">What the shield regains per tick, even under fire.</param>
 /// <param name="SelfRepair">The same for health.</param>
+/// <param name="CanBeDeviated">Can be made to change sides for a while.</param>
 /// <param name="SpiceCapacity">Zero for anything that is not a harvester.</param>
 public sealed record UnitType(string Name, MoveClass MoveClass, int Speed,
     int SpiceCapacity = 0, int HarvestPerTick = 0, int UnloadPerTick = 0,
@@ -23,7 +24,7 @@ public sealed record UnitType(string Name, MoveClass MoveClass, int Speed,
     int TechLevel = 0, bool NeedsUpgrade = false, IReadOnlyList<string>? Requires = null,
     int Ammo = 0, Carries Carries = Carries.Nothing, UnitType? ComesWith = null,
     bool Repairs = false, bool CanBeRepaired = true, Weapon? Second = null,
-    int MaxShield = 0, int ShieldRepair = 0, int SelfRepair = 0)
+    int MaxShield = 0, int ShieldRepair = 0, int SelfRepair = 0, bool CanBeDeviated = true)
 {
     public bool IsHarvester => SpiceCapacity > 0;
     public bool HitsAir => Weapon?.HitsAir == true || Second?.HitsAir == true;
@@ -95,7 +96,8 @@ public sealed class Player
 public abstract class Entity
 {
     public required int Id { get; init; }
-    public required int Owner { get; init; }
+    /// <summary>Changes for a while when a unit is deviated, see <see cref="Unit.Home"/>.</summary>
+    public int Owner { get; internal set; }
     public int Health { get; internal set; }
     public abstract string Armour { get; }
 }
@@ -147,6 +149,11 @@ public sealed class Unit : Entity
     public required UnitType Type { get; init; }
 
     public int Shield { get; internal set; }
+    /// <summary>The player it really belongs to.</summary>
+    public int Home { get; internal init; }
+    /// <summary>Tick at which a deviated unit goes back to its own side, 0 = not deviated.</summary>
+    public int DeviatedUntil { get; internal set; }
+    public bool IsDeviated => DeviatedUntil > 0;
 
     /// <summary>The tile the unit stands on, or is leaving while <see cref="NextCell"/> is set.</summary>
     public Cell Cell { get; internal set; }

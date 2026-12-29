@@ -9,12 +9,13 @@ namespace Emperor.Sim;
 /// <param name="BlastRadius">Everything this close to where a shot lands is damaged too.</param>
 /// <param name="FriendlyPercent">Part of the blast's damage that the shooter's own side takes.</param>
 /// <param name="TurnRate">How far its turret turns per tick, see <see cref="Bearings"/>. Zero if it aims at once, together with the whole unit.</param>
+/// <param name="DeviateTicks">How long a unit that is hit fights for the shooter's side.</param>
 /// <param name="Fades">The blast's damage falls to nothing at its edge.</param>
 public sealed record Weapon(string Name, int Damage, int Range, int ReloadTicks,
     bool HitsGround = true, bool HitsAir = false, IReadOnlyDictionary<string, int>? ArmourPercent = null,
     int Speed = 0, bool Homing = false, bool Arcs = false,
     int BlastRadius = 0, int FriendlyPercent = 100, bool Fades = false,
-    int TurnRate = 0)
+    int TurnRate = 0, int DeviateTicks = 0)
 {
     public bool CanHit(Entity target) => target is Unit { Type.MoveClass.Flies: true } u ? HitsAir || (HitsGround && u.IsLow) : HitsGround;
 
@@ -28,6 +29,8 @@ public abstract record SimEvent;
 public sealed record ShotFired(int Attacker, int Target, bool Second = false) : SimEvent;
 /// <param name="Victim">Id of what was hit, 0 = nothing.</param>
 public sealed record Impact(Projectile Projectile, int Victim) : SimEvent;
+/// <summary>A unit was deviated, or came back.</summary>
+public sealed record ChangedSides(Unit Unit) : SimEvent;
 /// <summary>A shield took all or part of a hit.</summary>
 public sealed record ShieldHit(Unit Unit, int Absorbed) : SimEvent;
 public sealed record Destroyed(Entity Entity) : SimEvent;

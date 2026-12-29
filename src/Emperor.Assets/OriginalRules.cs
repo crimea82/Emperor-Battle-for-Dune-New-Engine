@@ -46,7 +46,8 @@ public sealed class OriginalRules(RulesFile rules)
             ComesWith: harvester ? HarvesterCarryall() : null,
             Repairs: rules.Flag(name, "Repair") == true,
             CanBeRepaired: rules.Flag(name, "CanBeRepaired") != false,
-            MaxShield: Whole(name, "ShieldHealth"), ShieldRepair: Whole(name, "CanSelfRepairShield"), SelfRepair: Whole(name, "CanSelfRepair")); // the rest gets that by promotion
+            MaxShield: Whole(name, "ShieldHealth"), ShieldRepair: Whole(name, "CanSelfRepairShield"), SelfRepair: Whole(name, "CanSelfRepair"),
+            CanBeDeviated: rules.Flag(name, "CanBeDeviated") != false); // the rest gets that by promotion
     }
 
     /// <summary>"Carryalls are provided free with harvesters", says the original's description. Only one kind can be built.</summary>
@@ -152,7 +153,8 @@ public sealed class OriginalRules(RulesFile rules)
             BlastRadius: ToSim(rules.Number(bullet, "BlastRadius")),
             FriendlyPercent: rules.Flag(bullet, "DamageFriendly") == false ? 0 : (int)rules.Number(bullet, "FriendlyDamageAmount", 100),
             Fades: rules.Flag(bullet, "ReduceDamageWithDistance") != false,
-            TurnRate: turnRate);
+            TurnRate: turnRate,
+            DeviateTicks: rules.Flag(bullet, "Deviate") == true ? Whole("General", "DeviateDuration") : 0);
     }
 
     /// <summary>Negative in the rules for what hits at once. Lobbed shells have none, because gravity decides; theirs is ours.</summary>
