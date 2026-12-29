@@ -57,7 +57,9 @@ public partial class Main : Node3D
     /// <summary>The unit that last fell over, still in the scene for a moment.</summary>
     public EntityView? Fallen { get; private set; }
     /// <summary>The extracted original game files; they are optional and never part of the repository.</summary>
-    public static string GameData => Path.GetFullPath(Path.Combine(ProjectSettings.GlobalizePath("res://"), "..", "gamedata", "extracted"));
+    /// <remarks>An installed game has them next to the program, a checkout in the project folder.</remarks>
+    public static string GameData { get; } = Path.GetFullPath(Path.Combine(
+        OS.HasFeature("template") ? Path.GetDirectoryName(OS.GetExecutablePath())! : Path.Combine(ProjectSettings.GlobalizePath("res://"), ".."), "gamedata", "extracted"));
     public static bool HasGameData => File.Exists(Path.Combine(GameData, "MODEL0001", "Rules.txt")) && Directory.Exists(Path.Combine(GameData, "MAPS0001"));
     public ComputerPlayer Opponent { get; private set; } = null!;
     /// <summary>Off only in the self-test, to try the controls in peace.</summary>

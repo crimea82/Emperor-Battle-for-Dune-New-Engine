@@ -29,3 +29,6 @@ TestResults/
 *.RFD
 *.bag
 *.BAG
+
+# Installers
+/dist/

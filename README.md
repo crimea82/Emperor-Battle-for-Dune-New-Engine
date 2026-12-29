@@ -13,7 +13,7 @@ Licence: GPL-3.0 (see LICENSE). Needs the user's own game files; no game assets 
 
 ## Running
 
-Needs Linux, the .NET 10 SDK and the Linux .NET build of Godot 4.8 (`Godot_v4.8-stable_mono_linux_x86_64.zip` from the
+Development needs Linux, the .NET 10 SDK and the Linux .NET build of Godot 4.8 (`Godot_v4.8-stable_mono_linux_x86_64.zip` from the
 official godotengine/godot releases), unpacked into `tools/` or named by `$GODOT`.
 
     ./play.sh                          # build and play: a menu for house, opponent and map if the original files are there, else the built-in map
@@ -24,6 +24,21 @@ official godotengine/godot releases), unpacked into `tools/` or named by `$GODOT
     ./play.sh --selftest=/some/folder  # play a scripted game through input events and save screenshots
                                        # (add --parts=builtin, original, construction, aircraft, carryalls, mending, damage, shots, sound, houses, shields or deviator for some of it)
     dotnet test                        # simulation tests
+
+## Windows
+
+`./package-windows.sh` builds an installer for 64-bit Windows in `dist/`, on Linux. It brings everything it needs, .NET included, installs for the
+current user only and adds a start menu entry and an uninstaller. It is not signed, so Windows warns about an unknown publisher.
+
+    ./package-windows.sh               # the engine alone, with the built-in map
+    ./package-windows.sh --with-data   # with your own original files from gamedata/, for your own computers only: never pass this one on
+
+To build it you need `makensis` (`sudo apt install nsis`) and, from the same Godot release, `Godot_v4.8-stable_mono_export_templates.tpz`: a zip file whose
+`templates/version.txt` and `templates/windows_release_x86_64*.exe` go to `~/.local/share/godot/export_templates/4.8.stable.mono/`.
+
+The installed game looks for the original files in `gamedata\extracted` next to `EmperorEngine.exe`, by default in
+`%LOCALAPPDATA%\Programs\EmperorEngine`. Uninstalling removes that folder too. For error messages and options start `EmperorEngine.console.exe`,
+with options after `--`, such as `EmperorEngine.console.exe -- --map=M14`.
 
 ## Original game files
 
