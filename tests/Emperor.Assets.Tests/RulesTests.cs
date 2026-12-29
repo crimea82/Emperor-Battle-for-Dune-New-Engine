@@ -19,6 +19,8 @@ public class RulesTests
         Truck
         Balloon
         Clerk
+        Lifter
+        Ferry
         [Tank] // comment
         PrimaryBuilding = Plant, Yard
         SecondaryBuilding = Port
@@ -48,6 +50,16 @@ public class RulesTests
         Ornithoptor = TRUE
         Speed = 9
         TurretAttach = Left
+        [Lifter]
+        PrimaryBuilding = Port
+        CanFly = TRUE
+        Carryall = TRUE
+        Speed = 9
+        [Ferry]
+        PrimaryBuilding = Port
+        CanFly = TRUE
+        AdvancedCarryall = TRUE
+        Speed = 9
         [Clerk]
         PrimaryBuilding = Plant
         Speed = 1
@@ -136,6 +148,8 @@ public class RulesTests
         Assert.False(plant.Blocks(1, 1));
         Assert.Equal(new[] { "Balloon", "Truck", "Tank" }, plant.Produces!.Select(u => u.Name)); // cheapest first; not the unarmed clerk
         Assert.False(plant.IsHelipad);
+        Assert.Equal((Carries.Harvesters, Carries.Anything, Carries.Nothing), (rules.Unit("Lifter").Carries, rules.Unit("Ferry").Carries, rules.Unit("Balloon").Carries));
+        Assert.Equal(("Lifter", null), (rules.Unit("Truck").ComesWith?.Name, rules.Unit("Tank").ComesWith?.Name));
         Assert.True(rules.Building("Hangar").IsHelipad);
         Assert.Equal((6, 0), (rules.Unit("Balloon").Ammo, rules.Unit("Tank").Ammo)); // only this kind of aircraft runs out
     }

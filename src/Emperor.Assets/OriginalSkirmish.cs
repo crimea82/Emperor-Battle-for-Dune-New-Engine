@@ -92,6 +92,7 @@ public sealed class OriginalSkirmish
             // Leave as much room as the unit looks like it needs.
             if (Placement.Around(c, type.Size).Any(n => world.Map.Contains(n) && world.OccupantAt(n) != 0)) continue;
             world.AddUnit(player, type, c);
+            if (type.ComesWith is { } extra) world.AddUnit(player, extra, c);
             return;
         }
         throw new InvalidDataException($"No room for {type.Name} near {near}.");

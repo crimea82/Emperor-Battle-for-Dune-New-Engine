@@ -221,7 +221,10 @@ public partial class Main : Node3D
         if (OpponentActive) commands.AddRange(Opponent.Think(World));
         World.Step(commands);
         commands.Clear();
-        foreach (EntityView view in views.Values) view.Ticked();
+        foreach (Unit u in World.Units)
+            if ((u.Load?.Id ?? u.Passenger) is not 0 and var held && views.TryGetValue(held, out var below)) views[u.Id].Hang = below.Top;
+        foreach (EntityView view in views.Values.Where(v => v.Carrier == null)) view.Ticked();
+        foreach (EntityView view in views.Values.Where(v => v.Carrier != null)) view.Ticked(); // these follow the others
         // Events come first: they may name entities that are about to lose their view.
         foreach (SimEvent e in World.Events)
         {
@@ -263,13 +266,21 @@ public partial class Main : Node3D
     private void SyncViews()
     {
         var alive = new HashSet<int>();
-        foreach (Entity entity in World.Units.Cast<Entity>().Concat(World.Buildings))
+        foreach (Entity entity in World.AllUnits.Cast<Entity>().Concat(World.Buildings))
         {
             alive.Add(entity.Id);
             if (views.ContainsKey(entity.Id)) continue;
             views[entity.Id] = new EntityView(entity, Heights, MapId == BuiltIn ? null : models, isNew: World.Tick > 0);
             scene.AddChild(views[entity.Id]);
             views[entity.Id].Selected = selection.Contains(entity.Id);
+        }
+        foreach (EntityView view in views.Values) view.Carrier = null;
+        foreach (Unit u in World.Units)
+        {
+            if (u.Load == null) continue;
+            views[u.Load.Id].Carrier = views[u.Id];
+            views[u.Load.Id].Selected = false;
+            selection.Remove(u.Load.Id);
         }
         foreach (int id in views.Keys.Where(id => !alive.Contains(id)).ToList())
         {
@@ -305,7 +316,7 @@ public partial class Main : Node3D
         if (units.Count == 1)
         {
             Unit u = units[0];
-            text += $"\n{u.Type.Name}  {u.Health}/{u.Type.MaxHealth}  {u.Activity}" + (u.Type.IsHarvester ? $"  spice {u.Cargo}/{u.Type.SpiceCapacity}" : "") + (u.Type.Ammo > 0 ? $"  shots {u.Ammo}/{u.Type.Ammo}" : "") +
+            text += $"\n{u.Type.Name}  {u.Health}/{u.Type.MaxHealth}  {u.Activity}" + (u.Type.IsHarvester ? $"  spice {u.Cargo}/{u.Type.SpiceCapacity}" : "") + (u.Type.Ammo > 0 ? $"  shots {u.Ammo}/{u.Type.Ammo}" : "") + (u.Load != null ? $"  carrying {u.Load.Type.Name}" : "") +
                 (Deployable != u ? "" : World.CanDeploy(u) ? "  F: deploy" : "  no room to deploy here");
         }
         else if (SelectedBuilding is { } building)
@@ -482,7 +493,7 @@ public partial class Main : Node3D
         {
             Rect2 box = BoxBetween(from, to);
             foreach (EntityView view in views.Values)
-                if (view.Entity is Unit { Owner: Scenario.Human } && !Camera.IsPositionBehind(view.Position) &&
+                if (view.Entity is Unit { Owner: Scenario.Human } u && u.Type.Carries != Carries.Harvesters && view.Carrier == null && !Camera.IsPositionBehind(view.Position) &&
                     box.HasPoint(ScreenPosition(view)))
                     selection.Add(view.Entity.Id);
         }
@@ -512,6 +523,13 @@ public partial class Main : Node3D
             return;
         }
         if (units.Count == 0) return;
+        if (EntityAt(screen) is Unit passenger && World.CanLift(passenger) &&
+            units.Where(u => u.Type.Carries == Carries.Anything && u.Load == null).MinBy(u => Math.Abs(u.Cell.X - passenger.Cell.X) + Math.Abs(u.Cell.Y - passenger.Cell.Y)) is { } carryall)
+        {
+            commands.Add(new CarryCommand(Scenario.Human, carryall.Id, passenger.Id));
+            units.RemoveAll(u => u.Type.Carries != Carries.Nothing);
+            if (passenger.Owner == Scenario.Human || units.Count == 0) return;
+        }
         if (EntityAt(screen) is { } target && target.Owner != Scenario.Human)
         {
             foreach (Unit u in units) commands.Add(new AttackCommand(Scenario.Human, u.Id, target.Id));
@@ -524,7 +542,7 @@ public partial class Main : Node3D
             units.RemoveAll(u => u.Type.IsHarvester);
         }
         foreach (var (unit, goal) in Formation.Spread(World.Map, units, cell, units.Select(u => u.Type.Size).DefaultIfEmpty(1).Max()))
-            commands.Add(new MoveCommand(Scenario.Human, unit.Id, goal));
+            commands.Add(unit.Load != null ? new SetDownCommand(Scenario.Human, unit.Id, goal) : new MoveCommand(Scenario.Human, unit.Id, goal));
     }
 
     public Vector2 ScreenPosition(EntityView view) => Camera.UnprojectPosition(view.Position + Vector3.Up * view.Top * 0.4f);
@@ -538,7 +556,8 @@ public partial class Main : Node3D
         Entity? best = null;
         foreach (EntityView view in views.Values)
         {
-            if (view.Entity is not Unit unit || Camera.IsPositionBehind(view.Position)) continue;
+            // Our own carryalls for harvesters take no orders and must not get in the way.
+            if (view.Entity is not Unit unit || view.Carrier != null || (unit.Owner == Scenario.Human && unit.Type.Carries == Carries.Harvesters) || Camera.IsPositionBehind(view.Position)) continue;
             float distance = ScreenPosition(view).DistanceTo(screen);
             if (distance > Math.Max(14f, 0.5f * unit.Type.Size * tile) || distance > closest) continue;
             best = view.Entity;

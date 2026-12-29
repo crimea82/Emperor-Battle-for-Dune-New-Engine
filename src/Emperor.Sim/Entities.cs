@@ -7,13 +7,15 @@ namespace Emperor.Sim;
 /// <param name="NeedsUpgrade">Only an upgraded building can make this.</param>
 /// <param name="Requires">Names of building types of which the player needs any one.</param>
 /// <param name="Ammo">Shots until it has to return to a helipad; zero for unlimited.</param>
+/// <param name="Carries">What a carryall can pick up.</param>
+/// <param name="ComesWith">Another unit that is delivered along with this one for free.</param>
 /// <param name="SpiceCapacity">Zero for anything that is not a harvester.</param>
 public sealed record UnitType(string Name, MoveClass MoveClass, int Speed,
     int SpiceCapacity = 0, int HarvestPerTick = 0, int UnloadPerTick = 0,
     int MaxHealth = 100, string Armour = "None", Weapon? Weapon = null,
     int Cost = 0, int BuildTicks = 1, int Size = 1, bool Deploys = false,
     int TechLevel = 0, bool NeedsUpgrade = false, IReadOnlyList<string>? Requires = null,
-    int Ammo = 0)
+    int Ammo = 0, Carries Carries = Carries.Nothing, UnitType? ComesWith = null)
 {
     public bool IsHarvester => SpiceCapacity > 0;
 }
@@ -57,7 +59,10 @@ public sealed record BuildingType(string Name, int Width, int Height, Cell? Dock
         x >= 0 && y >= 0 && x < Width && y < Height && (Layout == null || Layout[y][x] == 'b');
 }
 
-public enum Activity : byte { Idle, Moving, SeekingSpice, Harvesting, Returning, Unloading, Attacking, Deploying, ToHelipad, Rearming }
+public enum Activity : byte { Idle, Moving, SeekingSpice, Harvesting, Returning, Unloading, Attacking, Deploying, ToHelipad, Rearming, Fetching, Lifting, Carrying, Lowering }
+
+/// <summary>Those that carry harvesters do so on their own and take no orders.</summary>
+public enum Carries : byte { Nothing, Harvesters, Anything }
 
 /// <summary>Why something cannot be ordered.</summary>
 public enum OrderLock : byte { None, TechLevel, Upgrade, Building }
@@ -156,6 +161,16 @@ public sealed class Unit : Entity
     public int Ammo { get; internal set; }
     /// <summary>Id of the helipad that is flown to or used, 0 = none. Nobody else can use it meanwhile.</summary>
     public int Helipad { get; internal set; }
+    /// <summary>Id of the unit that a carryall is fetching, 0 = none.</summary>
+    public int Passenger { get; internal set; }
+    /// <summary>The unit that a carryall holds. It is not part of <see cref="World.Units"/> meanwhile.</summary>
+    public Unit? Load { get; internal set; }
+    /// <summary>Ticks until a carryall has picked up or set down its load.</summary>
+    public int LiftLeft => IsLow ? RetryIn : 0;
+    /// <summary>A carryall close to the ground, where any weapon can hit it.</summary>
+    public bool IsLow => Activity is Activity.Lifting or Activity.Lowering;
+    /// <summary>A harvester that was hit wants to be taken away until this tick.</summary>
+    internal int ThreatenedUntil { get; set; }
     /// <summary>What to attack again once rearmed, 0 = nothing.</summary>
     internal int ResumeTarget { get; set; }
 

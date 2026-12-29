@@ -3,8 +3,8 @@ using Emperor.Sim;
 namespace Emperor.Assets;
 
 /// <summary>
-/// Turns the original Rules.txt into simulation types. Not covered yet: tech levels, upgrades, promotions,
-/// flying units, more than one weapon per unit, blast radius and special abilities.
+/// Turns the original Rules.txt into simulation types. Not covered yet: promotions,
+/// more than one weapon per unit, blast radius and special abilities.
 /// </summary>
 public sealed class OriginalRules(RulesFile rules)
 {
@@ -14,10 +14,10 @@ public sealed class OriginalRules(RulesFile rules)
 
     private readonly Dictionary<string, UnitType> units = new(StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>Credits in one full tile of spice.</summary>
     /// <summary>The rules give a time only for the refinery pad; we use it for all.</summary>
     private const int DefaultUpgradeTicks = 720;
 
+    /// <summary>Credits in one full tile of spice.</summary>
     public int SpiceValue => (int)rules.Number("General", "SpiceValue");
 
     public UnitType Unit(string name)
@@ -40,8 +40,14 @@ public sealed class OriginalRules(RulesFile rules)
             TechLevel: Whole(name, "TechLevel"),
             NeedsUpgrade: rules.Flag(name, "UpgradedPrimaryRequired") == true,
             Requires: rules.List(name, "SecondaryBuilding"),
-            Ammo: rules.Flag(name, "Ornithoptor") == true ? ShotsOf(name) : 0);
+            Ammo: rules.Flag(name, "Ornithoptor") == true ? ShotsOf(name) : 0,
+            Carries: rules.Flag(name, "Carryall") == true ? Carries.Harvesters : rules.Flag(name, "AdvancedCarryall") == true ? Carries.Anything : Carries.Nothing,
+            ComesWith: harvester ? HarvesterCarryall() : null);
     }
+
+    /// <summary>"Carryalls are provided free with harvesters", says the original's description. Only one kind can be built.</summary>
+    private UnitType? HarvesterCarryall() => rules.Section("UnitTypes").Select(l => l.Key)
+        .FirstOrDefault(n => rules.Has(n) && rules.Flag(n, "Carryall") == true && rules.List(n, "PrimaryBuilding").Any()) is { } name ? Unit(name) : null;
 
     /// <summary>How many shots an aircraft carries, from its gun.</summary>
     private int ShotsOf(string unit) => rules.List(unit, "TurretAttach").Select(GunOf).FirstOrDefault(g => g != null) is { } gun ? Whole(gun, "TurretBulletCount") : 0;
@@ -113,7 +119,7 @@ public sealed class OriginalRules(RulesFile rules)
             if (!rules.Has(name) || !rules.List(name, "PrimaryBuilding").Contains(building, StringComparer.OrdinalIgnoreCase)) continue;
             UnitType type = Unit(name);
             // Only what the simulation can put to use.
-            if (type.Speed > 0 && (type.IsHarvester || type.Weapon != null || type.Deploys)) products.Add(type);
+            if (type.Speed > 0 && (type.IsHarvester || type.Weapon != null || type.Deploys || type.Carries != Carries.Nothing)) products.Add(type);
         }
         return products.OrderBy(t => t.Cost).ToList();
     }

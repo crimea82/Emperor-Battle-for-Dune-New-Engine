@@ -4,7 +4,7 @@ namespace Emperor.Sim;
 /// The whole game state. Advances only through <see cref="Step"/>, one fixed tick at a time, using integers only.
 /// Entities are always processed in id order.
 /// </summary>
-public sealed class World
+public sealed partial class World
 {
     public const int CellSize = 1024;
     public const int CreditsPerSpice = 1; // placeholder until the original rules are imported
@@ -129,7 +129,7 @@ public sealed class World
     }
 
     /// <summary>Nothing left but aircraft, which do not count in the original either.</summary>
-    public bool IsBeaten(int player) => !buildings.Exists(b => b.Owner == player) && !units.Exists(u => u.Owner == player && !u.Type.MoveClass.Flies);
+    public bool IsBeaten(int player) => !buildings.Exists(b => b.Owner == player) && !AllUnits.Any(u => u.Owner == player && !u.Type.MoveClass.Flies);
 
     public int OccupantAt(Cell c) => occupant[Map.Index(c)];
 
@@ -147,6 +147,7 @@ public sealed class World
             Think(unit);
             Move(unit);
         }
+        LiftAndLand();
         DeployVehicles();
         foreach (Building building in buildings)
         {
@@ -234,7 +235,7 @@ public sealed class World
     private void Apply(UnitCommand command)
     {
         Unit? unit = units.Find(u => u.Id == command.Unit);
-        if (unit == null || unit.Owner != command.Player) return;
+        if (unit == null || unit.Owner != command.Player || unit.Type.Carries == Carries.Harvesters) return;
         switch (command)
         {
             case MoveCommand move:
@@ -260,6 +261,12 @@ public sealed class World
                 Halt(unit);
                 unit.AutoHarvest = true;
                 break;
+            case CarryCommand carry when unit.Type.Carries == Carries.Anything && unit.Load == null:
+                if (units.Find(u => u.Id == carry.Target) is { } passenger && CanLift(passenger)) Fetch(unit, passenger);
+                break;
+            case SetDownCommand down when unit.Load != null && Map.Contains(down.Goal):
+                Deliver(unit, down.Goal);
+                break;
             case StopCommand:
                 Halt(unit);
                 unit.AutoHarvest = false;
@@ -275,6 +282,7 @@ public sealed class World
             Attack(unit);
             return;
         }
+        if (unit.Type.Carries != Carries.Nothing && Carry(unit)) return;
         if (unit.NextCell != null) return; // other decisions are made on tile centres
         bool arrived = unit.Cell == unit.Target;
         switch (unit.Activity)
@@ -423,7 +431,7 @@ public sealed class World
 
     private bool TryStartStep(Unit unit)
     {
-        if (!unit.HasPath) return false;
+        if (!unit.HasPath || IsHeld(unit)) return false;
         Cell next = unit.Path[unit.PathIndex];
         if (!CanStep(unit, next))
         {
@@ -591,6 +599,7 @@ public sealed class World
         var way = pathfinder.FindNearest(exit, IsFree, type.MoveClass);
         if (way == null || way.Count > MaxExitDistance) return false;
         Unit unit = AddUnit(players[building.Owner], type, way.Count > 0 ? way[^1] : exit);
+        if (type.ComesWith is { } extra) AddUnit(players[building.Owner], extra, unit.Cell);
         // New harvesters start working on their own instead.
         if (building.Rally is { } rally && !type.IsHarvester &&
             pathfinder.FindPath(unit.Cell, rally, type.MoveClass) is { } path)
@@ -621,7 +630,7 @@ public sealed class World
             return;
         }
         (int, int) at = Centre(turret);
-        if (FindEntity(turret.AttackTarget) is not { } target || !InRange(at, target, weapon.Range))
+        if (FindEntity(turret.AttackTarget) is not { } target || !weapon.CanHit(target) || !InRange(at, target, weapon.Range))
         {
             turret.AttackTarget = 0;
             if ((Tick + turret.Id) % GuardInterval != 0 || NearestEnemyInRange(at, turret.Owner, weapon) is not { } enemy) return;
@@ -645,7 +654,7 @@ public sealed class World
     /// <summary>Runs in mid-step too, so that a pursuer reacts to its target instead of finishing a stale path.</summary>
     private void Attack(Unit unit)
     {
-        if (FindEntity(unit.AttackTarget) is not { } target)
+        if (FindEntity(unit.AttackTarget) is not { } target || !unit.Type.Weapon!.CanHit(target))
         {
             Halt(unit);
             return;
@@ -695,7 +704,11 @@ public sealed class World
     private void ApplyHits()
     {
         foreach (var (id, damage) in hits)
-            if (FindEntity(id) is { } target) target.Health = Math.Max(0, target.Health - damage);
+        {
+            if (FindEntity(id) is not { } target) continue;
+            target.Health = Math.Max(0, target.Health - damage);
+            if (target is Unit { Type.IsHarvester: true } harvester) harvester.ThreatenedUntil = Tick + ThreatTicks;
+        }
         if (hits.Count == 0) return;
         hits.Clear();
         foreach (Unit unit in units)
@@ -704,6 +717,7 @@ public sealed class World
             Vacate(unit, unit.Cell);
             if (unit.NextCell is { } next) Vacate(unit, next);
             events.Add(new Destroyed(unit));
+            if (unit.Load != null) events.Add(new Destroyed(unit.Load));
         }
         foreach (Building building in buildings)
         {
@@ -788,7 +802,7 @@ public sealed class World
     private bool IsTaken(Unit unit, Cell c)
     {
         if (IsOccupiedByOther(unit, c)) return true;
-        foreach (Unit other in units)
+        foreach (Unit other in AllUnits)
             if (other.Id != unit.Id && other.Activity == Activity.SeekingSpice && other.Target == c) return true;
         return false;
     }
@@ -816,7 +830,7 @@ public sealed class World
         SetCourse(unit, Activity.Idle, unit.PathStart, new List<Cell>());
         unit.Target = null;
         unit.AttackTarget = 0;
-        unit.Helipad = unit.ResumeTarget = 0;
+        unit.Helipad = unit.ResumeTarget = unit.Passenger = 0;
         unit.RetryIn = retry;
     }
 
@@ -868,7 +882,10 @@ public sealed class World
             Add(b.Items.Count);
             foreach (int item in b.Items) Add(item);
         }
-        foreach (Unit u in units)
+        foreach (Unit u in units) AddUnit(u);
+        return hash;
+
+        void AddUnit(Unit u)
         {
             Add(u.Id); Add(u.Owner); Add((long)u.Activity); Add(u.Cargo); Add(u.Progress);
             Add(u.Health); Add(u.Reload); Add(u.AttackTarget); Add(u.Pursue ? 1 : 0);
@@ -877,7 +894,8 @@ public sealed class World
             AddCell(u.Cell); AddCell(u.NextCell); AddCell(u.Target);
             Add(u.Path.Count - u.PathIndex);
             for (int i = u.PathIndex; i < u.Path.Count; i++) AddCell(u.Path[i]);
+            Add(u.Passenger); Add(u.ThreatenedUntil); Add(u.Load != null ? 1 : 0);
+            if (u.Load != null) AddUnit(u.Load);
         }
-        return hash;
     }
 }

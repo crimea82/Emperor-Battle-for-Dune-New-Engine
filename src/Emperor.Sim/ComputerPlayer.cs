@@ -78,7 +78,7 @@ public sealed class ComputerPlayer
 
         Player me = world.Players[player];
         Building? yard = own.Find(b => b.Type.Builds != null && b.SetupLeft == 0 && b.Queue.Count == 0);
-        int harvesters = world.Units.Count(u => u.Owner == player && u.Type.IsHarvester);
+        int harvesters = world.AllUnits.Count(u => u.Owner == player && u.Type.IsHarvester);
         int refineries = own.Count(b => b.DockCell != null);
         bool spice = world.Map.TotalSpice() > 0;
 
@@ -214,7 +214,7 @@ public sealed class ComputerPlayer
 
         // Replacing lost harvesters comes before any new building; Train sees to that.
         if (world.Map.TotalSpice() > 0 && own.Exists(b => b.DockCell != null) && own.Exists(b => b.Type.Produces?.Any(t => t.IsHarvester) == true) &&
-            world.Units.Count(u => u.Owner == player && u.Type.IsHarvester) < settings.Harvesters) return null;
+            world.AllUnits.Count(u => u.Owner == player && u.Type.IsHarvester) < settings.Harvesters) return null;
 
         int wanted = -1;
         if (!own.Exists(b => b.DockCell != null) && world.Map.TotalSpice() > 0) wanted = Cheapest(t => t.Dock != null);
@@ -253,7 +253,7 @@ public sealed class ComputerPlayer
         // Counts include what is already queued.
         var counts = new Dictionary<UnitType, int>();
         void Count(UnitType type) => counts[type] = counts.GetValueOrDefault(type) + 1;
-        foreach (Unit unit in world.Units)
+        foreach (Unit unit in world.AllUnits)
             if (unit.Owner == player) Count(unit.Type);
         var producers = world.Buildings.Where(b => b.Owner == player && b.Type.Produces != null).ToList();
         foreach (Building b in producers)

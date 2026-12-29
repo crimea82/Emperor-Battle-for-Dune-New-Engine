@@ -6,7 +6,7 @@ namespace Emperor.Game;
 
 /// <summary>
 /// Plays a short scripted game through real input events, saves screenshots and exits with 0 or 1.
-/// Run with: ./play.sh --selftest=/some/folder [--parts=builtin,original,construction,aircraft]
+/// Run with: ./play.sh --selftest=/some/folder [--parts=builtin,original,construction,aircraft,carryalls]
 /// </summary>
 public partial class SelfTest : Node
 {
@@ -16,7 +16,7 @@ public partial class SelfTest : Node
 
     private readonly string[]? parts;
 
-    /// <param name="parts">Which to run: builtin, original, construction, aircraft. All when left out; separate runs can go side by side.</param>
+    /// <param name="parts">Which to run: builtin, original, construction, aircraft, carryalls. All when left out; separate runs can go side by side.</param>
     public SelfTest(Main game, string folder, string[]? parts = null) => (this.game, this.folder, this.parts) = (game, folder, parts);
     public SelfTest() : this(null!, "") { }
 
@@ -45,6 +45,7 @@ public partial class SelfTest : Node
         else if (Wanted("original")) await OriginalMap();
         if (Wanted("construction")) await Construction();
         if (Wanted("aircraft") && Main.HasGameData) await Aircraft();
+        if (Wanted("carryalls") && Main.HasGameData) await Carryalls();
         GD.Print($"fps {Engine.GetFramesPerSecond()}, tick {game.World.Tick}");
     }
 
@@ -210,11 +211,13 @@ public partial class SelfTest : Node
         await Seconds(0.3);
         Check("the original factory lists its vehicles", game.Panel.Buttons.Count > 5 && GetViewport().GetVisibleRect().Encloses(game.Panel.GetGlobalRect()));
         Shot("10-original-factory");
-        int units = world.Units.Count;
+        // Counted by type: harvesters leave the map and come back while carryalls take them around.
+        int Trained() => world.Units.Count(u => u.Owner == Scenario.Human && u.Type == factory.Type.Produces![0]);
+        int units = Trained();
         Push(new InputEventKey { Keycode = Key.Key1, Pressed = true });
         game.Speed = 8;
-        await Until(() => world.Units.Count > units, 30);
-        Check("it builds one", world.Units.Count > units && world.Units[^1].Type == factory.Type.Produces![0]);
+        await Until(() => Trained() > units, 30);
+        Check("it builds one", Trained() == units + 1);
         long credits = world.Players[Scenario.Human].Credits;
         await Until(() => world.Players[Scenario.Human].Credits > credits, 120);
         Check("harvesting works on the original map", world.Players[Scenario.Human].Credits > credits);
@@ -380,6 +383,66 @@ public partial class SelfTest : Node
             await Seconds(0.5);
             Shot("19-map-" + map);
         }
+    }
+
+    /// <summary>Watches a harvester being carried, then ferries a trike by hand.</summary>
+    private async Task Carryalls()
+    {
+        game.OpponentActive = false;
+        game.Load("M8", fullBase: true);
+        World world = game.World;
+        bool Mine(Unit u) => u.Owner == Scenario.Human;
+        Check("harvesters come with carryalls", world.Units.Count(u => Mine(u) && u.Type.Name == "Carryall") == world.Units.Count(u => Mine(u) && u.Type.IsHarvester));
+        game.Speed = 4;
+        Unit? Loaded() => world.Units.FirstOrDefault(u => Mine(u) && u.Load != null && u.Activity == Activity.Carrying);
+        await Until(() => Loaded() != null, 120);
+        game.Speed = 1;
+        Check("a carryall picks up a harvester on its own", Loaded()?.Load?.Type.IsHarvester == true);
+        if (Loaded() is not { } lifter) return;
+        Unit cargo = lifter.Load!;
+        game.Rig.Distance = 24;
+        await Seconds(0.5);
+        game.Rig.LookAtGround(ViewOf(lifter).Position.X, ViewOf(lifter).Position.Z);
+        await Seconds(0.1);
+        Shot("35-carryall");
+        Check("the harvester hangs below it", lifter.Load != cargo || (ViewOf(cargo).Carrier == ViewOf(lifter) && ViewOf(cargo).Position.Y < ViewOf(lifter).Position.Y));
+        await Until(() => world.Units.Contains(cargo), 60);
+        Check("it is set down again", world.Units.Contains(cargo) && ViewOf(cargo).Carrier == null);
+
+        // No short way to an advanced one: hangar, upgrade and tech level 6 all come first. So it is put on the map.
+        UnitType type = world.Buildings.First(b => b.Type.Builds != null).Type.Builds!.First(b => b.Name == "ATHanger").Produces!.First(u => u.Name == "ATADVCarryall");
+        Unit trike = world.Units.First(u => Mine(u) && u.Type.Name == "ATTrike");
+        Unit ferry = world.AddUnit(world.Players[Scenario.Human], type, new Cell(trike.Cell.X + 4, trike.Cell.Y));
+        await Seconds(0.3);
+        game.Rig.LookAtGround(trike.Cell.X, trike.Cell.Y);
+        await Seconds(0.3);
+        Click(MouseButton.Left, game.ScreenPosition(ViewOf(ferry)));
+        await Seconds(0.2);
+        Check("an advanced carryall can be selected", game.Selection.SequenceEqual(new[] { ferry.Id }));
+        Click(MouseButton.Right, game.ScreenPosition(ViewOf(trike)));
+        await Until(() => ferry.Activity == Activity.Lifting && ferry.LiftLeft < 5, 20);
+        Shot("36-lifting");
+        await Until(() => ferry.Load == trike, 5);
+        await Seconds(1.5);
+        Check("a right click picks up a unit", ferry.Load == trike && game.StatusText().Contains("carrying ATTrike"));
+        Shot("37-carrying");
+        Cell from = trike.Cell, goal = Placement.Around(new Cell(from.X, from.Y - 6), 12).First(c => world.Map.CanPass(c, trike.Type.MoveClass) && world.OccupantAt(c) == 0 && world.Map.BuildingAt(c) == 0);
+        game.Rig.LookAtGround(goal.X, goal.Y);
+        await Seconds(0.3);
+        Click(MouseButton.Right, ScreenOf(goal.X + 0.5f, goal.Y + 0.5f));
+        await Until(() => ferry.Load == null, 20);
+        await Seconds(0.3);
+        Check("a right click on the ground sets it down there", world.Units.Contains(trike) && trike.Cell == goal);
+        Shot("38-set-down");
+        // Away from its friends, as they would shoot down a carryall that hovers over it.
+        UnitType buzzsaw = world.Units.First(u => u.Owner == Scenario.Enemy && u.Type.Name == "HKBuzzsaw").Type;
+        Cell lonely = Placement.Around(new Cell(world.Map.Width / 2, world.Map.Height / 2), 20).First(c => world.Map.CanPass(c, buzzsaw.MoveClass) && world.OccupantAt(c) == 0);
+        Unit prey = world.AddUnit(world.Players[Scenario.Enemy], buzzsaw, lonely);
+        game.Issue(new CarryCommand(Scenario.Human, ferry.Id, prey.Id));
+        game.Speed = 4;
+        await Until(() => ferry.Load == prey, 60);
+        game.Speed = 1;
+        Check("enemy units can be taken as well", ferry.Load == prey);
     }
 
     /// <summary>Builds a hangar, a helipad and an ornithopter, and sends it on a strike.</summary>

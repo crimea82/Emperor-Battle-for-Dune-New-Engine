@@ -58,6 +58,11 @@ public partial class EntityView : Node3D
     public EntityView() : this(new Unit { Id = 0, Owner = 0, Type = Scenario.Tank }, new HeightField(1, 1)) { }
 
     private const float FlightHeight = 5f; // tiles above the ground, clear of all buildings; our own choice
+    /// <summary>The carryall that holds this unit, if any.</summary>
+    public EntityView? Carrier { get; set; }
+    /// <summary>How far below a carryall its load hangs.</summary>
+    public float Hang { get; set; } = 1.5f;
+
     private const float PadHeight = 2.3f;  // the roof of the original helipads
 
     public static Vector3 PositionOf(Entity entity, HeightField heights)
@@ -265,6 +270,8 @@ public partial class EntityView : Node3D
     {
         previous = current;
         current = PositionOf(Entity, heights);
+        if (Carrier != null) current = Carrier.current + Vector3.Down * Carrier.Hang;
+        if (Entity is Unit { IsLow: true }) current.Y += Hang - FlightHeight;
         // Aircraft climb and sink gently instead of following every cliff.
         if (Entity is Unit { Type.MoveClass.Flies: true }) current.Y = previous.Y + Math.Clamp(current.Y - previous.Y, -0.15f, 0.15f);
     }
