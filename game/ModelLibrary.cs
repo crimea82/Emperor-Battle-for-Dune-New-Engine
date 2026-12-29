@@ -20,7 +20,28 @@ public sealed class ModelData
     public required IReadOnlyList<ModelPart> Parts { get; init; }
     /// <summary>Of the resting model, in tiles.</summary>
     public required Aabb Bounds { get; init; }
+
+    private float? largest;
+    /// <summary>Longest side at any moment of the animation, in tiles. Flashes start out tiny and grow.</summary>
+    public float LargestSize(ModelLibrary library) => largest ??= Enumerable.Range(0, Model.Animations.TryGetValue("Stationary", out var ranges) ? ranges[0].End + 1 : 1).Max(frame =>
+    {
+        Aabb? all = null;
+        var placed = new Transform3D[Parts.Count];
+        for (int i = 0; i < Parts.Count; i++)
+        {
+            ModelPart part = Parts[i];
+            placed[i] = (part.Parent < 0 ? Transform3D.Identity : placed[part.Parent]) * ModelLibrary.ToGodot(part.Node.TransformAt(frame));
+            if (!part.Drawn) continue;
+            Aabb box = placed[i] * library.MeshOf(part, Model, 0, Math.Max(0, part.Node.ShapeAt(frame))).GetAabb();
+            all = all?.Merge(box) ?? box;
+        }
+        return (all?.GetLongestAxisSize() ?? 0) / 32;
+    });
 }
+
+/// <param name="Model">Null for flamethrowers.</param>
+/// <param name="Trail">Leaves smoke behind.</param>
+public sealed record ShotArt(ModelData? Model, bool Trail);
 
 /// <summary>
 /// Loads original models straight from the user's extracted game files. Model space is mirrored in X on the way,
@@ -30,8 +51,10 @@ public sealed class ModelLibrary
 {
     private const float Scale = 1f / 32; // game units per tile
 
-    private readonly RulesFile art;
+    private readonly RulesFile art, rules;
     private readonly Dictionary<string, string> files = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, string> effectFiles = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, ModelData?> effectModels = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, string> textureFiles = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<(string, int, string), ModelData?> models = new();
     private readonly Dictionary<(string, int, bool), StandardMaterial3D> materials = new();
@@ -46,6 +69,12 @@ public sealed class ModelLibrary
     public ModelLibrary(string data)
     {
         art = RulesFile.Parse(File.ReadAllText(Path.Combine(data, "MODEL0001", "ArtIni.txt"), Encoding.Latin1));
+        rules = RulesFile.Parse(File.ReadAllText(Path.Combine(data, "MODEL0001", "Rules.txt"), Encoding.Latin1));
+        // Some are in both folders; those in "bullets" are complete, their namesakes only stand for particles.
+        foreach (string folder in new[] { "Explosion", "bullets" })
+            if (Directory.Exists(Path.Combine(data, "3DDATA0001", folder)))
+                foreach (string file in Directory.GetFiles(Path.Combine(data, "3DDATA0001", folder)).Order(StringComparer.Ordinal))
+                    if (file.EndsWith(".xbf", StringComparison.OrdinalIgnoreCase)) effectFiles[Path.GetFileNameWithoutExtension(file)] = file;
         foreach (string folder in new[] { "Units", "Buildings" })
             foreach (string file in Directory.GetFiles(Path.Combine(data, "3DDATA0001", folder)))
                 files[Path.GetFileName(file)] = file;
@@ -80,6 +109,35 @@ public sealed class ModelLibrary
         return ImageTexture.CreateFromImage(image);
     }
 
+    /// <summary>A bullet, flash or explosion by its name in the art index. Null if it has nothing to draw.</summary>
+    private ModelData? Effect(string? name)
+    {
+        if (name == null) return null;
+        if (effectModels.TryGetValue(name, out var known)) return known;
+        ModelData? data = null;
+        string shape = Path.GetFileNameWithoutExtension((art.Text(name, "Xaf") ?? name).Trim('"'));
+        if (effectFiles.TryGetValue(shape, out string? file))
+        {
+            try
+            {
+                data = Build(XbfModel.Parse(File.ReadAllBytes(file)), -1, everything: true);
+                if (!data.Parts.Any(p => p.Drawn)) data = null;
+            }
+            catch (InvalidDataException e)
+            {
+                GD.PushWarning($"{file}: {e.Message}");
+            }
+        }
+        return effectModels[name] = data;
+    }
+
+    // A weapon carries the name of its gun in the rules, from where the rest can be found.
+    private string? BulletOf(string gun) => rules.Text(gun, "Bullet");
+    public ShotArt Shot(string gun) => new(Effect(BulletOf(gun)), BulletOf(gun) is { } bullet && rules.Text(bullet, "MissileTrail") != null);
+    public ModelData? MuzzleFlash(string gun) => Effect(rules.Text(gun, "TurretMuzzleFlash"));
+    public ModelData? Hit(string gun) => BulletOf(gun) is { } bullet ? Effect(rules.Text(bullet, "ExplosionType")) : null;
+    public ModelData? ExplosionOf(string type) => Effect(rules.Text(type, "ExplosionType"));
+
     private Effects? effects;
     public Effects Effects => effects ??= new Effects(this);
 
@@ -98,14 +156,15 @@ public sealed class ModelLibrary
         }
     }
 
-    private ModelData Build(XbfModel model, int player)
+    /// <param name="everything">Effects consist of what is hidden in other models.</param>
+    private ModelData Build(XbfModel model, int player, bool everything = false)
     {
         var parts = new List<ModelPart>();
         Aabb? bounds = null;
         void Add(XbfNode node, int parent, Transform3D above)
         {
             // "?" parts show only in special states such as headlights or being leeched, SLCT is the shape for clicking.
-            if (node.Name.StartsWith('?') || node.Name.StartsWith("SLCT", StringComparison.OrdinalIgnoreCase)) return;
+            if (!everything && (node.Name.StartsWith('?') || node.Name.StartsWith("SLCT", StringComparison.OrdinalIgnoreCase))) return;
             int index = parts.Count;
             // "#" marks helpers: anchors, bones and light positions.
             bool drawn = !node.Name.Contains('#') && node.Faces.Any(f => f.Texture >= 0);
@@ -204,6 +263,24 @@ public sealed class ModelLibrary
         else if (cutOut || (picture.HasAlpha && signs.Contains('@')))
             material.Transparency = BaseMaterial3D.TransparencyEnum.AlphaScissor;
         return material;
+    }
+
+    private readonly Dictionary<Material, IReadOnlyList<Material>> flipbooks = new();
+
+    /// <summary>
+    /// Glowing textures that are numbered from 0 are the frames of a film, of which models name only the first.
+    /// Null if this is not one.
+    /// </summary>
+    public IReadOnlyList<Material>? Film(Material first)
+    {
+        if (flipbooks.TryGetValue(first, out var known)) return known.Count > 1 ? known : null;
+        var frames = new List<Material> { first };
+        var (name, player, oneSided) = materials.First(m => m.Value == first).Key;
+        if (name.Contains('!') && name.EndsWith("0.tga", StringComparison.OrdinalIgnoreCase))
+            for (int i = 1; textureFiles.ContainsKey($"{name[..^5]}{i}.tga"); i++)
+                frames.Add(MaterialOf($"{name[..^5]}{i}.tga", player, oneSided));
+        flipbooks[first] = frames;
+        return frames.Count > 1 ? frames : null;
     }
 
     private static Vector3 Mirror(System.Numerics.Vector3 v) => new(-v.X, v.Y, v.Z);

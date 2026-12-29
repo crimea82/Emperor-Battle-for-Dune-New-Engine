@@ -163,6 +163,7 @@ public sealed partial class World
             if (building.Type.Weapon != null) Defend(building);
         }
         PackYards();
+        FlyProjectiles();
         ApplyHits();
         FinishSales();
         Tick++;
@@ -643,8 +644,7 @@ public sealed partial class World
         }
         if (turret.Reload > 0) return;
         turret.Reload = weapon.ReloadTicks;
-        hits.Add((target.Id, weapon.DamageTo(target.Armour)));
-        events.Add(new ShotFired(turret.Id, target.Id));
+        Shoot(turret, at, target, weapon);
     }
 
     private static void Engage(Unit unit, Entity target, bool pursue)
@@ -677,8 +677,7 @@ public sealed partial class World
             if (unit.NextCell != null || unit.Reload > 0) return; // fires standing still only
             unit.Reload = weapon.ReloadTicks;
             if (unit.Type.Ammo > 0) unit.Ammo--;
-            hits.Add((target.Id, weapon.DamageTo(target.Armour)));
-            events.Add(new ShotFired(unit.Id, target.Id));
+            Shoot(unit, unit.Position, target, weapon);
             return;
         }
         if (!unit.Pursue)
@@ -887,6 +886,12 @@ public sealed partial class World
             foreach (int item in b.Items) Add(item);
         }
         foreach (Unit u in units) AddUnit(u);
+        foreach (Projectile p in projectiles)
+        {
+            Add(p.Id); Add(p.Owner); Add(p.Attacker); Add(p.Target); Add(p.Travelled);
+            Add(p.Position.X); Add(p.Position.Y); Add(p.Aim.X); Add(p.Aim.Y);
+            Add(p.Weapon.Damage); Add(p.Weapon.Speed);
+        }
         return hash;
 
         void AddUnit(Unit u)

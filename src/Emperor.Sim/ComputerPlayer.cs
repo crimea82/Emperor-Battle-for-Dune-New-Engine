@@ -141,15 +141,7 @@ public sealed class ComputerPlayer
     /// some dear units are made for one kind of target. Damage is averaged over soft and heavy armour.
     /// </summary>
     private static long Strength(Weapon? weapon, int health) => weapon == null ? 0
-        : Root(500L * (weapon.DamageTo("None") + weapon.DamageTo("Heavy")) / weapon.ReloadTicks * health);
-
-    private static long Root(long n)
-    {
-        long root = 0;
-        for (long bit = 1L << 30; bit > 0; bit >>= 1)
-            if ((root + bit) * (root + bit) <= n) root += bit;
-        return root;
-    }
+        : World.Root(500L * (weapon.DamageTo("None") + weapon.DamageTo("Heavy")) / weapon.ReloadTicks * health);
 
     /// <summary>Whether something that we could make waits for this building, directly or through other buildings.</summary>
     private bool Unlocks(World world, Building yard, List<Building> own, BuildingType type)

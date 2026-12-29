@@ -17,6 +17,12 @@ public partial class Main : Node3D
     private const float ClickPixels = 6f;
 
     private readonly Dictionary<int, EntityView> views = new();
+    private readonly Dictionary<int, ShotView> shots = new();
+    private readonly List<ShotView> spent = new();
+    /// <summary>Shots in the air, for tests.</summary>
+    public IEnumerable<ShotView> Shots => shots.Values;
+    public int FlashCount { get; private set; }
+    public int ExplosionCount { get; private set; }
     private readonly SortedSet<int> selection = new();
     private readonly List<Command> commands = new();
     private readonly CameraRig rig = new();
@@ -129,6 +135,8 @@ public partial class Main : Node3D
     {
         foreach (Node child in scene.GetChildren()) child.QueueFree();
         views.Clear();
+        shots.Clear();
+        spent.Clear();
         selection.Clear();
         commands.Clear();
         pending = 0;
@@ -215,6 +223,8 @@ public partial class Main : Node3D
                 ? target.Position : null;
             view.Draw(alpha, Paused ? 0 : (float)(delta * Speed), lookAt);
         }
+        foreach (ShotView shot in shots.Values.Concat(spent)) shot.Draw(alpha, Paused ? 0 : delta * Speed);
+        spent.RemoveAll(s => s.IsQueuedForDeletion());
     }
 
     private void Tick()
@@ -233,7 +243,38 @@ public partial class Main : Node3D
             {
                 ShotCount++;
                 from.Fired();
-                overlay.AddShot(from.Position + Vector3.Up * from.Top * 0.55f, to.Position + Vector3.Up * to.Top * 0.5f);
+                Weapon weapon = (from.Entity is Unit u ? u.Type.Weapon : ((Building)from.Entity).Type.Weapon)!;
+                Vector3 muzzle = from.Muzzle(), towards = to.Middle;
+                if (DrawnWeapons && models!.MuzzleFlash(weapon.Name) is { } flash) Flash(flash, muzzle, towards - muzzle, Math.Min(1, MaxFlash / flash.LargestSize(models)));
+                if (weapon.Speed > 0 && DrawnWeapons)
+                {
+                    if (models!.Shot(weapon.Name).Model != null) muzzles[shot.Attacker] = muzzle;
+                    else
+                    {
+                        CpuParticles3D jet = models.Effects.Jet(towards - muzzle);
+                        jet.Position = muzzle;
+                        jet.SpeedScale = Speed;
+                        scene.AddChild(jet);
+                        FlashCount++;
+                    }
+                }
+                else
+                {
+                    overlay.AddShot(muzzle, towards);
+                    if (DrawnWeapons) Flash(models!.Hit(weapon.Name), to.Surface(muzzle), scale: HitScale);
+                }
+            }
+            else if (e is Impact impact)
+            {
+                Vector3 at = views.TryGetValue(impact.Victim, out var victim) ? victim.Middle
+                    : Heights.OnGround(impact.Projectile.Aim.X / (float)World.CellSize, impact.Projectile.Aim.Y / (float)World.CellSize);
+                if (shots.Remove(impact.Projectile.Id, out ShotView? landed))
+                {
+                    at = victim is { Entity: Building } ? landed.Current : victim?.Surface(landed.Start) ?? at; // the near side, not the middle
+                    landed.Finish();
+                    spent.Add(landed);
+                }
+                if (DrawnWeapons) Flash(models!.Hit(impact.Projectile.Weapon.Name), at, scale: HitScale);
             }
             else if (e is Transformed changed && selection.Remove(changed.From.Id)) selection.Add(changed.To.Id); // SyncViews makes the new view
             else if (e is Destroyed destroyed && views.TryGetValue(destroyed.Entity.Id, out var view))
@@ -248,20 +289,62 @@ public partial class Main : Node3D
                     Tween fall = view.CreateTween();
                     double shown = 0;
                     fall.TweenMethod(Callable.From<double>(t => { view.Model!.Advance((t - shown) * Speed); shown = t; }), 0.0, dying, dying / Speed);
-                    fall.TweenInterval(1.0);
+                    fall.TweenInterval((destroyed.Entity is Unit && view.Model!.Playing == "Explode" ? 0.4 : 1.0) / Speed); // vehicles vanish within the fireball
                     fall.TweenCallback(Callable.From(view.QueueFree));
                 }
                 if (dying == 0 || view.Model?.Playing == "Explode")
                 {
                     float size = destroyed.Entity is Building b ? Math.Max(2.5f, b.Type.Width * 0.6f) : 0.9f * ((Unit)destroyed.Entity).Type.Size;
-                    Explode(view.Position, size);
+                    string type = destroyed.Entity is Unit lost ? lost.Type.Name : ((Building)destroyed.Entity).Type.Name;
+                    if (DrawnWeapons && models!.ExplosionOf(type) is { } blast)
+                    {
+                        ExplosionCount++;
+                        Flash(blast, view.Position + Vector3.Up * 0.2f, pace: 2); // twice as fast as the original's one frame per tick, or it would lag behind the wreck
+                    }
+                    else Explode(view.Position, size);
                 }
             }
         }
+        SyncShots();
         SyncViews();
         if (World.Tick % SpiceInterval == 0) mapView.Refresh();
         if (World.IsBeaten(Scenario.Enemy)) overlay.Banner = "Victory";
         else if (World.IsBeaten(Scenario.Human)) overlay.Banner = "Defeat";
+    }
+
+    private bool DrawnWeapons => models != null && MapId != BuiltIn;
+    private readonly Dictionary<int, Vector3> muzzles = new(); // of those who fired in this tick
+
+    private void SyncShots()
+    {
+        foreach (Projectile p in World.Projectiles)
+        {
+            if (!DrawnWeapons) break;
+            if (!shots.TryGetValue(p.Id, out ShotView? view))
+            {
+                // Whoever fires in the tick it appears in is not on show yet, so its muzzle is unknown.
+                if (!muzzles.TryGetValue(p.Attacker, out Vector3 start))
+                    start = Heights.OnGround(p.Position.X / (float)World.CellSize, p.Position.Y / (float)World.CellSize) + Vector3.Up * 0.5f;
+                shots[p.Id] = view = new ShotView(p, Heights, start, models!, models!.Shot(p.Weapon.Name));
+                scene.AddChild(view);
+            }
+            view.Ticked(views.TryGetValue(p.Target, out var target) ? target.Middle : null);
+        }
+        muzzles.Clear();
+    }
+
+    private const float MaxFlash = 1.3f; // tiles; the Devastator's would hide it
+    private const float HitScale = 3; // our choice: the originals are tiny, as they came with particles
+
+    private void Flash(ModelData? data, Vector3 at, Vector3? towards = null, float scale = 1, double pace = 1)
+    {
+        if (data == null) return;
+        FlashCount++;
+        var flash = new FlashView(models!.Show(data, 0), pace);
+        scene.AddChild(flash);
+        flash.Position = at;
+        flash.Scale = Vector3.One * scale;
+        if (towards is { } way && new Vector2(way.X, way.Z).LengthSquared() > 1e-4f) flash.LookAt(at + way, Vector3.Up);
     }
 
     private void SyncViews()

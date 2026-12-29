@@ -324,6 +324,25 @@ public partial class EntityView : Node3D
     }
 
     private bool shooting;
+    private int muzzle;
+
+    /// <summary>Where the next shot leaves; several barrels take turns.</summary>
+    public Vector3 Muzzle()
+    {
+        if (Model is { Muzzles: { Count: > 0 } ends }) return ends[muzzle++ % ends.Count].GlobalPosition;
+        return Position + Vector3.Up * Top * 0.55f;
+    }
+
+    /// <summary>Where a shot from there meets it, about at its surface.</summary>
+    public Vector3 Surface(Vector3 from)
+    {
+        Vector3 way = from - Position;
+        way.Y = 0;
+        float size = Entity is Unit u ? 0.4f * u.Type.Size : 0;
+        return Middle + (way.LengthSquared() > size * size ? way.Normalized() * size : Vector3.Zero) + Vector3.Up * Top * 0.15f;
+    }
+
+    public Vector3 Middle => Position + Vector3.Up * Top * 0.5f;
 
     /// <summary>Call when the unit fires.</summary>
     public void Fired()

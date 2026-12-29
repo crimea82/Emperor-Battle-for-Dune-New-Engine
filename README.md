@@ -21,7 +21,7 @@ official godotengine/godot releases), unpacked into `tools/` or named by `$GODOT
     ./play.sh --tech=3                 # limit both sides to a tech level, 1 to 8 (original maps)
     ./play.sh --map=M14                # any multiplayer map, or --map=builtin
     ./play.sh --selftest=/some/folder  # play a scripted game through input events and save screenshots
-                                       # (add --parts=builtin, original, construction, aircraft, carryalls, mending or damage for some of it)
+                                       # (add --parts=builtin, original, construction, aircraft, carryalls, mending, damage or shots for some of it)
     dotnet test                        # simulation tests
 
 ## Original game files
@@ -92,7 +92,7 @@ Findings from the real files:
 Playable on the original multiplayer maps with the original unit, weapon and building values, as Atreides against a Harkonnen computer,
 with the original animated models, terrain and light. Both sides start
 with a construction vehicle, a few soldiers and 5000 credits (`./play.sh --base` starts with a whole base). The computer can play itself on all 34 multiplayer maps;
-26 of those matches have a winner within 20 minutes. The computer
+25 of those matches have a winner within 20 minutes. The computer
 opponent builds its base, harvests, replaces lost harvesters and a lost construction yard, repairs damaged buildings and defends its base.
 While its army keeps up with the enemy's it saves for more harvesters, a second refinery, upgrades and the starport for the strongest tanks.
 It attacks when it is stronger, gathers its units on the way and goes for production buildings first.
@@ -103,17 +103,20 @@ xanlib's tests: 74 passed, 1 skipped (these do not use real game files).
 
 The simulation has terrain rules, A* pathfinding, movement with tile occupancy, building placement,
 move/attack/harvest/stop orders, the harvester loop, combat, unit production with rally points, base construction,
-power, turrets, construction vehicles that deploy and pack up again, repairing and selling buildings, upgrades, tech levels, aircraft with helipads, carryalls, repair vehicles, and a state hash.
+power, turrets, construction vehicles that deploy and pack up again, repairing and selling buildings, upgrades, tech levels, aircraft with helipads, carryalls, repair vehicles, shots with a flight time, and a state hash.
 C# and Godot 4 are confirmed by the user, provided everything runs on Linux.
 
 Known limits:
-- Models: turrets do not turn on their own, glow, muzzle flashes and
-  projectiles are missing, and only the most detailed version is drawn. Parts with separate rotation/scale/move keys stay still.
+- Models: turrets do not turn on their own, and only the most detailed version is drawn. Parts with separate rotation/scale/move keys stay still.
   Vertex animation jumps from shape to shape instead of blending.
 - Some types have no `_H0` model in the archives read so far (silos, `HKRepairPad`, `ORHelipad`); they keep placeholder shapes.
 - Damage: below two thirds and one third of its health a building switches to the original's damaged models (`_H1`, `_H2`), and most
   collapse with their `_H3` animation. Flames and smoke rise where helper points in the models are named `#fire`, `#flame`, `#smoke` or
   `#chimney`. The two limits, the size of the flames and how they move are ours. Vehicles burn below one third; the infantry's blood is not shown.
+- Shots: rockets, shells, plasma and sonic waves fly at the original's speed and do their damage on arrival. Homing ones follow their target;
+  the others can miss one that drives on, and then hit whichever enemy is there. Guns that the rules give speed -1 still hit at once and
+  are drawn as a line. Ours are: the speed and arc of lobbed shells (16 units per tick; the original uses gravity), how close counts as
+  a hit (3/4 tile), three times larger hits, the size limit on muzzle flashes, explosions at double speed, and the look of flames and smoke trails.
 - How spice looks is our own: an orange tint made with `spicetga_32.tga`. Spice mounds, dust and fog are not shown, and some terrain
   faces carry flags that we do not understand and ignore.
 - Movement costs per terrain come from CorrinoEngine and are not checked against the game.
@@ -145,9 +148,7 @@ Known limits:
 - Prices are paid gradually during production; whether Emperor does the same is not checked.
 - The built-in map's numbers are invented.
 - Two units meeting in a corridor one tile wide block each other until a move order gives up.
-- Shots hit instantly: no projectiles, splash, turning or line of sight. Units fire only when standing still.
+- Shots do no damage around the point of impact, and there is no turning of turrets or line of sight. Units fire only when standing still.
 - The computer opponent sees the whole map, and has one difficulty (`ComputerSettings`).
 - Every other player is an enemy; there are no alliances.
 - Determinism is tested within one process, not yet across machines.
-
-Next: projectiles and muzzle flashes.

@@ -77,6 +77,7 @@ public class RulesTests
         [Shell]
         Damage = 30
         MaxRange = 6.5
+        Homing = true
         Warhead = Boom
         AntiAircraft = true
         [Boom]
@@ -123,6 +124,7 @@ public class RulesTests
         Assert.Equal((80, 500, 90, 1200, "Heavy", 2), (tank.Speed, tank.Cost, tank.BuildTicks, tank.MaxHealth, tank.Armour, tank.Size));
         Assert.Equal(MoveClass.Over(Terrain.Rock, Terrain.Sand), tank.MoveClass);
         Weapon gun = tank.Weapon!;
+        Assert.Equal((512, true, true), (gun.Speed, gun.Arcs, gun.Homing)); // no speed given: lobbed
         Assert.Equal((60, 6656, 40, true, true), (gun.Damage, gun.Range, gun.ReloadTicks, gun.HitsGround, gun.HitsAir)); // two barrels
         Assert.Equal((12, 66), (gun.DamageTo("None"), gun.DamageTo("Heavy")));
         UnitType truck = rules.Unit("Truck");

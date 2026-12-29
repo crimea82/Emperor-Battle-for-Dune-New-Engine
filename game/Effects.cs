@@ -31,6 +31,22 @@ public sealed class Effects(ModelLibrary library)
         CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
     };
 
+    /// <summary>One burst of a flamethrower.</summary>
+    public CpuParticles3D Jet(Vector3 way)
+    {
+        CpuParticles3D jet = Flame(1.1f);
+        jet.Amount = 16;
+        jet.Lifetime = 0.45;
+        jet.Preprocess = 0;
+        jet.OneShot = true;
+        jet.Explosiveness = 0.2f;
+        jet.Direction = way.Normalized();
+        jet.Spread = 5;
+        jet.InitialVelocityMin = jet.InitialVelocityMax = way.Length() / 0.4f;
+        jet.Finished += jet.QueueFree;
+        return jet;
+    }
+
     /// <param name="shade">0 = black, 1 = white.</param>
     public CpuParticles3D Smoke(float size, float shade)
     {

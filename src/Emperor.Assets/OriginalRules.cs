@@ -140,8 +140,13 @@ public sealed class OriginalRules(RulesFile rules)
         var versus = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         foreach (string armour in rules.Section("ArmourTypes").Select(l => l.Key)) versus[armour] = (int)rules.Number(warhead, armour);
         return new Weapon(gun, damage, range, reload,
-            HitsGround: rules.Flag(bullet, "AntiGround") ?? true, HitsAir: rules.Flag(bullet, "AntiAircraft") ?? false, versus);
+            HitsGround: rules.Flag(bullet, "AntiGround") ?? true, HitsAir: rules.Flag(bullet, "AntiAircraft") ?? false, versus,
+            Speed: SpeedOf(bullet), Homing: rules.Flag(bullet, "Homing") == true, Arcs: rules.Text(bullet, "Speed") == null);
     }
+
+    /// <summary>Negative in the rules for what hits at once. Lobbed shells have none, because gravity decides; theirs is ours.</summary>
+    private int SpeedOf(string bullet) => rules.Text(bullet, "Speed") == null ? ToSim(LobbedSpeed) : Math.Max(0, ToSim(rules.Number(bullet, "Speed")));
+    private const decimal LobbedSpeed = 16;
 
     /// <summary>Turrets can be chains of joints; the weapon is on the last one.</summary>
     private string? GunOf(string turret)

@@ -6,7 +6,7 @@ namespace Emperor.Game;
 
 /// <summary>
 /// Plays a short scripted game through real input events, saves screenshots and exits with 0 or 1.
-/// Run with: ./play.sh --selftest=/some/folder [--parts=builtin,original,construction,aircraft,carryalls,mending,damage]
+/// Run with: ./play.sh --selftest=/some/folder [--parts=builtin,original,construction,aircraft,carryalls,mending,damage,shots]
 /// </summary>
 public partial class SelfTest : Node
 {
@@ -17,7 +17,7 @@ public partial class SelfTest : Node
     private readonly string[]? parts;
     private int checks;
 
-    /// <param name="parts">Which to run: builtin, original, construction, aircraft, carryalls, mending, damage. All when left out; separate runs can go side by side.</param>
+    /// <param name="parts">Which to run: builtin, original, construction, aircraft, carryalls, mending, damage, shots. All when left out; separate runs can go side by side.</param>
     public SelfTest(Main game, string folder, string[]? parts = null) => (this.game, this.folder, this.parts) = (game, folder, parts);
     public SelfTest() : this(null!, "") { }
 
@@ -50,6 +50,7 @@ public partial class SelfTest : Node
         if (Wanted("carryalls") && Main.HasGameData) await Carryalls();
         if (Wanted("mending") && Main.HasGameData) await Mending();
         if (Wanted("damage") && Main.HasGameData) await Damage();
+        if (Wanted("shots") && Main.HasGameData) await Shots();
         GD.Print($"fps {Engine.GetFramesPerSecond()}, tick {game.World.Tick}");
     }
 
@@ -389,6 +390,73 @@ public partial class SelfTest : Node
         }
     }
 
+    /// <summary>Has several kinds of weapons fire at a tank that cannot shoot back.</summary>
+    private async Task Shots()
+    {
+        game.OpponentActive = false;
+        game.Load("M8", fullBase: true);
+        World world = game.World;
+        await Seconds(0.3);
+        var made = new[] { "ATFactory", "HKFactory" }.SelectMany(n => world.Buildings.First(b => b.Type.Name == n).Type.Produces!).ToList();
+        UnitType Type(string name) => made.First(u => u.Name == name);
+        Cell open = Placement.Around(new Cell(world.Map.Width / 2, world.Map.Height / 2), 20).First(c => Placement.Around(c, 8).All(n => world.Map.CanPass(n, MoveClass.Vehicle) && world.OccupantAt(n) == 0));
+        UnitType prey = Type("Harvester") with { MaxHealth = 60000 };
+        int number = 46;
+        foreach (string name in new[] { "HKMissile", "ATMinotaurus", "HKDevastator", "HKFlame", "ATSonicTank", "HKBuzzsaw" })
+        {
+            Unit target = world.AddUnit(world.Players[Scenario.Enemy], prey, new Cell(open.X + 3, open.Y));
+            game.Issue(new StopCommand(Scenario.Enemy, target.Id));
+            game.Rig.Distance = 15;
+            game.Rig.LookAtGround(open.X, open.Y);
+            await Seconds(0.5);
+            game.Speed = 0.5;
+            int flashes = game.FlashCount;
+            // Only now, because it opens fire on its own.
+            Unit gun = world.AddUnit(world.Players[Scenario.Human], Type(name), new Cell(open.X - (name == "HKFlame" ? 0 : 3), open.Y));
+            game.Issue(new AttackCommand(Scenario.Human, gun.Id, target.Id));
+            bool flies = gun.Type.Weapon!.Speed > 0 && name != "HKFlame"; // its jets are drawn like flashes
+            if (flies)
+            {
+                await Until(() => game.Shots.Any(), 10);
+                Check($"{name}: the shot is seen and does no harm yet", game.Shots.Any() && target.Health == prey.MaxHealth);
+                await Until(() => !game.Shots.Any() || world.Projectiles.Any(p => p.Travelled > 3 * World.CellSize), 5);
+            }
+            else
+            {
+                await Until(() => game.FlashCount > flashes, 10);
+                if (name == "HKFlame") await Seconds(0.4);
+            }
+            Shot($"{number++}-{name}");
+            await Until(() => target.Health < prey.MaxHealth, 10);
+            await Seconds(0.05);
+            Check($"{name}: it hits", target.Health < prey.MaxHealth);
+            Shot($"{number++}-{name}-hit");
+            game.Speed = 1;
+            game.Issue(new MoveCommand(Scenario.Human, gun.Id, new Cell(open.X - 8, open.Y + 8)));
+            game.Issue(new MoveCommand(Scenario.Enemy, target.Id, new Cell(open.X + 8, open.Y - 8)));
+            await Until(() => gun.Cell.Y > open.Y + 2 && target.Cell.Y < open.Y - 2, 20);
+            game.Load("M8", fullBase: true); // clears the field
+            world = game.World;
+            await Seconds(0.3);
+        }
+
+        Unit killer = world.AddUnit(world.Players[Scenario.Human], Type("HKBuzzsaw"), new Cell(open.X - 8, open.Y)); // out of range at first
+        game.Rig.Distance = 22;
+        game.Rig.LookAtGround(open.X, open.Y);
+        await Seconds(0.3);
+        int before = game.ExplosionCount;
+        Unit doomed = world.AddUnit(world.Players[Scenario.Enemy], prey with { MaxHealth = 1 }, new Cell(open.X + 1, open.Y));
+        await Seconds(0.2);
+        game.Issue(new AttackCommand(Scenario.Human, killer.Id, doomed.Id));
+        await Until(() => doomed.Health <= 0, 10);
+        for (int i = 0; i < 4; i++)
+        {
+            await Seconds(0.2);
+            Shot($"58-explosion-{i}");
+        }
+        Check("a destroyed vehicle explodes with the original's explosion", game.ExplosionCount == before + 1);
+    }
+
     /// <summary>Has a factory shot at in steps, repaired a little and then destroyed.</summary>
     private async Task Damage()
     {
@@ -605,6 +673,7 @@ public partial class SelfTest : Node
         game.Speed = 1;
         await Seconds(0.3);
         Shot("33-strike");
+        await Until(() => prey.Health < prey.Type.MaxHealth, 5); // the rocket needs a moment
         Check("it strikes from the air", orni.Ammo < orni.Type.Ammo && prey.Health < prey.Type.MaxHealth);
         game.Speed = 8;
         await Until(() => orni.Activity == Activity.Rearming || orni.Health == 0, 60);

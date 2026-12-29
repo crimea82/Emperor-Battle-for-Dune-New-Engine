@@ -13,6 +13,8 @@ public partial class ModelView : Node3D
     private readonly List<(string Name, Node3D Node)> points = new();
     /// <summary>Helpers that mark places on the model, such as where it burns.</summary>
     public IReadOnlyList<(string Name, Node3D Node)> Points => points;
+    /// <summary>Ends of the first gun's barrels in firing order: ">>n" below "::0". Later guns are "::1" and so on.</summary>
+    public IReadOnlyList<Node3D> Muzzles { get; } = [];
     private XbfAnimation range;
     private string? playing;
     private bool once;
@@ -36,6 +38,15 @@ public partial class ModelView : Node3D
             (part.Parent < 0 ? this : nodes[part.Parent]).AddChild(node);
             if (part.Node.KeyMatrices.Length > 1 || part.Node.Shapes.Length > 1) moving.Add((node, part));
         }
+        var ends = Enumerable.Range(0, nodes.Count).Where(i => data.Parts[i].Node.Name.StartsWith(">>")).ToList();
+        bool First(int i)
+        {
+            for (int p = data.Parts[i].Parent; p >= 0; p = data.Parts[p].Parent)
+                if (data.Parts[p].Node.Name.TrimStart('#').StartsWith("::0")) return true;
+            return false;
+        }
+        if (ends.Any(First)) ends.RemoveAll(i => !First(i));
+        Muzzles = ends.OrderBy(i => int.TryParse(string.Concat(data.Parts[i].Node.Name.Skip(2).TakeWhile(char.IsAsciiDigit)), out int n) ? n : 0).Select(i => nodes[i]).ToList();
         Play("Stationary");
     }
 
@@ -64,6 +75,23 @@ public partial class ModelView : Node3D
         time += seconds;
         int length = range.End - range.Start + 1, frame = (int)(time * FrameRate);
         Show(range.Start + (once ? Math.Min(frame, length - 1) : frame % length));
+    }
+
+    private List<(MeshInstance3D Shape, int Surface, IReadOnlyList<Material> Frames)>? films;
+
+    /// <summary>For effects: runs the films on their textures once in the course of the animation.</summary>
+    public void RunFilms()
+    {
+        if (films == null)
+        {
+            films = new();
+            foreach (MeshInstance3D shape in FindChildren("*", nameof(MeshInstance3D), owned: false).Cast<MeshInstance3D>())
+                for (int s = 0; s < shape.Mesh.GetSurfaceCount(); s++)
+                    if (library!.Film(shape.Mesh.SurfaceGetMaterial(s)) is { } frames) films.Add((shape, s, frames));
+        }
+        double part = Math.Clamp(time * FrameRate / Length, 0, 1);
+        foreach (var (shape, surface, frames) in films)
+            shape.SetSurfaceOverrideMaterial(surface, frames[Math.Min(frames.Count - 1, (int)(part * frames.Count))]);
     }
 
     /// <summary>Shows one moment of an animation, 0 = first frame, 1 = last.</summary>

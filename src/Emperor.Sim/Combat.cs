@@ -3,8 +3,12 @@ namespace Emperor.Sim;
 /// <param name="Range">In fixed-point map units; a tile is <see cref="World.CellSize"/> across.</param>
 /// <param name="ReloadTicks">Ticks from one shot to the next.</param>
 /// <param name="ArmourPercent">Percent of damage dealt per armour name; armour not listed takes 100.</param>
+/// <param name="Speed">Distance a shot covers per tick; zero if it hits at once.</param>
+/// <param name="Homing">Shots follow their target.</param>
+/// <param name="Arcs">Lobbed high; for drawing only.</param>
 public sealed record Weapon(string Name, int Damage, int Range, int ReloadTicks,
-    bool HitsGround = true, bool HitsAir = false, IReadOnlyDictionary<string, int>? ArmourPercent = null)
+    bool HitsGround = true, bool HitsAir = false, IReadOnlyDictionary<string, int>? ArmourPercent = null,
+    int Speed = 0, bool Homing = false, bool Arcs = false)
 {
     public bool CanHit(Entity target) => target is Unit { Type.MoveClass.Flies: true } u ? HitsAir || (HitsGround && u.IsLow) : HitsGround;
 
@@ -15,6 +19,8 @@ public sealed record Weapon(string Name, int Damage, int Range, int ReloadTicks,
 /// <summary>What happened during the last tick, for effects and sound. Output only: never read by the simulation.</summary>
 public abstract record SimEvent;
 public sealed record ShotFired(int Attacker, int Target) : SimEvent;
+/// <param name="Victim">Id of what was hit, 0 = nothing.</param>
+public sealed record Impact(Projectile Projectile, int Victim) : SimEvent;
 public sealed record Destroyed(Entity Entity) : SimEvent;
 /// <param name="Refund">Credits paid to the owner.</param>
 public sealed record Sold(Building Building, int Refund) : SimEvent;
