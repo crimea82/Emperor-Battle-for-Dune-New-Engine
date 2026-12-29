@@ -7,6 +7,7 @@ namespace Emperor.Sim;
 /// <param name="Helipads">How many to build, with one strike aircraft for each.</param>
 /// <param name="RepairVehicles">How many to keep once there are a few vehicles to repair.</param>
 /// <param name="Deviators">The same for vehicles that turn others.</param>
+/// <param name="RetreatPercent">Attackers with less than this of their health and shield left go home, if they can recover there. 0 = never.</param>
 /// <param name="FirstAttackTick">No attack is started before this.</param>
 /// <param name="FirstWave">Units needed for the first attack.</param>
 /// <param name="WaveGrowth">Extra units for each further attack.</param>
@@ -15,7 +16,7 @@ namespace Emperor.Sim;
 /// <param name="NoticeRadius">Tiles in which attackers turn on armed enemies before anything else.</param>
 public sealed record ComputerSettings(int ThinkInterval = 25, int Harvesters = 2, int FirstAttackTick = 3000,
     int FirstWave = 6, int WaveGrowth = 2, int MaxWave = 16, int DefendRadius = 10, int NoticeRadius = 7, int Turrets = 2,
-    int MaxHarvesters = 5, int Refineries = 2, int Helipads = 2, int RepairVehicles = 1, int Deviators = 3);
+    int MaxHarvesters = 5, int Refineries = 2, int Helipads = 2, int RepairVehicles = 1, int Deviators = 3, int RetreatPercent = 35);
 
 /// <summary>
 /// A computer opponent. It only reads the world and issues ordinary commands, so it plays by the same rules as a person.
@@ -338,7 +339,8 @@ public sealed class ComputerPlayer
         attackers.RemoveWhere(id => !world.Units.Any(u => u.Id == id && u.Owner == player));
         var aircraft = world.Units.Where(u => u.Owner == player && u.Type is { Weapon: not null, MoveClass.Flies: true }).ToList();
         var army = world.Units.Where(u => u.Owner == player && u.Type is { Weapon: not null, MoveClass.Flies: false }).ToList();
-        var home = army.Where(u => !attackers.Contains(u.Id)).ToList();
+        Retreat(world, army, orders);
+        var home = army.Where(u => !attackers.Contains(u.Id) && !recovering.Contains(u.Id)).ToList();
         var armed = enemies.Where(e => e is Unit { Type.Weapon: not null }).ToList();
 
         var threats = armed.Where(e => IsThreat(world, (Unit)e)).ToList();
@@ -347,7 +349,7 @@ public sealed class ComputerPlayer
         Tend(world, armed, orders);
         bool raided = threats.Exists(e => e is Unit { Type.MoveClass.Flies: false }); // aircraft alone do not tie the army down
         int needed = Math.Min(settings.MaxWave, settings.FirstWave + Waves * settings.WaveGrowth);
-        long ready = home.Sum(Worth), away = army.Sum(Worth) - ready;
+        long ready = home.Sum(Worth), away = army.Where(u => attackers.Contains(u.Id)).Sum(Worth);
         long defence = enemies.OfType<Unit>().Sum(Worth) + enemies.OfType<Building>().Where(b => b.Type.Weapon != null).Sum(Worth);
         if (!raided && enemies.Count > 0 && world.Tick >= settings.FirstAttackTick)
         {
@@ -420,6 +422,36 @@ public sealed class ComputerPlayer
             .MinBy(e => (Danger(e), e is Unit ? 0 : 1, DistanceSquared(from, e), e.Id));
         if (target == null || Danger(target) > MaxGuards) return;
         foreach (Unit u in strike) orders.Add(new AttackCommand(player, u.Id, target.Id));
+    }
+
+    private readonly SortedSet<int> recovering = new();
+    private const int RetreatRadius = 8;
+
+    /// <summary>Badly damaged attackers drive home and stay out of attacks until they have recovered, by themselves or in the care of a repair vehicle.</summary>
+    private void Retreat(World world, List<Unit> army, List<Command> orders)
+    {
+        bool repairs = army.Count > 0 && world.Units.Any(u => u.Owner == player && u.Type.Repairs);
+        bool CanRecover(Unit u) => !u.IsDeviated && (u.Type.SelfRepair > 0 || (repairs && u.Type.CanBeRepaired));
+        recovering.RemoveWhere(id => army.Find(u => u.Id == id) is not { } u || !CanRecover(u) || u.Health * 4L >= u.Type.MaxHealth * 3L);
+        var shelters = world.Buildings.Where(b => b.Owner == player && b.Type.Weapon == null).ToList();
+        if (shelters.Count == 0)
+        {
+            recovering.Clear();
+            return;
+        }
+        foreach (Unit u in army)
+        {
+            if (attackers.Contains(u.Id) && CanRecover(u) && (u.Health + u.Shield) * 100L < (long)settings.RetreatPercent * (u.Type.MaxHealth + u.Type.MaxShield))
+            {
+                attackers.Remove(u.Id);
+                recovering.Add(u.Id);
+            }
+            else if (!recovering.Contains(u.Id) || u.Activity != Activity.Idle) continue;
+            Building shelter = shelters.MinBy(b => (DistanceSquared(u.Cell, b), b.Id))!;
+            if (DistanceSquared(u.Cell, shelter) <= RetreatRadius * RetreatRadius) continue;
+            if (Placement.Around(shelter.Origin, RetreatRadius).Where(c => world.Map.CanPass(c, u.Type.MoveClass) && world.OccupantAt(c) == 0).Cast<Cell?>().FirstOrDefault() is { } spot)
+                orders.Add(new MoveCommand(player, u.Id, spot));
+        }
     }
 
     /// <summary>The repair vehicle goes to whoever needs it, the army included, but stays away from the fighting.</summary>

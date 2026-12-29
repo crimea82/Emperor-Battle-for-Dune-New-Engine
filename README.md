@@ -112,7 +112,8 @@ with a construction vehicle, a few soldiers and 5000 credits (`./play.sh --base`
 21 of those matches have a winner within 20 minutes; small changes move that between 20 and 26 by chance. The computer
 opponent builds its base, harvests, replaces lost harvesters and a lost construction yard, repairs damaged buildings and defends its base.
 While its army keeps up with the enemy's it saves for more harvesters, a second refinery, upgrades and the starport for the strongest tanks.
-It attacks when it is stronger, gathers its units on the way and goes for production buildings first.
+It attacks when it is stronger, gathers its units on the way and goes for production buildings first. Badly damaged vehicles go home if
+they can recover there: the Ordos by themselves, the Atreides with a repair vehicle.
 Aircraft raid where the least can shoot back.
 
 Handoff steps 1-4 are done.
@@ -183,6 +184,5 @@ Known limits:
 - The computer opponent sees the whole map, and has one difficulty (`ComputerSettings`).
 - Every other player is an enemy; there are no alliances.
 - Sound: volumes, how often the announcer repeats itself and how many sounds play at once are our choice. Nobody has compared it with the original by ear yet.
-- The Ordos are still weaker than the others: computer against computer they won 9 of 66 games and lost 27. Saboteurs and
-  Eye in the Sky are missing, and the computer does not pull damaged vehicles back to let them recover.
+- The Ordos lack saboteurs and Eye in the Sky. Computer against computer they won 26 of 66 games and lost 21.
 - Determinism is tested within one process, not yet across machines.
