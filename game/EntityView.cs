@@ -19,6 +19,12 @@ public partial class EntityView : Node3D
         PlayerColours = [Of(human), human == enemy ? new Color(0.62f, 0.30f, 0.80f) : Of(enemy)];
     }
 
+    private const double ShieldSeconds = 0.5;
+    private double shieldGlow; // seconds left
+
+    /// <summary>The shield was hit and lights up for a moment.</summary>
+    public void FlashShield() => shieldGlow = ShieldSeconds;
+
     private readonly MeshInstance3D ring = new();
     private readonly Node3D body = new();
     private MeshInstance3D? cargo;
@@ -414,6 +420,11 @@ public partial class EntityView : Node3D
         Position = previous.Lerp(current, alpha);
         Animate(delta);
         ShowDamage();
+        if (shieldGlow > 0)
+        {
+            shieldGlow = Math.Max(0, shieldGlow - delta);
+            Model?.ShowShield((float)(shieldGlow / ShieldSeconds));
+        }
         foreach (CpuParticles3D e in emitters) e.SpeedScale = Pace;
         if (Entity is not Unit unit)
         {

@@ -6,7 +6,7 @@ namespace Emperor.Game;
 
 /// <summary>
 /// Plays a short scripted game through real input events, saves screenshots and exits with 0 or 1.
-/// Run with: ./play.sh --selftest=/some/folder [--parts=builtin,original,construction,aircraft,carryalls,mending,damage,shots,sound,houses]
+/// Run with: ./play.sh --selftest=/some/folder [--parts=builtin,original,construction,aircraft,carryalls,mending,damage,shots,sound,houses,shields]
 /// </summary>
 public partial class SelfTest : Node
 {
@@ -17,7 +17,7 @@ public partial class SelfTest : Node
     private readonly string[]? parts;
     private int checks;
 
-    /// <param name="parts">Which to run: builtin, original, construction, aircraft, carryalls, mending, damage, shots, sound, houses. All when left out; separate runs can go side by side.</param>
+    /// <param name="parts">Which to run: builtin, original, construction, aircraft, carryalls, mending, damage, shots, sound, houses, shields. All when left out; separate runs can go side by side.</param>
     public SelfTest(Main game, string folder, string[]? parts = null) => (this.game, this.folder, this.parts) = (game, folder, parts);
     public SelfTest() : this(null!, "") { }
 
@@ -53,6 +53,7 @@ public partial class SelfTest : Node
         if (Wanted("shots") && Main.HasGameData) await Shots();
         if (Wanted("sound") && Main.HasGameData) await Sound();
         if (Wanted("houses") && Main.HasGameData) await Houses();
+        if (Wanted("shields") && Main.HasGameData) await Shields();
         GD.Print($"fps {Engine.GetFramesPerSecond()}, tick {game.World.Tick}");
     }
 
@@ -390,6 +391,46 @@ public partial class SelfTest : Node
             await Seconds(0.5);
             Shot("19-map-" + map);
         }
+    }
+
+    /// <summary>The Ordos shields take hits, light up and recharge.</summary>
+    private async Task Shields()
+    {
+        game.OpponentActive = false;
+        game.Load("M8", fullBase: true, human: House.Ordos, enemy: House.Harkonnen);
+        await Seconds(0.5);
+        World world = game.World;
+        UnitType Type(string name) => world.Buildings.SelectMany(b => b.Type.Produces ?? []).First(u => u.Name == name);
+        Cell open = Placement.Around(new Cell(world.Map.Width / 2, world.Map.Height / 2), 20).First(c => Placement.Around(c, 6).All(n => world.Map.CanPass(n, MoveClass.Vehicle) && world.OccupantAt(n) == 0));
+        // Unarmed, so that nobody interferes.
+        string[] names = ["ORLaserTank", "ORAPC", "ORDeviator"];
+        var shielded = names.Select((n, i) => world.AddUnit(world.Players[Scenario.Human], Type(n) with { Weapon = null, Second = null }, new Cell(open.X - 4 + 4 * i, open.Y))).ToList();
+        Check("shields as in the rules", shielded.Select(u => u.Type.MaxShield).SequenceEqual(new[] { 300, 500, 800 }) && shielded.All(u => u.Type is { ShieldRepair: 1, SelfRepair: 1 }));
+        Check("the others have none", !world.Units.Any(u => u.Type.MaxShield > 0 && !shielded.Contains(u)) && Type("HKBuzzsaw").SelfRepair == 0);
+        game.Rig.Distance = 14;
+        game.Rig.LookAtGround(open.X, open.Y + 1);
+        await Seconds(0.5);
+        Check("no bubble without a hit", shielded.All(u => !ViewOf(u).Model!.ShieldShows));
+        var gunners = shielded.Select(u => world.AddUnit(world.Players[Scenario.Enemy], Type("HKBuzzsaw"), new Cell(u.Cell.X, u.Cell.Y + 4))).ToList();
+        for (int i = 0; i < 3; i++) game.Issue(new AttackCommand(Scenario.Enemy, gunners[i].Id, shielded[i].Id));
+        var lit = new HashSet<int>();
+        bool pictured = false;
+        for (ulong end = Time.GetTicksMsec() + 15_000; lit.Count < 3 && Time.GetTicksMsec() < end;)
+        {
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            foreach (Unit u in shielded) if (world.Units.Contains(u) && ViewOf(u).Model!.ShieldShows) lit.Add(u.Id);
+            if (lit.Count > 0 && !pictured) { pictured = true; Shot("90-shield"); }
+        }
+        Check($"every shield lights up when hit ({lit.Count})", lit.Count == 3);
+        await Until(() => shielded.All(u => u.Shield < u.Type.MaxShield), 5);
+        Shot("91-shield-bars");
+        foreach (Unit g in gunners) game.Issue(new MoveCommand(Scenario.Enemy, g.Id, new Cell(g.Cell.X, g.Cell.Y + 14)));
+        game.Speed = 8;
+        await Until(() => shielded.All(u => u.Shield == u.Type.MaxShield && u.Health == u.Type.MaxHealth), 40);
+        game.Speed = 1;
+        Check("shields and health come back", shielded.All(u => u.Shield == u.Type.MaxShield && u.Health == u.Type.MaxHealth));
+        await Seconds(1);
+        Check("the bubbles are gone", shielded.All(u => !ViewOf(u).Model!.ShieldShows));
     }
 
     /// <summary>Every house can be played, and chosen in the menu.</summary>

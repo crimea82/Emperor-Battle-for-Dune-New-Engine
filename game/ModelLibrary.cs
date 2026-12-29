@@ -164,14 +164,15 @@ public sealed class ModelLibrary
         void Add(XbfNode node, int parent, Transform3D above)
         {
             // "?" parts show only in special states such as headlights or being leeched, SLCT is the shape for clicking.
-            if (!everything && (node.Name.StartsWith('?') || node.Name.StartsWith("SLCT", StringComparison.OrdinalIgnoreCase))) return;
+            bool shield = !everything && node.Name.Contains(ModelView.ShieldPart, StringComparison.OrdinalIgnoreCase);
+            if (!everything && !shield && (node.Name.StartsWith('?') || node.Name.StartsWith("SLCT", StringComparison.OrdinalIgnoreCase))) return;
             int index = parts.Count;
             // "#" marks helpers: anchors, bones and light positions.
             bool drawn = !node.Name.Contains('#') && node.Faces.Any(f => f.Texture >= 0);
             var part = new ModelPart { Node = node, Parent = parent, Drawn = drawn, Meshes = new ArrayMesh?[Math.Max(1, node.Shapes.Length)] };
             parts.Add(part);
             Transform3D here = above * ToGodot(node.TransformAt(0));
-            if (drawn)
+            if (drawn && !shield)
             {
                 var box = here * MeshOf(part, model, player, 0).GetAabb();
                 bounds = bounds?.Merge(box) ?? box;

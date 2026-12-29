@@ -16,6 +16,24 @@ public partial class ModelView : Node3D
     /// <summary>Ends of the first gun's barrels in firing order: ">>n" below "::0". Later guns are "::1" and so on.</summary>
     public IReadOnlyList<Node3D> Muzzles { get; } = [];
     public IReadOnlyList<Node3D> SecondMuzzles { get; } = [];
+    public const string ShieldPart = "{SHIELD}";
+    private readonly MeshInstance3D? shield;
+    public bool ShieldShows => shield?.Visible == true;
+
+    /// <summary>Lights up the bubble around the model, if it has one. 0 = invisible, 1 = as bright as it gets.</summary>
+    public void ShowShield(float glow)
+    {
+        if (shield == null) return;
+        shield.Visible = glow > 0.02f;
+        // The texture is added to what is behind it, so darker means fainter.
+        for (int s = 0; s < shield.Mesh.GetSurfaceCount(); s++)
+        {
+            if (shield.GetSurfaceOverrideMaterial(s) is not StandardMaterial3D own)
+                shield.SetSurfaceOverrideMaterial(s, own = (StandardMaterial3D)shield.Mesh.SurfaceGetMaterial(s).Duplicate());
+            own.AlbedoColor = new Color(glow, glow, glow);
+        }
+    }
+
     private readonly Node3D? turret;
     private Transform3D turretRest;
     private float turretYaw;
@@ -47,6 +65,12 @@ public partial class ModelView : Node3D
             Node3D node = part.Drawn ? new MeshInstance3D { Mesh = library.MeshOf(part, data.Model, player, 0) } : new Node3D();
             node.Transform = ModelLibrary.ToGodot(part.Node.TransformAt(0));
             nodes.Add(node);
+            if (node is MeshInstance3D bubble && part.Node.Name.Contains(ShieldPart, StringComparison.OrdinalIgnoreCase))
+            {
+                shield = bubble;
+                shield.Visible = false;
+                shield.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
+            }
             if (part.Node.Name.StartsWith('#')) points.Add((part.Node.Name, node));
             (part.Parent < 0 ? this : nodes[part.Parent]).AddChild(node);
             if (part.Node.KeyMatrices.Length > 1 || part.Node.Shapes.Length > 1) moving.Add((node, part));

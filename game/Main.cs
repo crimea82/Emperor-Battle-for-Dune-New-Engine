@@ -306,6 +306,10 @@ public partial class Main : Node3D
                     if (DrawnWeapons) Hit(weapon, to.Surface(muzzle));
                 }
             }
+            else if (e is ShieldHit { Unit: var shielded })
+            {
+                if (views.TryGetValue(shielded.Id, out var bubble)) bubble.FlashShield();
+            }
             else if (e is Impact impact)
             {
                 Vector3 at = views.TryGetValue(impact.Victim, out var victim) ? victim.Middle
@@ -502,7 +506,7 @@ public partial class Main : Node3D
         if (units.Count == 1)
         {
             Unit u = units[0];
-            text += $"\n{u.Type.Name}  {u.Health}/{u.Type.MaxHealth}  {u.Activity}" + (u.Type.IsHarvester ? $"  spice {u.Cargo}/{u.Type.SpiceCapacity}" : "") + (u.Type.Ammo > 0 ? $"  shots {u.Ammo}/{u.Type.Ammo}" : "") + (u.Load != null ? $"  carrying {u.Load.Type.Name}" : "") +
+            text += $"\n{u.Type.Name}  {u.Health}/{u.Type.MaxHealth}" + (u.Type.MaxShield > 0 ? $"  shield {u.Shield}/{u.Type.MaxShield}" : "") + $"  {u.Activity}" + (u.Type.IsHarvester ? $"  spice {u.Cargo}/{u.Type.SpiceCapacity}" : "") + (u.Type.Ammo > 0 ? $"  shots {u.Ammo}/{u.Type.Ammo}" : "") + (u.Load != null ? $"  carrying {u.Load.Type.Name}" : "") +
                 (Deployable != u ? "" : World.CanDeploy(u) ? "  F: deploy" : "  no room to deploy here");
         }
         else if (SelectedBuilding is { } building)

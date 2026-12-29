@@ -28,6 +28,8 @@ public abstract record SimEvent;
 public sealed record ShotFired(int Attacker, int Target, bool Second = false) : SimEvent;
 /// <param name="Victim">Id of what was hit, 0 = nothing.</param>
 public sealed record Impact(Projectile Projectile, int Victim) : SimEvent;
+/// <summary>A shield took all or part of a hit.</summary>
+public sealed record ShieldHit(Unit Unit, int Absorbed) : SimEvent;
 public sealed record Destroyed(Entity Entity) : SimEvent;
 /// <param name="Refund">Credits paid to the owner.</param>
 public sealed record Sold(Building Building, int Refund) : SimEvent;

@@ -133,7 +133,7 @@ public sealed class ComputerPlayer
         world.Units.Where(u => u.Owner == player).Sum(Worth) * 10 < enemies.OfType<Unit>().Sum(Worth) * 9;
 
     /// <summary>What a fighting unit is worth in a comparison of armies.</summary>
-    private static long Worth(Unit u) => u.Type.MoveClass.Flies ? 0 : Strength(u.Type, u.Health); // aircraft fight their own war
+    private static long Worth(Unit u) => u.Type.MoveClass.Flies ? 0 : Strength(u.Type, u.Health + u.Shield); // aircraft fight their own war
     private static long Worth(Building b) => Strength(PerSecond(b.Type.Weapon), b.Health);
 
     /// <summary>
@@ -314,7 +314,7 @@ public sealed class ComputerPlayer
         long Appeal(UnitType t)
         {
             int have = 2 + counts.GetValueOrDefault(t);
-            long strength = Strength(t, t.MaxHealth);
+            long strength = Strength(t, t.MaxHealth + t.MaxShield);
             return (raiders > 0 && t.HitsAir ? 200 : 100) * strength * strength / Math.Max(1, t.Cost) / (have * have);
         }
     }

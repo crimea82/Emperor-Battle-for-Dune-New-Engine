@@ -12,6 +12,9 @@ namespace Emperor.Sim;
 /// <param name="Repairs">Repairs other units.</param>
 /// <param name="CanBeRepaired">Infantry cannot in the original.</param>
 /// <param name="Second">Another weapon that fires at the same target, in its own rhythm. Only next to a first one.</param>
+/// <param name="MaxShield">Takes damage before the health does.</param>
+/// <param name="ShieldRepair">What the shield regains per tick, even under fire.</param>
+/// <param name="SelfRepair">The same for health.</param>
 /// <param name="SpiceCapacity">Zero for anything that is not a harvester.</param>
 public sealed record UnitType(string Name, MoveClass MoveClass, int Speed,
     int SpiceCapacity = 0, int HarvestPerTick = 0, int UnloadPerTick = 0,
@@ -19,7 +22,8 @@ public sealed record UnitType(string Name, MoveClass MoveClass, int Speed,
     int Cost = 0, int BuildTicks = 1, int Size = 1, bool Deploys = false,
     int TechLevel = 0, bool NeedsUpgrade = false, IReadOnlyList<string>? Requires = null,
     int Ammo = 0, Carries Carries = Carries.Nothing, UnitType? ComesWith = null,
-    bool Repairs = false, bool CanBeRepaired = true, Weapon? Second = null)
+    bool Repairs = false, bool CanBeRepaired = true, Weapon? Second = null,
+    int MaxShield = 0, int ShieldRepair = 0, int SelfRepair = 0)
 {
     public bool IsHarvester => SpiceCapacity > 0;
     public bool HitsAir => Weapon?.HitsAir == true || Second?.HitsAir == true;
@@ -141,6 +145,8 @@ public sealed class Unit : Entity
 {
     public override string Armour => Type.Armour;
     public required UnitType Type { get; init; }
+
+    public int Shield { get; internal set; }
 
     /// <summary>The tile the unit stands on, or is leaving while <see cref="NextCell"/> is set.</summary>
     public Cell Cell { get; internal set; }

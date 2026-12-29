@@ -74,12 +74,18 @@ public partial class Overlay : Control
             bool selected = Game.IsSelected(view.Entity.Id);
             int max = view.Entity is Unit u ? u.Type.MaxHealth : ((Building)view.Entity).Type.MaxHealth;
             Vector3 at = view.Position + Vector3.Up * (view.Top + 0.25f);
-            if ((!selected && view.Entity.Health == max) || camera.IsPositionBehind(at)) continue;
+            if ((!selected && view.Entity.Health == max && !(view.Entity is Unit h && h.Shield < h.Type.MaxShield)) || camera.IsPositionBehind(at)) continue;
             float part = view.Entity.Health / (float)max, width = view.Entity is Building ? 70 : 34;
             Vector2 corner = camera.UnprojectPosition(at) - new Vector2(width / 2, 0);
             DrawRect(new Rect2(corner - Vector2.One, new Vector2(width + 2, 6)), selected ? Colors.White : Colors.Black);
             DrawRect(new Rect2(corner, new Vector2(width, 4)), new Color(0.15f, 0.15f, 0.15f));
             DrawRect(new Rect2(corner, new Vector2(width * part, 4)), part > 0.5f ? Colors.LimeGreen : part > 0.25f ? Colors.Orange : Colors.Red);
+            if (view.Entity is Unit { Type.MaxShield: > 0 } s)
+            {
+                DrawRect(new Rect2(corner - new Vector2(1, 6), new Vector2(width + 2, 5)), selected ? Colors.White : Colors.Black);
+                DrawRect(new Rect2(corner - new Vector2(0, 5), new Vector2(width, 3)), new Color(0.15f, 0.15f, 0.15f));
+                DrawRect(new Rect2(corner - new Vector2(0, 5), new Vector2(width * s.Shield / s.Type.MaxShield, 3)), new Color(0.35f, 0.75f, 1f));
+            }
             if (view.Entity is Building { Repairing: true } || patients.Contains(view.Entity.Id)) // a green cross that blinks
             {
                 Vector2 middle = corner + new Vector2(width + 14, 2);

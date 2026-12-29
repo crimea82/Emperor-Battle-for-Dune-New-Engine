@@ -70,7 +70,7 @@ public sealed partial class World
     {
         if (!Map.CanPass(cell, type.MoveClass) || (type.MoveClass != MoveClass.Air && OccupantAt(cell) != 0))
             throw new InvalidOperationException($"Cannot place {type.Name} at {cell}.");
-        var unit = new Unit { Id = nextId++, Owner = owner.Id, Type = type, Cell = cell, Health = type.MaxHealth, AutoHarvest = type.IsHarvester, Ammo = type.Ammo };
+        var unit = new Unit { Id = nextId++, Owner = owner.Id, Type = type, Cell = cell, Health = type.MaxHealth, Shield = type.MaxShield, AutoHarvest = type.IsHarvester, Ammo = type.Ammo };
         units.Add(unit);
         Occupy(unit, cell);
         return unit;
@@ -144,6 +144,8 @@ public sealed partial class World
             foreach (Command command in commands) Apply(command);
         foreach (Unit unit in units)
         {
+            unit.Shield = Math.Min(unit.Type.MaxShield, unit.Shield + unit.Type.ShieldRepair);
+            unit.Health = Math.Min(unit.Type.MaxHealth, unit.Health + unit.Type.SelfRepair);
             Think(unit);
             Move(unit);
         }
@@ -732,7 +734,14 @@ public sealed partial class World
         foreach (var (id, damage) in hits)
         {
             if (FindEntity(id) is not { } target) continue;
-            target.Health = Math.Max(0, target.Health - damage);
+            int absorbed = 0;
+            if (target is Unit { Shield: > 0 } shielded && damage > 0)
+            {
+                absorbed = Math.Min(shielded.Shield, damage);
+                shielded.Shield -= absorbed;
+                events.Add(new ShieldHit(shielded, absorbed));
+            }
+            target.Health = Math.Max(0, target.Health - (damage - absorbed));
             if (target is Unit { Type.IsHarvester: true } harvester) harvester.ThreatenedUntil = Tick + ThreatTicks;
         }
         if (hits.Count == 0) return;
@@ -920,7 +929,7 @@ public sealed partial class World
         void AddUnit(Unit u)
         {
             Add(u.Id); Add(u.Owner); Add((long)u.Activity); Add(u.Cargo); Add(u.Progress);
-            Add(u.Health); Add(u.Reload); Add(u.SecondReload); Add(u.Bearing); Add(u.AttackTarget); Add(u.Pursue ? 1 : 0);
+            Add(u.Health); Add(u.Shield); Add(u.Reload); Add(u.SecondReload); Add(u.Bearing); Add(u.AttackTarget); Add(u.Pursue ? 1 : 0);
             Add(u.Upgraded ? 1 : 0); Add(u.Ammo); Add(u.Helipad); Add(u.ResumeTarget);
             Add(u.BlockedTicks); Add(u.RetryIn); Add(u.AutoHarvest ? 1 : 0);
             AddCell(u.Cell); AddCell(u.NextCell); AddCell(u.Target);

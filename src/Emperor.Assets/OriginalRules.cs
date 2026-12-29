@@ -45,7 +45,8 @@ public sealed class OriginalRules(RulesFile rules)
             Carries: rules.Flag(name, "Carryall") == true ? Carries.Harvesters : rules.Flag(name, "AdvancedCarryall") == true ? Carries.Anything : Carries.Nothing,
             ComesWith: harvester ? HarvesterCarryall() : null,
             Repairs: rules.Flag(name, "Repair") == true,
-            CanBeRepaired: rules.Flag(name, "CanBeRepaired") != false);
+            CanBeRepaired: rules.Flag(name, "CanBeRepaired") != false,
+            MaxShield: Whole(name, "ShieldHealth"), ShieldRepair: Whole(name, "CanSelfRepairShield"), SelfRepair: Whole(name, "CanSelfRepair")); // the rest gets that by promotion
     }
 
     /// <summary>"Carryalls are provided free with harvesters", says the original's description. Only one kind can be built.</summary>
