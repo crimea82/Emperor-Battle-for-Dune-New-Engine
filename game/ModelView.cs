@@ -10,6 +10,9 @@ public partial class ModelView : Node3D
     private readonly ModelData? data;
     private readonly int player;
     private readonly List<(Node3D Node, ModelPart Part)> moving = new();
+    private readonly List<(string Name, Node3D Node)> points = new();
+    /// <summary>Helpers that mark places on the model, such as where it burns.</summary>
+    public IReadOnlyList<(string Name, Node3D Node)> Points => points;
     private XbfAnimation range;
     private string? playing;
     private bool once;
@@ -29,6 +32,7 @@ public partial class ModelView : Node3D
             Node3D node = part.Drawn ? new MeshInstance3D { Mesh = library.MeshOf(part, data.Model, player, 0) } : new Node3D();
             node.Transform = ModelLibrary.ToGodot(part.Node.TransformAt(0));
             nodes.Add(node);
+            if (part.Node.Name.StartsWith('#')) points.Add((part.Node.Name, node));
             (part.Parent < 0 ? this : nodes[part.Parent]).AddChild(node);
             if (part.Node.KeyMatrices.Length > 1 || part.Node.Shapes.Length > 1) moving.Add((node, part));
         }
@@ -40,6 +44,8 @@ public partial class ModelView : Node3D
     public bool Has(string animation) => data!.Model.Animations.ContainsKey(animation);
     public string? Playing => playing;
     public int Frame => shownFrame;
+    /// <summary>Frames in the current animation.</summary>
+    public int Length => range.End - range.Start + 1;
     public bool Finished => once && time * FrameRate > range.End - range.Start;
 
     /// <summary>Starts an animation unless it is already running. Falls back to standing still.</summary>

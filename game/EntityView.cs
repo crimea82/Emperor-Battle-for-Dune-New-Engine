@@ -22,8 +22,24 @@ public partial class EntityView : Node3D
     public bool Selected { set => ring.Visible = value; }
 
     /// <summary>The original model, when there is one.</summary>
-    public ModelView? Model { get; }
+    public ModelView? Model { get; private set; }
     private readonly ModelData? modelData;
+
+    /// <summary>What a building looks like: 0 = whole, 1 and 2 = damaged. The limits are ours, the rules give none.</summary>
+    public int Damage { get; private set; }
+    private int DamageNow => (Entity.Health * 3L) switch
+    {
+        var h when h > 2L * MaxHealth => 0,
+        var h when h > MaxHealth => 1,
+        _ => 2,
+    };
+    private int MaxHealth => Entity is Unit u ? u.Type.MaxHealth : ((Building)Entity).Type.MaxHealth;
+    private bool effectsShown;
+    private readonly List<CpuParticles3D> emitters = new();
+    /// <summary>Flames and smoke that are showing.</summary>
+    public int EmitterCount => emitters.Count;
+    /// <summary>How fast the game runs, so that flames and smoke keep pace and stop with it.</summary>
+    public static float Pace { get; set; } = 1;
 
     /// <summary>Shows a new building going up; gone once it stands.</summary>
     public ModelView? Rising { get; private set; }
@@ -180,6 +196,68 @@ public partial class EntityView : Node3D
         return part;
     }
 
+    private void ShowDamage()
+    {
+        if (Model == null) return;
+        // Not while it is going up, being packed or taken down: those show models of their own.
+        bool standing = Rising == null && Packing == null && Leaving == null && Entity is not Building { SellingLeft: > 0 } and not Building { PackingLeft: > 0 };
+        int now = DamageNow;
+        if (standing && now != Damage)
+        {
+            Damage = now;
+            if (Entity is Building b) Replace(models!.For(b.Type.Name, b.Owner, $"H{now}") ?? modelData!);
+            effectsShown = false;
+        }
+        if (standing == effectsShown) return;
+        ClearEffects();
+        effectsShown = standing;
+        if (standing) AddEffects();
+    }
+
+    private void Replace(ModelData data)
+    {
+        Model!.QueueFree();
+        Model = models!.Show(data, Entity.Owner);
+        body.AddChild(Model);
+    }
+
+    private void ClearEffects()
+    {
+        foreach (CpuParticles3D e in emitters) e.QueueFree();
+        emitters.Clear();
+    }
+
+    private void AddEffects()
+    {
+        Effects effects = models!.Effects;
+        if (Entity is Unit unit)
+        {
+            // Infantry bleeds instead in the original, which is not shown.
+            if (Damage < 2 || !unit.Type.CanBeRepaired) return;
+            Emit(effects.Flame(0.7f * unit.Type.Size), Vector3.Up * Top * 0.9f);
+            Emit(effects.Smoke(0.7f * unit.Type.Size, 0.08f), Vector3.Up * Top);
+            return;
+        }
+        foreach (var (name, node) in Model!.Points)
+        {
+            Vector3 at = body.ToLocal(node.GlobalPosition);
+            if (Effects.Burns(name))
+            {
+                Emit(effects.Flame(2.2f), at + Vector3.Up * 0.7f);
+                if (Damage == 2) Emit(effects.Smoke(1.9f, 0.08f), at + Vector3.Up * 1.4f);
+            }
+            // Turrets have such points too, for when they fire.
+            else if (Effects.Smokes(name) && Entity is Building { Type.Weapon: null }) Emit(effects.Smoke(0.8f, 0.45f), at);
+        }
+    }
+
+    private void Emit(CpuParticles3D emitter, Vector3 at)
+    {
+        emitter.Position = at;
+        body.AddChild(emitter);
+        emitters.Add(emitter);
+    }
+
     /// <summary>Seconds of game time to show; the pace follows the game's speed and stops with it.</summary>
     private void Animate(float delta)
     {
@@ -256,14 +334,25 @@ public partial class EntityView : Node3D
         Model.Play("Fire 0", once: true, restart: true);
     }
 
-    /// <summary>Starts the death animation, if the model has one that leaves a body, and says how long it takes.</summary>
+    /// <summary>Starts the death animation, if there is one, and says how long it takes.</summary>
     public double Die()
     {
-        if (Model?.Has("Shot 1") != true) return 0;
+        if (Model == null) return 0;
         ring.Visible = false;
-        Model.Play("Shot 1", once: true);
-        XbfAnimation range = modelData!.Model.Animations["Shot 1"][0];
-        return (range.End - range.Start + 1) / ModelView.FrameRate;
+        string animation = Entity is Unit && Model.Has("Shot 1") ? "Shot 1" : "Explode";
+        if (Entity is Building building)
+        {
+            if (models!.For(building.Type.Name, building.Owner, "H3") is not { } ruin) return 0;
+            ClearEffects();
+            foreach (ModelView? other in new[] { Rising, Packing, Leaving }) other?.QueueFree();
+            Rising = Packing = Leaving = null;
+            body.Scale = Vector3.One;
+            Replace(ruin);
+            AddEffects();
+        }
+        if (!Model.Has(animation)) return 0;
+        Model.Play(animation, once: true);
+        return Model.Length / ModelView.FrameRate;
     }
 
     /// <summary>Call after every simulation tick.</summary>
@@ -283,6 +372,8 @@ public partial class EntityView : Node3D
     {
         Position = previous.Lerp(current, alpha);
         Animate(delta);
+        ShowDamage();
+        foreach (CpuParticles3D e in emitters) e.SpeedScale = Pace;
         if (Entity is not Unit unit) return;
         Vector3 direction = current - previous;
         direction.Y = 0;

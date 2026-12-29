@@ -6,7 +6,7 @@ namespace Emperor.Game;
 
 /// <summary>
 /// Plays a short scripted game through real input events, saves screenshots and exits with 0 or 1.
-/// Run with: ./play.sh --selftest=/some/folder [--parts=builtin,original,construction,aircraft,carryalls,mending]
+/// Run with: ./play.sh --selftest=/some/folder [--parts=builtin,original,construction,aircraft,carryalls,mending,damage]
 /// </summary>
 public partial class SelfTest : Node
 {
@@ -15,8 +15,9 @@ public partial class SelfTest : Node
     private int failures;
 
     private readonly string[]? parts;
+    private int checks;
 
-    /// <param name="parts">Which to run: builtin, original, construction, aircraft, carryalls, mending. All when left out; separate runs can go side by side.</param>
+    /// <param name="parts">Which to run: builtin, original, construction, aircraft, carryalls, mending, damage. All when left out; separate runs can go side by side.</param>
     public SelfTest(Main game, string folder, string[]? parts = null) => (this.game, this.folder, this.parts) = (game, folder, parts);
     public SelfTest() : this(null!, "") { }
 
@@ -33,6 +34,7 @@ public partial class SelfTest : Node
             failures++;
             GD.PrintErr(e);
         }
+        if (checks == 0) failures++; // a misspelt part must not look like success
         GD.Print(failures == 0 ? "SELFTEST PASSED" : $"SELFTEST FAILED ({failures})");
         GetTree().Quit(failures == 0 ? 0 : 1);
     }
@@ -47,6 +49,7 @@ public partial class SelfTest : Node
         if (Wanted("aircraft") && Main.HasGameData) await Aircraft();
         if (Wanted("carryalls") && Main.HasGameData) await Carryalls();
         if (Wanted("mending") && Main.HasGameData) await Mending();
+        if (Wanted("damage") && Main.HasGameData) await Damage();
         GD.Print($"fps {Engine.GetFramesPerSecond()}, tick {game.World.Tick}");
     }
 
@@ -384,6 +387,64 @@ public partial class SelfTest : Node
             await Seconds(0.5);
             Shot("19-map-" + map);
         }
+    }
+
+    /// <summary>Has a factory shot at in steps, repaired a little and then destroyed.</summary>
+    private async Task Damage()
+    {
+        game.OpponentActive = false;
+        game.Load("M8", fullBase: true);
+        World world = game.World;
+        await Seconds(1);
+        Building factory = world.Buildings.First(b => b.Type.Name == "ATFactory");
+        game.Rig.Distance = 30;
+        game.Rig.LookAtGround(factory.Origin.X + 3, factory.Origin.Y + 4);
+        EntityView view = ViewOf(factory);
+        Check("a whole factory smokes from its chimneys", view.Damage == 0 && view.EmitterCount > 0);
+        await Seconds(1);
+        Shot("40-whole");
+        UnitType type = world.Buildings.First(b => b.Type.Name == "HKFactory").Type.Produces!.First(u => u.Name == "HKDevastator");
+        var guns = Placement.Around(new Cell(factory.Origin.X + 3, factory.Origin.Y + 12), 12).Where(c => world.Map.CanPass(c, type.MoveClass) && world.OccupantAt(c) == 0 && (c.X + c.Y) % 3 == 0)
+            .Take(3).Select(c => world.AddUnit(world.Players[Scenario.Enemy], type, c)).ToList();
+        Cell away = world.Buildings.First(b => b.Type.Name == "HKFactory").ExitCell!.Value;
+        async Task ShootUntil(Entity target, Func<bool> done)
+        {
+            foreach (Unit g in guns) game.Issue(new AttackCommand(Scenario.Enemy, g.Id, target.Id));
+            await Until(done, 90);
+            foreach (Unit g in guns) game.Issue(new MoveCommand(Scenario.Enemy, g.Id, away)); // standing still they would go on shooting
+        }
+        await ShootUntil(factory, () => view.Damage == 1);
+        await Seconds(0.5);
+        Shot("41-damaged");
+        Check("a damaged factory looks damaged", view.Damage == 1 && factory.Health * 3 <= factory.Type.MaxHealth * 2);
+        await ShootUntil(factory, () => view.Damage == 2);
+        await Seconds(1);
+        Shot("42-burning");
+        Check("a badly damaged one burns", view.Damage == 2 && view.EmitterCount > 4);
+        game.Issue(new RepairCommand(Scenario.Human, factory.Id, true));
+        game.Speed = 8;
+        await Until(() => view.Damage < 2, 60);
+        Check("repairs put the fire out", view.Damage == 1);
+        game.Issue(new RepairCommand(Scenario.Human, factory.Id, false));
+        game.Speed = 1;
+        await ShootUntil(factory, () => factory.Health <= 0);
+        await Seconds(0.8);
+        Shot("43-collapsing");
+        Check("it collapses when destroyed", IsInstanceValid(view) && view.Model is { Playing: "Explode" });
+        await Seconds(5);
+        Check("and is gone afterwards", !IsInstanceValid(view));
+
+        UnitType tank = factory.Type.Produces!.First(u => u.Name == "ATMinotaurus");
+        Unit victim = world.AddUnit(world.Players[Scenario.Human], tank, Placement.Around(guns[0].Cell, 12).First(c => world.Map.CanPass(c, tank.MoveClass) && world.OccupantAt(c) == 0));
+        game.Rig.Distance = 20;
+        await ShootUntil(victim, () => victim.Health * 3 <= victim.Type.MaxHealth);
+        game.Rig.LookAtGround(victim.Cell.X, victim.Cell.Y);
+        await Seconds(0.7);
+        Shot("44-unit-burning");
+        Check("a badly damaged vehicle burns", victim.Health > 0 && ViewOf(victim).EmitterCount == 2);
+        await ShootUntil(victim, () => victim.Health <= 0);
+        await Seconds(0.4);
+        Shot("45-unit-exploding");
     }
 
     /// <summary>Has a tank shot at and repaired.</summary>
@@ -769,6 +830,7 @@ public partial class SelfTest : Node
     private void Check(string what, bool ok)
     {
         GD.Print($"{(ok ? "ok  " : "FAIL")} {what}");
+        checks++;
         if (!ok) failures++;
     }
 

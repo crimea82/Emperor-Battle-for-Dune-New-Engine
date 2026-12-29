@@ -53,7 +53,7 @@ public sealed class ModelLibrary
     }
 
     /// <summary>The detailed model for a unit or building of the rules, or null if there is none.</summary>
-    /// <param name="state">H0 is the detailed, undamaged model; HC the one that builds itself up.</param>
+    /// <param name="state">H0 is the detailed, undamaged model; H1 and H2 are damaged, H3 collapses; HC the one that builds itself up.</param>
     public ModelData? For(string type, int player, string state = "H0")
     {
         if (models.TryGetValue((type, player, state), out var known)) return known;
@@ -75,13 +75,21 @@ public sealed class ModelLibrary
     /// <summary>A plain texture of the original by name, or null if it is missing or broken.</summary>
     public Texture2D? Texture(string name)
     {
+        if (Picture(name) is not { } image) return null;
+        image.GenerateMipmaps();
+        return ImageTexture.CreateFromImage(image);
+    }
+
+    private Effects? effects;
+    public Effects Effects => effects ??= new Effects(this);
+
+    public Image? Picture(string name)
+    {
         if (!textureFiles.TryGetValue(name, out string? file)) return null;
         try
         {
             TgaImage picture = TgaImage.Parse(File.ReadAllBytes(file));
-            var image = Image.CreateFromData(picture.Width, picture.Height, false, Image.Format.Rgba8, picture.Rgba);
-            image.GenerateMipmaps();
-            return ImageTexture.CreateFromImage(image);
+            return Image.CreateFromData(picture.Width, picture.Height, false, Image.Format.Rgba8, picture.Rgba);
         }
         catch (InvalidDataException e)
         {

@@ -21,7 +21,7 @@ official godotengine/godot releases), unpacked into `tools/` or named by `$GODOT
     ./play.sh --tech=3                 # limit both sides to a tech level, 1 to 8 (original maps)
     ./play.sh --map=M14                # any multiplayer map, or --map=builtin
     ./play.sh --selftest=/some/folder  # play a scripted game through input events and save screenshots
-                                       # (add --parts=builtin, original, construction, aircraft, carryalls or mending for some of it)
+                                       # (add --parts=builtin, original, construction, aircraft, carryalls, mending or damage for some of it)
     dotnet test                        # simulation tests
 
 ## Original game files
@@ -107,10 +107,13 @@ power, turrets, construction vehicles that deploy and pack up again, repairing a
 C# and Godot 4 are confirmed by the user, provided everything runs on Linux.
 
 Known limits:
-- Models: turrets do not turn on their own, damage states and building-up models are not shown, glow, smoke, muzzle flashes and
+- Models: turrets do not turn on their own, glow, muzzle flashes and
   projectiles are missing, and only the most detailed version is drawn. Parts with separate rotation/scale/move keys stay still.
   Vertex animation jumps from shape to shape instead of blending.
 - Some types have no `_H0` model in the archives read so far (silos, `HKRepairPad`, `ORHelipad`); they keep placeholder shapes.
+- Damage: below two thirds and one third of its health a building switches to the original's damaged models (`_H1`, `_H2`), and most
+  collapse with their `_H3` animation. Flames and smoke rise where helper points in the models are named `#fire`, `#flame`, `#smoke` or
+  `#chimney`. The two limits, the size of the flames and how they move are ours. Vehicles burn below one third; the infantry's blood is not shown.
 - How spice looks is our own: an orange tint made with `spicetga_32.tga`. Spice mounds, dust and fog are not shown, and some terrain
   faces carry flags that we do not understand and ignore.
 - Movement costs per terrain come from CorrinoEngine and are not checked against the game.
@@ -147,4 +150,4 @@ Known limits:
 - Every other player is an enemy; there are no alliances.
 - Determinism is tested within one process, not yet across machines.
 
-Next: damage states.
+Next: projectiles and muzzle flashes.

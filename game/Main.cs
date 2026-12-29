@@ -208,6 +208,7 @@ public partial class Main : Node3D
         }
         else outline.Visible = false;
         float alpha = (float)(pending / TickSeconds);
+        EntityView.Pace = Paused ? 0 : (float)Speed;
         foreach (EntityView view in views.Values)
         {
             Vector3? lookAt = view.Entity is Unit { AttackTarget: not 0 } u && views.TryGetValue(u.AttackTarget, out var target)
@@ -240,7 +241,7 @@ public partial class Main : Node3D
                 double dying = view.Die();
                 if (dying > 0)
                 {
-                    Fallen = view;
+                    if (view.Model?.Playing == "Shot 1") Fallen = view;
                     // Leaves the live entities and falls over on its own.
                     views.Remove(destroyed.Entity.Id);
                     selection.Remove(destroyed.Entity.Id);
@@ -250,7 +251,7 @@ public partial class Main : Node3D
                     fall.TweenInterval(1.0);
                     fall.TweenCallback(Callable.From(view.QueueFree));
                 }
-                else
+                if (dying == 0 || view.Model?.Playing == "Explode")
                 {
                     float size = destroyed.Entity is Building b ? Math.Max(2.5f, b.Type.Width * 0.6f) : 0.9f * ((Unit)destroyed.Entity).Type.Size;
                     Explode(view.Position, size);
