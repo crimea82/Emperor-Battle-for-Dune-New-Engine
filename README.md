@@ -21,7 +21,7 @@ official godotengine/godot releases), unpacked into `tools/` or named by `$GODOT
     ./play.sh --tech=3                 # limit both sides to a tech level, 1 to 8 (original maps)
     ./play.sh --map=M14                # any multiplayer map, or --map=builtin
     ./play.sh --selftest=/some/folder  # play a scripted game through input events and save screenshots
-                                       # (add --parts=builtin, original, construction, aircraft, carryalls, mending, damage or shots for some of it)
+                                       # (add --parts=builtin, original, construction, aircraft, carryalls, mending, damage, shots or sound for some of it)
     dotnet test                        # simulation tests
 
 ## Original game files
@@ -31,7 +31,7 @@ you can still play the built-in map. With your own copy of the game you can impo
 
 ### Importing from your own discs
 
-You need **disc 1** only, `7z` (`sudo apt install 7zip` on Ubuntu and Debian) and about 1.7 GB of space. Nothing on the disc has to be
+You need **disc 1**, for more music also disc 2, `7z` (`sudo apt install 7zip` on Ubuntu and Debian) and about 1.7 GB of space. Nothing on the disc has to be
 installed or run. Tried with ISO images of the English version; other versions may be laid out differently.
 
 1. In the project folder, unpack the installer files from the image. Replace the path with that of your own disc 1 image:
@@ -56,7 +56,20 @@ installed or run. Tried with ISO images of the English version; other versions m
 
        dotnet run --project src/Emperor.Import -- maps gamedata/extracted/MAPS0001
 
-5. Start the game with `./play.sh`. It finds the files by itself and opens map M8.
+5. For sound, copy the sound archives and their lists. Without them the game is silent.
+
+       mkdir -p gamedata/extracted/SOUND
+       cp gamedata/disc1/INSTALL/DATA/SFX/AUDIO.BAG gamedata/disc1/INSTALL/DATA/DIALOG/DIALOG.BAG gamedata/extracted/SOUND/
+       cp gamedata/disc1/INSTALL/DATA/MUSIC/music.bag gamedata/extracted/SOUND/MUSIC1.BAG
+       cp -r gamedata/cab/data/Sfx gamedata/cab/data/Dialog gamedata/cab/data/Music gamedata/extracted/SOUND/
+
+   Disc 1 has only two pieces of music for the Atreides, the player's house; the others are on disc 2:
+
+       7z e /path/to/disc2.iso -so MUSIC.BAG > gamedata/extracted/SOUND/MUSIC2.BAG
+
+   `dotnet run --project src/Emperor.Import -- sounds gamedata/extracted` checks them; it should name no missing sounds.
+
+6. Start the game with `./play.sh`. It finds the files by itself and opens map M8.
 
 Folder and file names are case-sensitive; the game looks for exactly `gamedata/extracted/3DDATA0001`, `MAPS0001` and `MODEL0001`.
 Afterwards `gamedata/disc1` and `gamedata/cab` can be deleted. Git ignores everything in `gamedata/`.
@@ -64,6 +77,9 @@ Afterwards `gamedata/disc1` and `gamedata/cab` can be deleted. Git ignores every
 ### What we know about them
 
 Findings from the real files:
+- The BAG archives hold plain samples, IMA ADPCM and MP3. `Sfx.txt`, `UIDialog.txt` and `Music.txt` say what is played when. Guns
+  sound under their name in the rules, units answer under theirs. Steps, building noises and explosions are cues in the models' effect
+  data; about 40% of those name something the lists do not have. We try such names without the house and number; about 30% of all cues remain silent.
 - All 5,081 entries of the nine data archives extract. Compressed entries are an int32 size plus a zlib stream; plain entries have
   no header. ebfd-re's reader skips 6 bytes for both, which corrupts the plain ones.
 - All 1,519 XBF files round-trip through xanlib byte for byte.
@@ -158,4 +174,6 @@ Known limits:
 - There is no line of sight. Units fire only when standing still.
 - The computer opponent sees the whole map, and has one difficulty (`ComputerSettings`).
 - Every other player is an enemy; there are no alliances.
+- Sound: volumes, how often the announcer repeats itself and how many sounds play at once are our choice. Only the Atreides voices
+  and music are used. Nobody has compared it with the original by ear yet.
 - Determinism is tested within one process, not yet across machines.

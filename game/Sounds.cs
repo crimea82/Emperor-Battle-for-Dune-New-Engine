@@ -1,0 +1,204 @@
+using System.Buffers.Binary;
+using Emperor.Assets;
+using Godot;
+
+namespace Emperor.Game;
+
+/// <summary>Plays the original sounds: effects at their place on the map, replies, announcements and music.</summary>
+public partial class Sounds : Node
+{
+    private const string House = "AT"; // the player's
+    private const string HouseMusic = "Atreides";
+    private const int MostEffects = 32;
+    private const float MusicVolume = 0.35f; // next to the volume in the script; our own choice, like all the timing below
+    private const double RepeatAfter = 8, RepeatWarningAfter = 30;
+    private const int MostWaiting = 2;
+
+    private readonly SoundArchive effects, talk;
+    private readonly List<SoundArchive> music = new();
+    private readonly Dictionary<string, SoundEvent> events, announcements;
+    private readonly Dictionary<string, AudioStreamWav> streams = new(StringComparer.OrdinalIgnoreCase);
+    private readonly List<(Node Player, string Event)> playing = new();
+    private readonly AudioStreamPlayer reply = new(), announcer = new(), band = new();
+    private readonly Queue<string> waiting = new();
+    private readonly Dictionary<string, double> lastSaid = new();
+    private readonly List<SoundEvent> tracks;
+    private readonly Random random = new(); // only for the ears; the simulation has no part in it
+    private double now;
+    private int track;
+
+    /// <summary>Middle of the view and how far away the camera is, in tiles.</summary>
+    public Func<(Vector3 At, float Distance)> Listener { get; set; } = () => default;
+    /// <summary>How often each event was played, for tests.</summary>
+    public Dictionary<string, int> Played { get; } = new(StringComparer.OrdinalIgnoreCase);
+    public bool EffectsOn { get; private set; } = true;
+    public bool MusicOn { get; private set; } = true;
+    public string? Track => band.Playing && tracks.Count > 0 ? tracks[track].Text("Title") : null;
+
+    public static bool Available(string data) => File.Exists(Path.Combine(data, "SOUND", "AUDIO.BAG")) && File.Exists(Path.Combine(data, "SOUND", "DIALOG.BAG"));
+
+    public Sounds(string data)
+    {
+        string folder = Path.Combine(data, "SOUND");
+        effects = new SoundArchive(File.OpenRead(Path.Combine(folder, "AUDIO.BAG")));
+        talk = new SoundArchive(File.OpenRead(Path.Combine(folder, "DIALOG.BAG")));
+        foreach (string file in Directory.GetFiles(folder, "MUSIC*.BAG").Order(StringComparer.Ordinal)) music.Add(new SoundArchive(File.OpenRead(file)));
+        Dictionary<string, SoundEvent> Script(string part, string file) =>
+            Directory.Exists(Path.Combine(folder, part)) ? SoundScript.Load(Path.Combine(folder, part), file) : new(StringComparer.OrdinalIgnoreCase);
+        events = Script("Sfx", "Sfx.txt");
+        announcements = Script("Dialog", "UIDialog.txt");
+        // Phases below zero are for menus and maps.
+        tracks = Script("Music", "Music.txt").Values
+            .Where(t => t.Is("Group", HouseMusic) && t.Number("Phase", -1) >= 0 && t.Data != null && music.Exists(m => m.Entries.ContainsKey(t.Data)))
+            .OrderBy(_ => random.Next()).ToList();
+        // Many loud sounds together would otherwise crackle.
+        if (AudioServer.GetBusEffectCount(0) == 0) AudioServer.AddBusEffect(0, new AudioEffectHardLimiter { PreGainDb = -5, CeilingDb = -1 });
+        AddChild(reply);
+        AddChild(announcer);
+        AddChild(band);
+    }
+
+    public Sounds() : this("") { }
+
+    public override void _ExitTree()
+    {
+        effects.Dispose();
+        talk.Dispose();
+        foreach (SoundArchive m in music) m.Dispose();
+    }
+
+    public override void _Process(double delta)
+    {
+        now += delta;
+        playing.RemoveAll(p =>
+        {
+            bool done = p.Player is AudioStreamPlayer3D s ? !s.Playing : p.Player is AudioStreamPlayer f && !f.Playing;
+            if (done) p.Player.QueueFree();
+            return done;
+        });
+        if (!announcer.Playing && waiting.TryDequeue(out string? next)) Start(announcer, Stream(talk, announcements[next].Data!), announcements[next].Number("Volume", 100) / 100f);
+        if (MusicOn && !band.Playing && tracks.Count > 0) NextTrack();
+    }
+
+    public void ToggleMusic()
+    {
+        MusicOn = !MusicOn;
+        if (!MusicOn) band.Stop();
+    }
+
+    public void ToggleEffects()
+    {
+        EffectsOn = !EffectsOn;
+        if (EffectsOn) return;
+        foreach (var (player, _) in playing) player.QueueFree();
+        playing.Clear();
+        waiting.Clear();
+        reply.Stop();
+        announcer.Stop();
+    }
+
+    private void NextTrack()
+    {
+        track = (track + 1) % tracks.Count;
+        SoundEvent chosen = tracks[track];
+        SoundArchive disc = music.First(m => m.Entries.ContainsKey(chosen.Data!));
+        Start(band, new AudioStreamMP3 { Data = disc.Raw(disc.Entries[chosen.Data!]) }, chosen.Number("Volume", 80) / 100f * MusicVolume);
+    }
+
+    /// <summary>
+    /// The models ask for many names that the scripts do not have, such as "ATSmall1". We take those for the general ones without
+    /// the house and the number.
+    /// </summary>
+    private SoundEvent? Find(string name)
+    {
+        if (events.TryGetValue(name, out var found)) return found;
+        string plain = name.TrimEnd('0', '1', '2', '3', '4', '5', '6', '7', '8', '9');
+        if (events.TryGetValue(plain, out found)) return found;
+        foreach (string house in new[] { "AT", "HK", "OR" })
+            if (plain.StartsWith(house, StringComparison.OrdinalIgnoreCase) && events.TryGetValue(plain[2..], out found)) return found;
+        return null;
+    }
+
+    public bool Has(string name) => Find(name) is { Sounds.Count: > 0 };
+
+    /// <summary>An effect on the map. Heard only near the middle of the view, within the range in the script.</summary>
+    public void PlayAt(string name, Vector3 at)
+    {
+        if (!EffectsOn || Find(name) is not { Sounds.Count: > 0 } sound) return;
+        var (centre, distance) = Listener();
+        float away = new Vector2(at.X - centre.X, at.Z - centre.Z).Length(), range = Math.Max(sound.Number("Range", 15), distance * 0.7f); // all that is in view
+        if (away > range || playing.Count >= MostEffects || playing.Count(p => p.Event == sound.Name) >= sound.Number("Limit", 5)) return;
+        if (Stream(effects, sound.Sounds[random.Next(sound.Sounds.Count)]) is not { } stream) return;
+        // Volume is worked out here; the player only has to put it left or right.
+        var player = new AudioStreamPlayer3D { AttenuationModel = AudioStreamPlayer3D.AttenuationModelEnum.Disabled, AttenuationFilterCutoffHz = 20500, MaxDistance = 0, Stream = stream };
+        float volume = sound.Number("Volume", 80) / 100f * (1 - 0.8f * away / range) * Math.Clamp(30f / Math.Max(1, distance), 0.4f, 1f);
+        player.VolumeDb = Mathf.LinearToDb(volume);
+        if (sound.Numbers("FShift") is [var low, var high, ..] && high >= low) player.PitchScale = 1 + (low + (float)random.NextDouble() * (high - low)) / 100f;
+        AddChild(player);
+        player.GlobalPosition = at;
+        player.Play();
+        playing.Add((player, sound.Name));
+        Count(sound.Name);
+    }
+
+    /// <summary>The first of these events that exists is spoken, instead of whoever was speaking.</summary>
+    private void Reply(params string[] names)
+    {
+        if (!EffectsOn || names.Select(Find).FirstOrDefault(s => s is { Sounds.Count: > 0 }) is not { } sound) return;
+        Start(reply, Stream(effects, sound.Sounds[random.Next(sound.Sounds.Count)]), sound.Number("Volume", 80) / 100f);
+        Count(sound.Name);
+    }
+
+    /// <param name="what">Selection, Move or Attack.</param>
+    public void Reply(IReadOnlyList<string> types, string what)
+    {
+        if (types.Count == 0) return;
+        if (types.Distinct().Count() > 1) Reply(House + "Group" + what);
+        else Reply(types[0] + what, House + types[0] + what, House + "Group" + what);
+    }
+
+    /// <summary>The announcer. Nothing is repeated soon, and when much happens at once the rest is dropped.</summary>
+    public void Say(string name, bool warning = false)
+    {
+        if (!EffectsOn || !announcements.TryGetValue(name, out var line) || line.Data == null || !talk.Entries.ContainsKey(line.Data)) return;
+        if (lastSaid.TryGetValue(name, out double last) && now - last < (warning ? RepeatWarningAfter : RepeatAfter)) return;
+        if (waiting.Count >= MostWaiting) return;
+        lastSaid[name] = now;
+        waiting.Enqueue(name);
+        Count(name);
+    }
+
+    public void Quiet()
+    {
+        waiting.Clear();
+        lastSaid.Clear();
+    }
+
+    private void Count(string name) => Played[name] = Played.GetValueOrDefault(name) + 1;
+
+    private static void Start(AudioStreamPlayer player, AudioStream? stream, float volume)
+    {
+        if (stream == null) return;
+        player.Stream = stream;
+        player.VolumeDb = Mathf.LinearToDb(volume);
+        player.Play();
+    }
+
+    private AudioStreamWav? Stream(SoundArchive archive, string name)
+    {
+        if (streams.TryGetValue(name, out var known)) return known;
+        if (!archive.Entries.TryGetValue(name, out var entry)) return null;
+        try
+        {
+            SoundSamples sound = archive.Decode(entry);
+            var bytes = new byte[sound.Samples.Length * 2];
+            for (int i = 0; i < sound.Samples.Length; i++) BinaryPrimitives.WriteInt16LittleEndian(bytes.AsSpan(i * 2), sound.Samples[i]);
+            return streams[name] = new AudioStreamWav { Data = bytes, Format = AudioStreamWav.FormatEnum.Format16Bits, MixRate = sound.Rate, Stereo = sound.Channels == 2 };
+        }
+        catch (InvalidDataException e)
+        {
+            GD.PushWarning(e.Message);
+            return null;
+        }
+    }
+}

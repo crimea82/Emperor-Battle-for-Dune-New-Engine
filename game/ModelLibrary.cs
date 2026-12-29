@@ -183,6 +183,18 @@ public sealed class ModelLibrary
         return new ModelData { Model = model, Parts = parts, Bounds = new Aabb(b.Position * Scale, b.Size * Scale) };
     }
 
+    /// <summary>Called when a model reaches a frame that has a sound.</summary>
+    public Action<Vector3, string>? Cued { get; set; }
+
+    /// <summary>What a gun sounds like: its own name or that of a joint further on.</summary>
+    public string? GunSound(string gun, Func<string, bool> exists)
+    {
+        string? joint = gun;
+        for (int depth = 0; joint != null && depth < 8; depth++, joint = rules.Text(joint, "TurretNextJoint"))
+            if (exists(joint)) return joint;
+        return null;
+    }
+
     public ArrayMesh MeshOf(ModelPart part, XbfModel model, int player, int shape)
     {
         if (part.Meshes[shape] is { } ready) return ready;

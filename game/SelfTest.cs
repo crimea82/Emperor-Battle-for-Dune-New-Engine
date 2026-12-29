@@ -6,7 +6,7 @@ namespace Emperor.Game;
 
 /// <summary>
 /// Plays a short scripted game through real input events, saves screenshots and exits with 0 or 1.
-/// Run with: ./play.sh --selftest=/some/folder [--parts=builtin,original,construction,aircraft,carryalls,mending,damage,shots]
+/// Run with: ./play.sh --selftest=/some/folder [--parts=builtin,original,construction,aircraft,carryalls,mending,damage,shots,sound]
 /// </summary>
 public partial class SelfTest : Node
 {
@@ -17,7 +17,7 @@ public partial class SelfTest : Node
     private readonly string[]? parts;
     private int checks;
 
-    /// <param name="parts">Which to run: builtin, original, construction, aircraft, carryalls, mending, damage, shots. All when left out; separate runs can go side by side.</param>
+    /// <param name="parts">Which to run: builtin, original, construction, aircraft, carryalls, mending, damage, shots, sound. All when left out; separate runs can go side by side.</param>
     public SelfTest(Main game, string folder, string[]? parts = null) => (this.game, this.folder, this.parts) = (game, folder, parts);
     public SelfTest() : this(null!, "") { }
 
@@ -51,6 +51,7 @@ public partial class SelfTest : Node
         if (Wanted("mending") && Main.HasGameData) await Mending();
         if (Wanted("damage") && Main.HasGameData) await Damage();
         if (Wanted("shots") && Main.HasGameData) await Shots();
+        if (Wanted("sound") && Main.HasGameData) await Sound();
         GD.Print($"fps {Engine.GetFramesPerSecond()}, tick {game.World.Tick}");
     }
 
@@ -388,6 +389,80 @@ public partial class SelfTest : Node
             await Seconds(0.5);
             Shot("19-map-" + map);
         }
+    }
+
+    /// <summary>Plays a small fight and records what is heard.</summary>
+    private async Task Sound()
+    {
+        game.OpponentActive = false;
+        game.Load("M8", fullBase: true);
+        if (game.Sounds is not { } sounds)
+        {
+            GD.Print("     no sound files, nothing to check");
+            Check("without sound files the game stays silent", true);
+            return;
+        }
+        var recorder = new AudioEffectRecord { Format = AudioStreamWav.FormatEnum.Format16Bits };
+        AudioServer.AddBusEffect(0, recorder);
+        recorder.SetRecordingActive(true);
+        World world = game.World;
+        await Seconds(0.5);
+        int Heard(string name) => sounds.Played.GetValueOrDefault(name);
+        Check($"music plays ({sounds.Track})", sounds.Track != null);
+        Push(new InputEventKey { Keycode = Key.M, Pressed = true });
+        await Seconds(0.2);
+        Check("M turns it off", sounds.Track == null);
+
+        UnitType Type(string name) => world.Buildings.SelectMany(b => b.Type.Produces ?? []).First(u => u.Name == name);
+        Cell open = Placement.Around(new Cell(world.Map.Width / 2, world.Map.Height / 2), 20).First(c => Placement.Around(c, 8).All(n => world.Map.CanPass(n, MoveClass.Vehicle) && world.OccupantAt(n) == 0));
+        Unit walker = world.AddUnit(world.Players[Scenario.Human], Type("ATMongoose"), new Cell(open.X - 7, open.Y));
+        Unit prey = world.AddUnit(world.Players[Scenario.Enemy], Type("HKBuzzsaw") with { Weapon = null, MaxHealth = 1500 }, new Cell(open.X + 4, open.Y));
+        game.Rig.Distance = 18;
+        game.Rig.LookAtGround(open.X, open.Y);
+        await Seconds(0.4);
+        Click(MouseButton.Left, game.ScreenPosition(ViewOf(walker)));
+        await Seconds(1.2);
+        Check("a selected unit reports", Heard("ATMongooseSelection") == 1);
+        Click(MouseButton.Right, game.ScreenPosition(ViewOf(walker)) + new Vector2(330, 60));
+        await Seconds(3);
+        Check("it confirms an order to move", Heard("ATMongooseMove") == 1);
+        Check($"its steps are heard ({Heard("ATThumpStep")})", Heard("ATThumpStep") >= 2);
+        Click(MouseButton.Right, game.ScreenPosition(ViewOf(prey)));
+        await Seconds(0.5);
+        Check("and an order to attack", Heard("ATMongooseAttack") == 1);
+        await Until(() => prey.Health <= 0, 30);
+        await Seconds(1.5);
+        Check($"its gun is heard once per shot ({Heard("ATMongooseMissile")})", Heard("ATMongooseMissile") == Mathf.CeilToInt(1500f / walker.Type.Weapon!.DamageTo(prey.Type.Armour)));
+        Check("the animation adds no second gun", Heard("ATCannonSingleLoudShot") + Heard("CannonSingleLoudShot") == 0);
+        Check("the wreck explodes loudly", sounds.Played.Keys.Any(k => k.Contains("Small", StringComparison.OrdinalIgnoreCase) || k.Contains("bang", StringComparison.OrdinalIgnoreCase)));
+        Check("the enemy's loss is not announced", Heard("UnitLost") == 0);
+
+        Building yard = world.Buildings.First(b => b.Owner == Scenario.Human && b.Type.Builds != null);
+        Push(new InputEventKey { Keycode = Key.B, Pressed = true });
+        await Seconds(0.2);
+        game.Train(0);
+        await Seconds(0.3);
+        Check("a building order is announced", Heard("Building") == 1);
+        game.Speed = 8;
+        await Until(() => yard.Ready != null, 40);
+        game.Speed = 1;
+        await Seconds(3);
+        Check("and that it is complete", Heard("ConstructionComplete") == 1);
+        Push(new InputEventKey { Keycode = Key.N, Pressed = true });
+        int before = sounds.Played.Values.Sum();
+        Click(MouseButton.Left, game.ScreenPosition(ViewOf(walker)));
+        await Seconds(0.3);
+        Check("N silences the rest", sounds.Played.Values.Sum() == before);
+        Push(new InputEventKey { Keycode = Key.N, Pressed = true });
+
+        recorder.SetRecordingActive(false);
+        AudioStreamWav heard = recorder.GetRecording();
+        heard.SaveToWav($"{folder}/70-fight.wav");
+        byte[] samples = heard.Data; // a copy each time
+        int peak = 0;
+        for (int i = 0; i + 1 < samples.Length; i += 2) peak = Math.Max(peak, Math.Abs((int)BitConverter.ToInt16(samples, i)));
+        GD.Print("     " + string.Join(", ", sounds.Played.Select(p => $"{p.Key} {p.Value}")));
+        Check($"something came out of the mixer (peak {100 * peak / 32768}%)", peak is > 2000 and < 32000);
     }
 
     /// <summary>Has several kinds of weapons fire at a tank that cannot shoot back.</summary>

@@ -83,6 +83,7 @@ public partial class ModelView : Node3D
         playing = animation;
         this.once = once;
         time = 0;
+        cued = -1;
         range = data.Model.Animations.TryGetValue(animation, out var ranges) || data.Model.Animations.TryGetValue("Stationary", out ranges) ? ranges[0] : default;
         Show(range.Start);
     }
@@ -91,6 +92,7 @@ public partial class ModelView : Node3D
     {
         time += seconds;
         int length = range.End - range.Start + 1, frame = (int)(time * FrameRate);
+        Cue(frame, length);
         Show(range.Start + (once ? Math.Min(frame, length - 1) : frame % length));
     }
 
@@ -109,6 +111,24 @@ public partial class ModelView : Node3D
         double part = Math.Clamp(time * FrameRate / Length, 0, 1);
         foreach (var (shape, surface, frames) in films)
             shape.SetSurfaceOverrideMaterial(surface, frames[Math.Min(frames.Count - 1, (int)(part * frames.Count))]);
+    }
+
+    /// <summary>The gun has a sound of its own, so the animation must not add another.</summary>
+    public bool QuietFire { get; set; }
+    private int cued = -1; // the last frame since the start whose sounds were played
+
+    private void Cue(int frame, int length)
+    {
+        if (data!.Model.Cues.Count > 0 && library!.Cued is { } play && !(QuietFire && playing!.StartsWith("Fire")) && IsInsideTree())
+            foreach (XbfCue cue in data.Model.Cues)
+            {
+                int at = cue.Frame - range.Start;
+                if (at < 0 || at >= length) continue;
+                // The latest time that this frame was passed. An animation of one frame is no repetition.
+                int last = once || length == 1 ? at : frame - ((frame - at) % length + length) % length;
+                if (last > cued && last <= frame) play(GlobalPosition, cue.Sound);
+            }
+        cued = frame;
     }
 
     /// <summary>Shows one moment of an animation, 0 = first frame, 1 = last.</summary>

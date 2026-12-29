@@ -13,6 +13,9 @@ public readonly record struct XbfFace(int A, int B, int C, int Texture, int Flag
 }
 
 /// <summary>A named range of frames. Part tells ranges for the whole model (0) from those for a turret and the like.</summary>
+/// <summary>A sound that belongs to one frame.</summary>
+/// <param name="Chance">Percent.</param>
+public readonly record struct XbfCue(int Frame, string Sound, int Chance);
 public readonly record struct XbfAnimation(int Start, int End, int Repeat, int Part);
 
 public sealed class XbfNode
@@ -61,6 +64,7 @@ public sealed class XbfModel
     public IReadOnlyList<string> Textures { get; private set; } = [];
     public List<XbfNode> Nodes { get; } = [];
     public Dictionary<string, XbfAnimation[]> Animations { get; } = [];
+    public IReadOnlyList<XbfCue> Cues { get; private set; } = [];
     public IEnumerable<XbfNode> AllNodes => Nodes.SelectMany(n => n.All);
 
     public static XbfModel Parse(byte[] file)
@@ -86,6 +90,7 @@ public sealed class XbfModel
         while (reader.BaseStream.Position < file.Length - 4) model.Nodes.Add(ReadNode(reader, 0));
         if (reader.ReadInt32() != -1) throw new InvalidDataException("The model has no end mark.");
         model.ReadAnimations(effects);
+        model.Cues = ReadCues(effects);
         return model;
     }
 
@@ -224,6 +229,49 @@ public sealed class XbfModel
             Vector3 v = ReadVector(reader);
             return new Vector4(v, kind == -1 ? reader.ReadSingle() : w);
         }
+    }
+
+    /// <summary>
+    /// The script of the animations: its size, 1, the number of frames, the length of its file name, how many actions each frame has,
+    /// the file name and then the actions. An action is its kind, a chance and flags for what follows it. We only want the sounds, kind 9.
+    /// What comes before is not understood, so we try every place and take the one where everything ends as announced.
+    /// </summary>
+    private static List<XbfCue> ReadCues(byte[] data)
+    {
+        const int Sound = 9;
+        int Number(int at) => at >= 0 && at + 4 <= data.Length ? BinaryPrimitives.ReadInt32LittleEndian(data.AsSpan(at)) : -1;
+        for (int start = 16; start + 16 <= data.Length; start++)
+        {
+            int size = Number(start), frames = Number(start + 8), nameLength = Number(start + 12), end = start + 4 + size;
+            if (Number(start + 4) != 1 || size < 12 || size > data.Length - start - 4 || frames is < 1 or > 20_000 || nameLength is < 1 or > 1000) continue;
+            int at = start + 16 + 4 * frames + nameLength;
+            if (at > end || data[at - 1] != 0) continue;
+            var cues = new List<XbfCue>();
+            bool good = true;
+            for (int frame = 0; good && frame < frames; frame++)
+                for (int n = Number(start + 16 + 4 * frame); good && n != 0; n--)
+                {
+                    int kind = Number(at), chance = Number(at + 4), flags = Number(at + 8);
+                    at += 12;
+                    if (n < 0 || kind is < 0 or > 30 || (flags & ~0x1FE) != 0 || at > end) { good = false; break; }
+                    string? first = null;
+                    foreach (int text in new[] { 2, 4, 0x10 })
+                    {
+                        if ((flags & text) == 0) continue;
+                        int stop = Array.IndexOf(data, (byte)0, at);
+                        if (stop < 0 || stop >= end) { good = false; break; }
+                        first ??= Encoding.Latin1.GetString(data, at, stop - at);
+                        at = stop + 1;
+                    }
+                    if ((flags & 8) != 0) at += 8;
+                    if ((flags & 0x20) != 0) at += 4;
+                    if ((flags & 0x40) != 0) at += 8;
+                    if ((flags & 0x180) != 0) at += 108; // a light
+                    if (kind == Sound && first != null) cues.Add(new XbfCue(frame, first, chance));
+                }
+            if (good && at == end) return cues;
+        }
+        return [];
     }
 
     /// <summary>The table's surroundings are not understood, so its entries are found by name.</summary>

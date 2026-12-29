@@ -131,8 +131,17 @@ public partial class Main : Node3D
         Restart();
     }
 
+    private Sounds? sounds;
+    public Sounds? Sounds => sounds;
+    private bool ended, lowPower;
+    private readonly HashSet<int> readyYards = new(), upgraded = new();
+
     private void Restart()
     {
+        sounds?.Quiet();
+        ended = lowPower = false;
+        readyYards.Clear();
+        upgraded.Clear();
         foreach (Node child in scene.GetChildren()) child.QueueFree();
         views.Clear();
         shots.Clear();
@@ -157,6 +166,11 @@ public partial class Main : Node3D
         else
         {
             if (ModelLibrary.Available(GameData)) models ??= new ModelLibrary(GameData);
+            if (sounds == null && Emperor.Game.Sounds.Available(GameData))
+            {
+                AddChild(sounds = new Sounds(GameData) { Listener = () => (rig.Position, rig.Distance) });
+                if (models != null) models.Cued = (at, name) => sounds.PlayAt(name, at);
+            }
             var game = OriginalSkirmish.Create(GameData, MapId, FullBase, TechLevel);
             World = game.World;
             Heights = new HeightField(World.Map.Width, World.Map.Height, game.Map.Heights);
@@ -245,6 +259,13 @@ public partial class Main : Node3D
                 from.Fired();
                 Weapon weapon = (from.Entity is Unit u ? (shot.Second ? u.Type.Second : u.Type.Weapon) : ((Building)from.Entity).Type.Weapon)!;
                 Vector3 muzzle = from.Muzzle(shot.Second), towards = to.Middle;
+                if (sounds != null && DrawnWeapons && models!.GunSound(weapon.Name, sounds.Has) is { } bang)
+                {
+                    if (from.Model != null && !shot.Second) from.Model.QuietFire = true;
+                    sounds.PlayAt(bang, muzzle);
+                }
+                if (to.Entity is Building { Owner: Scenario.Human }) sounds?.Say("BaseUnderAttack", warning: true);
+                else if (to.Entity is Unit { Owner: Scenario.Human, Type.IsHarvester: true }) sounds?.Say("HarvesterUnderAttack", warning: true);
                 if (DrawnWeapons && models!.MuzzleFlash(weapon.Name) is { } flash) Flash(flash, muzzle, towards - muzzle, Math.Min(1, MaxFlash / flash.LargestSize(models)));
                 if (weapon.Speed > 0 && DrawnWeapons)
                 {
@@ -279,6 +300,7 @@ public partial class Main : Node3D
             else if (e is Transformed changed && selection.Remove(changed.From.Id)) selection.Add(changed.To.Id); // SyncViews makes the new view
             else if (e is Destroyed destroyed && views.TryGetValue(destroyed.Entity.Id, out var view))
             {
+                if (destroyed.Entity.Owner == Scenario.Human) sounds?.Say(destroyed.Entity is Unit ? "UnitLost" : "BuildingLost");
                 double dying = view.Die();
                 if (dying > 0)
                 {
@@ -307,6 +329,7 @@ public partial class Main : Node3D
         }
         SyncShots();
         SyncViews();
+        Announce();
         if (World.Tick % SpiceInterval == 0) mapView.Refresh();
         if (World.IsBeaten(Scenario.Enemy)) overlay.Banner = "Victory";
         else if (World.IsBeaten(Scenario.Human)) overlay.Banner = "Defeat";
@@ -355,6 +378,55 @@ public partial class Main : Node3D
         if (towards is { } way && new Vector2(way.X, way.Z).LengthSquared() > 1e-4f) flash.LookAt(at + way, Vector3.Up);
     }
 
+    private void Announce()
+    {
+        if (sounds == null) return;
+        foreach (SimEvent e in World.Events)
+            if (e is Sold { Building.Owner: Scenario.Human }) sounds.Say("StructureSold");
+        bool stalled = false;
+        foreach (Building b in World.Buildings)
+        {
+            if (b.Owner != Scenario.Human) continue;
+            if (b.Ready == null) readyYards.Remove(b.Id);
+            else if (readyYards.Add(b.Id)) sounds.Say("ConstructionComplete");
+            if (b.Upgraded && upgraded.Add(b.Id) && World.Tick > 1) sounds.Say("NewConstructionOptions");
+            stalled |= b.Ready == null && b.Queue.Count > 0;
+        }
+        if (stalled && World.Players[Scenario.Human].Credits <= 0) sounds.Say("InsufficientFunds", warning: true);
+        bool low = World.Players[Scenario.Human].LowPower;
+        if (low && !lowPower) sounds.Say("LowPower", warning: true);
+        lowPower = low;
+        if (ended) return;
+        if (World.IsBeaten(Scenario.Enemy)) sounds.Say("MissionComplete");
+        else if (World.IsBeaten(Scenario.Human)) sounds.Say("MissionFailed");
+        ended = World.IsBeaten(Scenario.Enemy) || World.IsBeaten(Scenario.Human);
+    }
+
+    /// <summary>The selected units answer to what they were just told.</summary>
+    private void Answer(IEnumerable<Command> orders)
+    {
+        if (sounds == null) return;
+        var told = new List<string>();
+        string? what = null;
+        foreach (Command c in orders)
+        {
+            (int id, string? reply) = c switch
+            {
+                AttackCommand a => (a.Unit, "Attack"),
+                HarvestCommand h => (h.Unit, "Attack"), // that is what the harvester's lines are filed under
+                MendCommand m => (m.Unit, "Attack"),
+                MoveCommand m => (m.Unit, "Move"),
+                CarryCommand m => (m.Unit, "Move"),
+                SetDownCommand m => (m.Unit, "Move"),
+                _ => (0, null),
+            };
+            if (reply == null || World.Units.FirstOrDefault(u => u.Id == id) is not { } unit) continue;
+            what ??= reply;
+            told.Add(unit.Type.Name);
+        }
+        if (what != null) sounds.Reply(told, what);
+    }
+
     private void SyncViews()
     {
         var alive = new HashSet<int>();
@@ -365,6 +437,7 @@ public partial class Main : Node3D
             views[entity.Id] = new EntityView(entity, Heights, MapId == BuiltIn ? null : models, isNew: World.Tick > 0);
             scene.AddChild(views[entity.Id]);
             views[entity.Id].Selected = selection.Contains(entity.Id);
+            if (World.Tick > 1 && entity is Unit { Owner: Scenario.Human } && !World.Events.Any(e => e is Transformed t && t.To == entity)) sounds?.Say("UnitReady");
         }
         foreach (EntityView view in views.Values) view.Carrier = null;
         foreach (Unit u in World.Units)
@@ -471,7 +544,9 @@ public partial class Main : Node3D
         switch (key)
         {
             case Key.H:
+                int told = commands.Count;
                 foreach (Unit u in Selected().Where(u => u.Type.IsHarvester)) commands.Add(new HarvestCommand(Scenario.Human, u.Id));
+                Answer(commands.Skip(told));
                 break;
             case Key.X:
                 foreach (Unit u in Selected()) commands.Add(new StopCommand(Scenario.Human, u.Id));
@@ -494,6 +569,8 @@ public partial class Main : Node3D
                 }
                 SelectOnly(yard);
                 break;
+            case Key.M: sounds?.ToggleMusic(); break;
+            case Key.N: sounds?.ToggleEffects(); break;
             case Key.Space: Paused = !Paused; break;
             case Key.Equal or Key.Plus or Key.KpAdd: Speed = Math.Min(8, Speed * 2); break;
             case Key.Minus or Key.KpSubtract: Speed = Math.Max(0.5, Speed / 2); break;
@@ -549,7 +626,12 @@ public partial class Main : Node3D
             placingYard = b.Id;
             Tool = Tool.None;
         }
-        else commands.Add(new TrainCommand(Scenario.Human, b.Id, item));
+        else
+        {
+            commands.Add(new TrainCommand(Scenario.Human, b.Id, item));
+            if (b.Ready == null && item < b.Type.ItemCount && World.LockOn(b, item) == OrderLock.None)
+                sounds?.Say(b.Type.Produces is { } made && !made[item].CanBeRepaired ? "Training" : "Building"); // infantry cannot be repaired
+        }
     }
 
     /// <summary>The building is centred under the mouse.</summary>
@@ -559,7 +641,11 @@ public partial class Main : Node3D
     {
         if (Placing is not { } type || CellAt(screen) is not { } cell) return;
         Cell origin = OriginAt(type, cell);
-        if (!World.CanPlace(type, origin) || !World.IsNearBase(Scenario.Human, type, origin)) return; // keep looking for a place
+        if (!World.CanPlace(type, origin) || !World.IsNearBase(Scenario.Human, type, origin))
+        {
+            sounds?.Say("CannotBuildHere");
+            return; // keep looking for a place
+        }
         commands.Add(new PlaceCommand(Scenario.Human, placingYard, origin));
         placingYard = 0;
     }
@@ -571,7 +657,9 @@ public partial class Main : Node3D
 
     public void CancelTrain(int item)
     {
-        if (SelectedBuilding is { } b) commands.Add(new CancelTrainCommand(Scenario.Human, b.Id, item));
+        if (SelectedBuilding is not { } b) return;
+        commands.Add(new CancelTrainCommand(Scenario.Human, b.Id, item));
+        sounds?.Say("Cancelled");
     }
 
     private IEnumerable<Unit> Selected() => World.Units.Where(u => selection.Contains(u.Id));
@@ -597,9 +685,17 @@ public partial class Main : Node3D
         }
         if (selection.Count > 1 && SelectedBuilding is { } building) selection.Remove(building.Id);
         foreach (EntityView view in views.Values) view.Selected = selection.Contains(view.Entity.Id);
+        sounds?.Reply(Selected().Select(u => u.Type.Name).ToList(), "Selection");
     }
 
     private void Order(Vector2 screen)
+    {
+        int told = commands.Count;
+        GiveOrders(screen);
+        Answer(commands.Skip(told));
+    }
+
+    private void GiveOrders(Vector2 screen)
     {
         var units = Selected().ToList();
         if (SelectedBuilding is { Type.Produces: not null } building && CellAt(screen) is { } rally)

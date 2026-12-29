@@ -33,6 +33,64 @@ if (args is ["maps", var maps, ..])
     return bad == 0 ? 0 : 1;
 }
 
+if (args is ["sounds", var gameFiles])
+{
+    // Decodes every sound, and checks that what the scripts and the models ask for is there.
+    int bad = 0;
+    string soundFolder = Path.Combine(gameFiles, "SOUND");
+    var known = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+    foreach (string file in Directory.GetFiles(soundFolder, "*.BAG").Order())
+    {
+        using var bag = new SoundArchive(File.OpenRead(file));
+        double seconds = 0, blocks = 0, jumps = 0;
+        int mp3 = 0;
+        foreach (SoundEntry entry in bag.Entries.Values)
+        {
+            known.Add(entry.Name);
+            if (entry.IsMp3)
+            {
+                byte[] raw = bag.Raw(entry);
+                if (raw is not [0xFF, >= 0xE0, ..]) { bad++; Console.WriteLine($"{entry.Name} does not start like an MP3"); }
+                mp3++;
+                continue;
+            }
+            short[] s = bag.Decode(entry).Samples;
+            seconds += s.Length / (double)entry.Rate / entry.Channels;
+            // Each block starts with a sample stored in full, which has to fit the end of the one before.
+            int perBlock = (entry.BlockSize - 4) * 2 + 1;
+            for (int i = perBlock; entry.IsAdpcm && i < s.Length; i += perBlock)
+            {
+                blocks++;
+                if (Math.Abs(s[i] - s[i - 1]) > 6000) jumps++;
+            }
+        }
+        Console.WriteLine($"{Path.GetFileName(file)}: {bag.Entries.Count} sounds, {mp3} of them MP3, {seconds:F0} s decoded, {jumps} of {blocks} blocks start with a jump");
+    }
+    var effects = SoundScript.Load(Path.Combine(soundFolder, "Sfx"), "Sfx.txt");
+    var missing = effects.Values.SelectMany(e => e.Sounds).Where(s => !known.Contains(s)).Distinct().ToList();
+    Console.WriteLine($"{effects.Count} events, {effects.Values.Count(e => e.Sounds.Count > 0)} with sounds; {missing.Count} sounds missing: {string.Join(' ', missing.Take(20))}");
+    var talk = SoundScript.Load(Path.Combine(soundFolder, "Dialog"), "UIDialog.txt");
+    Console.WriteLine($"{talk.Count} announcements, missing: {string.Join(' ', talk.Values.Where(t => t.Data == null || !known.Contains(t.Data)).Select(t => t.Name))}");
+    var music = SoundScript.Load(Path.Combine(soundFolder, "Music"), "Music.txt");
+    Console.WriteLine($"{music.Count} pieces of music, missing: {string.Join(' ', music.Values.Where(t => t.Data != null && !known.Contains(t.Data)).Select(t => t.Name))}");
+    int cues = 0, models = 0;
+    var unknown = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+    foreach (string file in Directory.GetFiles(Path.Combine(gameFiles, "3DDATA0001"), "*", SearchOption.AllDirectories).Where(f => f.EndsWith(".xbf", StringComparison.OrdinalIgnoreCase)))
+    {
+        XbfModel model;
+        try { model = XbfModel.Parse(File.ReadAllBytes(file)); }
+        catch (InvalidDataException) { continue; }
+        if (model.Cues.Count > 0) models++;
+        foreach (XbfCue cue in model.Cues)
+        {
+            cues++;
+            if (!effects.ContainsKey(cue.Sound)) unknown[cue.Sound] = unknown.GetValueOrDefault(cue.Sound) + 1;
+        }
+    }
+    Console.WriteLine($"{cues} cues in {models} models; {unknown.Values.Sum()} without an event: {string.Join(' ', unknown.OrderByDescending(u => u.Value).Take(20).Select(u => u.Key + ":" + u.Value))}");
+    return bad == 0 ? 0 : 1;
+}
+
 if (args is ["skirmish", var game, ..])
 {
     // Lets the computer play itself on every multiplayer map, or on the one given.
@@ -140,7 +198,7 @@ if (args is ["rules", var folder])
 
 if (args is not ["extract", var index, var data, var target])
 {
-    Console.Error.WriteLine("Usage: Emperor.Import extract <index.RFH> <data.RFD> <target folder>\n       Emperor.Import maps <folder> [picture folder]\n       Emperor.Import models <folder>\n       Emperor.Import rules <extracted folder>\n       Emperor.Import skirmish <extracted folder> [map id]");
+    Console.Error.WriteLine("Usage: Emperor.Import extract <index.RFH> <data.RFD> <target folder>\n       Emperor.Import maps <folder> [picture folder]\n       Emperor.Import models <folder>\n       Emperor.Import rules <extracted folder>\n       Emperor.Import skirmish <extracted folder> [map id]\n       Emperor.Import sounds <extracted folder>");
     return 2;
 }
 
