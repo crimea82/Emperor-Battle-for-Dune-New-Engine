@@ -11,6 +11,7 @@ namespace Emperor.Sim;
 /// <param name="ComesWith">Another unit that is delivered along with this one for free.</param>
 /// <param name="Repairs">Repairs other units.</param>
 /// <param name="CanBeRepaired">Infantry cannot in the original.</param>
+/// <param name="Second">Another weapon that fires at the same target, in its own rhythm. Only next to a first one.</param>
 /// <param name="SpiceCapacity">Zero for anything that is not a harvester.</param>
 public sealed record UnitType(string Name, MoveClass MoveClass, int Speed,
     int SpiceCapacity = 0, int HarvestPerTick = 0, int UnloadPerTick = 0,
@@ -18,9 +19,12 @@ public sealed record UnitType(string Name, MoveClass MoveClass, int Speed,
     int Cost = 0, int BuildTicks = 1, int Size = 1, bool Deploys = false,
     int TechLevel = 0, bool NeedsUpgrade = false, IReadOnlyList<string>? Requires = null,
     int Ammo = 0, Carries Carries = Carries.Nothing, UnitType? ComesWith = null,
-    bool Repairs = false, bool CanBeRepaired = true)
+    bool Repairs = false, bool CanBeRepaired = true, Weapon? Second = null)
 {
     public bool IsHarvester => SpiceCapacity > 0;
+    public bool HitsAir => Weapon?.HitsAir == true || Second?.HitsAir == true;
+    /// <summary>The first weapon if it can hit this, otherwise the second. Null if neither can.</summary>
+    public Weapon? WeaponFor(Entity target) => Weapon?.CanHit(target) == true ? Weapon : Second?.CanHit(target) == true ? Second : null;
 }
 
 /// <param name="Dock">Where harvesters unload, relative to the top-left tile; must not be on a solid tile.</param>
@@ -160,6 +164,7 @@ public sealed class Unit : Entity
     internal bool Pursue { get; set; }
     /// <summary>Ticks until the weapon can fire again.</summary>
     public int Reload { get; internal set; }
+    public int SecondReload { get; internal set; }
     /// <summary>Shots left, for types that carry a limited number.</summary>
     public int Ammo { get; internal set; }
     /// <summary>Id of the helipad that is flown to or used, 0 = none. Nobody else can use it meanwhile.</summary>

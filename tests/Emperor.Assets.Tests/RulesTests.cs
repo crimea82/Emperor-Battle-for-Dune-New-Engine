@@ -133,6 +133,52 @@ public class RulesTests
     }
 
     [Fact]
+    public void ConvertsSecondWeaponsAndBlasts()
+    {
+        UnitType walker = new OriginalRules(RulesFile.Parse("""
+            [ArmourTypes]
+            None
+            [Walker]
+            TurretAttach = Dug, Left, Pod, Right
+            [Dug]
+            TurretDisableIfUnitUndeployed = TRUE
+            Bullet = Dart
+            [Left]
+            Bullet = Ball
+            ReloadCount = 60
+            [Right]
+            Bullet = Ball
+            ReloadCount = 60
+            [Pod]
+            Bullet = Dart
+            ReloadCount = 80
+            [Ball]
+            Damage = 100
+            MaxRange = 9
+            Speed = -1
+            BlastRadius = 64
+            ReduceDamageWithDistance = False
+            FriendlyDamageAmount = 50
+            Warhead = Boom
+            [Dart]
+            Damage = 70
+            MaxRange = 9
+            Speed = 32
+            BlastRadius = 32
+            DamageFriendly = False
+            AntiAircraft = true
+            Warhead = Boom
+            [Boom]
+            None = 100
+            """)).Unit("Walker");
+        Weapon first = walker.Weapon!, second = walker.Second!;
+        Assert.Equal(("Left", 200, 60, 2048, 50, false), (first.Name, first.Damage, first.ReloadTicks, first.BlastRadius, first.FriendlyPercent, first.Fades));
+        Assert.Equal(("Pod", 70, 80, 1024, 0, true), (second.Name, second.Damage, second.ReloadTicks, second.BlastRadius, second.FriendlyPercent, second.Fades));
+        Assert.True(walker.HitsAir && !first.HitsAir);
+        Assert.Null(rules.Unit("Tank").Second);
+    }
+
+    [Fact]
     public void ConvertsUpgradesAndTechLevels()
     {
         UnitType tank = rules.Unit("Tank");

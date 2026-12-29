@@ -15,6 +15,7 @@ public partial class ModelView : Node3D
     public IReadOnlyList<(string Name, Node3D Node)> Points => points;
     /// <summary>Ends of the first gun's barrels in firing order: ">>n" below "::0". Later guns are "::1" and so on.</summary>
     public IReadOnlyList<Node3D> Muzzles { get; } = [];
+    public IReadOnlyList<Node3D> SecondMuzzles { get; } = [];
     private XbfAnimation range;
     private string? playing;
     private bool once;
@@ -38,15 +39,17 @@ public partial class ModelView : Node3D
             (part.Parent < 0 ? this : nodes[part.Parent]).AddChild(node);
             if (part.Node.KeyMatrices.Length > 1 || part.Node.Shapes.Length > 1) moving.Add((node, part));
         }
-        var ends = Enumerable.Range(0, nodes.Count).Where(i => data.Parts[i].Node.Name.StartsWith(">>")).ToList();
-        bool First(int i)
+        var all = Enumerable.Range(0, nodes.Count).Where(i => data.Parts[i].Node.Name.StartsWith(">>")).ToList();
+        bool Below(int i, string gun)
         {
             for (int p = data.Parts[i].Parent; p >= 0; p = data.Parts[p].Parent)
-                if (data.Parts[p].Node.Name.TrimStart('#').StartsWith("::0")) return true;
+                if (data.Parts[p].Node.Name.TrimStart('#').StartsWith(gun)) return true;
             return false;
         }
-        if (ends.Any(First)) ends.RemoveAll(i => !First(i));
-        Muzzles = ends.OrderBy(i => int.TryParse(string.Concat(data.Parts[i].Node.Name.Skip(2).TakeWhile(char.IsAsciiDigit)), out int n) ? n : 0).Select(i => nodes[i]).ToList();
+        List<Node3D> InOrder(IEnumerable<int> ends) => ends.OrderBy(i => int.TryParse(string.Concat(data.Parts[i].Node.Name.Skip(2).TakeWhile(char.IsAsciiDigit)), out int n) ? n : 0).Select(i => nodes[i]).ToList();
+        var first = all.Where(i => Below(i, "::0")).ToList();
+        Muzzles = InOrder(first.Count > 0 ? first : all);
+        SecondMuzzles = InOrder(all.Where(i => Below(i, "::1")));
         Play("Stationary");
     }
 

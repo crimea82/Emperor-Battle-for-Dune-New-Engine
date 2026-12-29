@@ -419,6 +419,7 @@ public partial class SelfTest : Node
             {
                 await Until(() => game.Shots.Any(), 10);
                 Check($"{name}: the shot is seen and does no harm yet", game.Shots.Any() && target.Health == prey.MaxHealth);
+                if (name == "HKDevastator") Check("its rockets fly along with the plasma", world.Projectiles.Any(p => p.Weapon == gun.Type.Second) && game.Shots.Count() > 1);
                 await Until(() => !game.Shots.Any() || world.Projectiles.Any(p => p.Travelled > 3 * World.CellSize), 5);
             }
             else
@@ -471,7 +472,7 @@ public partial class SelfTest : Node
         Check("a whole factory smokes from its chimneys", view.Damage == 0 && view.EmitterCount > 0);
         await Seconds(1);
         Shot("40-whole");
-        UnitType type = world.Buildings.First(b => b.Type.Name == "HKFactory").Type.Produces!.First(u => u.Name == "HKDevastator");
+        UnitType type = world.Buildings.First(b => b.Type.Name == "HKFactory").Type.Produces!.First(u => u.Name == "HKDevastator") with { Second = null }; // damage in small steps
         var guns = Placement.Around(new Cell(factory.Origin.X + 3, factory.Origin.Y + 12), 12).Where(c => world.Map.CanPass(c, type.MoveClass) && world.OccupantAt(c) == 0 && (c.X + c.Y) % 3 == 0)
             .Take(3).Select(c => world.AddUnit(world.Players[Scenario.Enemy], type, c)).ToList();
         Cell away = world.Buildings.First(b => b.Type.Name == "HKFactory").ExitCell!.Value;

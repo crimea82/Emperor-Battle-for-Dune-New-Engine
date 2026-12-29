@@ -23,10 +23,10 @@ public sealed partial class World
     private readonly List<Projectile> projectiles = new();
     public IReadOnlyList<Projectile> Projectiles => projectiles;
 
-    private void Shoot(Entity attacker, (int X, int Y) from, Entity target, Weapon weapon)
+    private void Shoot(Entity attacker, (int X, int Y) from, Entity target, Weapon weapon, bool second = false)
     {
-        events.Add(new ShotFired(attacker.Id, target.Id));
-        if (weapon.Speed == 0) hits.Add((target.Id, weapon.DamageTo(target.Armour)));
+        events.Add(new ShotFired(attacker.Id, target.Id, second));
+        if (weapon.Speed == 0) Land(weapon, attacker.Owner, attacker.Id, AimAt(from, target), target);
         else projectiles.Add(new Projectile
         {
             Id = nextId++, Owner = attacker.Owner, Attacker = attacker.Id, Weapon = weapon, Target = target.Id, Position = from, Aim = AimAt(from, target),
@@ -57,10 +57,27 @@ public sealed partial class World
                 continue;
             }
             Entity? victim = VictimOf(p);
-            if (victim != null) hits.Add((victim.Id, p.Weapon.DamageTo(victim.Armour)));
+            Land(p.Weapon, p.Owner, p.Attacker, p.Aim, victim);
             events.Add(new Impact(p, victim?.Id ?? 0));
         }
         projectiles.RemoveAll(p => events.Exists(e => e is Impact hit && hit.Projectile == p));
+    }
+
+    /// <summary>What was hit takes the full damage; the blast reaches the others nearby, except whoever fired.</summary>
+    private void Land(Weapon weapon, int owner, int attacker, (int X, int Y) at, Entity? victim)
+    {
+        if (victim != null) hits.Add((victim.Id, weapon.DamageTo(victim.Armour)));
+        if (weapon.BlastRadius == 0) return;
+        foreach (Entity e in units.Cast<Entity>().Concat(buildings))
+        {
+            if (e == victim || e.Id == attacker || !weapon.CanHit(e)) continue;
+            long distance = DistanceSquared(at, e);
+            if (distance > (long)weapon.BlastRadius * weapon.BlastRadius) continue;
+            long damage = weapon.DamageTo(e.Armour);
+            if (weapon.Fades) damage = damage * (weapon.BlastRadius - Root(distance)) / weapon.BlastRadius;
+            if (e.Owner == owner) damage = damage * weapon.FriendlyPercent / 100;
+            if (damage > 0) hits.Add((e.Id, (int)damage));
+        }
     }
 
     /// <summary>The target if it is still there, otherwise an enemy that got in the way.</summary>

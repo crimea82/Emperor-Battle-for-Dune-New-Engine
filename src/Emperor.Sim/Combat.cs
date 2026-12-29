@@ -6,9 +6,13 @@ namespace Emperor.Sim;
 /// <param name="Speed">Distance a shot covers per tick; zero if it hits at once.</param>
 /// <param name="Homing">Shots follow their target.</param>
 /// <param name="Arcs">Lobbed high; for drawing only.</param>
+/// <param name="BlastRadius">Everything this close to where a shot lands is damaged too.</param>
+/// <param name="FriendlyPercent">Part of the blast's damage that the shooter's own side takes.</param>
+/// <param name="Fades">The blast's damage falls to nothing at its edge.</param>
 public sealed record Weapon(string Name, int Damage, int Range, int ReloadTicks,
     bool HitsGround = true, bool HitsAir = false, IReadOnlyDictionary<string, int>? ArmourPercent = null,
-    int Speed = 0, bool Homing = false, bool Arcs = false)
+    int Speed = 0, bool Homing = false, bool Arcs = false,
+    int BlastRadius = 0, int FriendlyPercent = 100, bool Fades = false)
 {
     public bool CanHit(Entity target) => target is Unit { Type.MoveClass.Flies: true } u ? HitsAir || (HitsGround && u.IsLow) : HitsGround;
 
@@ -18,7 +22,8 @@ public sealed record Weapon(string Name, int Damage, int Range, int ReloadTicks,
 
 /// <summary>What happened during the last tick, for effects and sound. Output only: never read by the simulation.</summary>
 public abstract record SimEvent;
-public sealed record ShotFired(int Attacker, int Target) : SimEvent;
+/// <param name="Second">Fired by the attacker's second weapon.</param>
+public sealed record ShotFired(int Attacker, int Target, bool Second = false) : SimEvent;
 /// <param name="Victim">Id of what was hit, 0 = nothing.</param>
 public sealed record Impact(Projectile Projectile, int Victim) : SimEvent;
 public sealed record Destroyed(Entity Entity) : SimEvent;

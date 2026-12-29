@@ -248,8 +248,7 @@ public sealed partial class World
                 SetCourse(unit, Activity.Moving, move.Goal, path);
                 break;
             case AttackCommand attack:
-                if (unit.Type.Weapon is not { } weapon || FindEntity(attack.Target) is not { } target ||
-                    target.Owner == unit.Owner || !weapon.CanHit(target)) return;
+                if (FindEntity(attack.Target) is not { } target || target.Owner == unit.Owner || unit.Type.WeaponFor(target) == null) return;
                 Halt(unit);
                 unit.AutoHarvest = false;
                 Engage(unit, target, pursue: true);
@@ -281,6 +280,7 @@ public sealed partial class World
     private void Think(Unit unit)
     {
         if (unit.Reload > 0) unit.Reload--;
+        if (unit.SecondReload > 0) unit.SecondReload--;
         if (unit.Activity == Activity.Attacking)
         {
             Attack(unit);
@@ -314,7 +314,7 @@ public sealed partial class World
                 Rearm(unit);
                 break;
             case Activity.Idle when unit.Type.Weapon != null && (Tick + unit.Id) % GuardInterval == 0:
-                if (NearestEnemyInRange(unit.Position, unit.Owner, unit.Type.Weapon) is { } enemy) Engage(unit, enemy, pursue: false);
+                if ((NearestEnemyInRange(unit.Position, unit.Owner, unit.Type.Weapon) ?? (unit.Type.Second is { } second ? NearestEnemyInRange(unit.Position, unit.Owner, second) : null)) is { } enemy) Engage(unit, enemy, pursue: false);
                 break;
             case Activity.SeekingSpice when arrived:
                 unit.Activity = Activity.Harvesting;
@@ -658,12 +658,11 @@ public sealed partial class World
     /// <summary>Runs in mid-step too, so that a pursuer reacts to its target instead of finishing a stale path.</summary>
     private void Attack(Unit unit)
     {
-        if (FindEntity(unit.AttackTarget) is not { } target || !unit.Type.Weapon!.CanHit(target))
+        if (FindEntity(unit.AttackTarget) is not { } target || unit.Type.WeaponFor(target) is not { } weapon)
         {
             Halt(unit);
             return;
         }
-        Weapon weapon = unit.Type.Weapon!;
         if (unit.Type.Ammo > 0 && unit.Ammo == 0)
         {
             if (unit.NextCell == null) FlyToHelipad(unit, unit.Pursue ? target.Id : 0);
@@ -674,10 +673,18 @@ public sealed partial class World
             unit.Path.Clear();
             unit.PathIndex = 0;
             unit.RetryIn = 0;
-            if (unit.NextCell != null || unit.Reload > 0) return; // fires standing still only
-            unit.Reload = weapon.ReloadTicks;
-            if (unit.Type.Ammo > 0) unit.Ammo--;
-            Shoot(unit, unit.Position, target, weapon);
+            if (unit.NextCell != null) return; // fires standing still only
+            if (unit.Reload == 0 && weapon == unit.Type.Weapon)
+            {
+                unit.Reload = weapon.ReloadTicks;
+                if (unit.Type.Ammo > 0) unit.Ammo--;
+                Shoot(unit, unit.Position, target, weapon);
+            }
+            if (unit.SecondReload == 0 && unit.Type.Second is { } second && second.CanHit(target) && InRange(unit.Position, target, second.Range))
+            {
+                unit.SecondReload = second.ReloadTicks;
+                Shoot(unit, unit.Position, target, second, second: true);
+            }
             return;
         }
         if (!unit.Pursue)
@@ -897,7 +904,7 @@ public sealed partial class World
         void AddUnit(Unit u)
         {
             Add(u.Id); Add(u.Owner); Add((long)u.Activity); Add(u.Cargo); Add(u.Progress);
-            Add(u.Health); Add(u.Reload); Add(u.AttackTarget); Add(u.Pursue ? 1 : 0);
+            Add(u.Health); Add(u.Reload); Add(u.SecondReload); Add(u.AttackTarget); Add(u.Pursue ? 1 : 0);
             Add(u.Upgraded ? 1 : 0); Add(u.Ammo); Add(u.Helipad); Add(u.ResumeTarget);
             Add(u.BlockedTicks); Add(u.RetryIn); Add(u.AutoHarvest ? 1 : 0);
             AddCell(u.Cell); AddCell(u.NextCell); AddCell(u.Target);

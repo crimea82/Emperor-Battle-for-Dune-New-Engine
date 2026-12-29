@@ -324,11 +324,12 @@ public partial class EntityView : Node3D
     }
 
     private bool shooting;
-    private int muzzle;
+    private int muzzle, secondMuzzle;
 
     /// <summary>Where the next shot leaves; several barrels take turns.</summary>
-    public Vector3 Muzzle()
+    public Vector3 Muzzle(bool second)
     {
+        if (second && Model is { SecondMuzzles: { Count: > 0 } pods }) return pods[secondMuzzle++ % pods.Count].GlobalPosition;
         if (Model is { Muzzles: { Count: > 0 } ends }) return ends[muzzle++ % ends.Count].GlobalPosition;
         return Position + Vector3.Up * Top * 0.55f;
     }

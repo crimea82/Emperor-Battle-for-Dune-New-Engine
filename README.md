@@ -92,7 +92,7 @@ Findings from the real files:
 Playable on the original multiplayer maps with the original unit, weapon and building values, as Atreides against a Harkonnen computer,
 with the original animated models, terrain and light. Both sides start
 with a construction vehicle, a few soldiers and 5000 credits (`./play.sh --base` starts with a whole base). The computer can play itself on all 34 multiplayer maps;
-25 of those matches have a winner within 20 minutes. The computer
+20 of those matches have a winner within 20 minutes. The computer
 opponent builds its base, harvests, replaces lost harvesters and a lost construction yard, repairs damaged buildings and defends its base.
 While its army keeps up with the enemy's it saves for more harvesters, a second refinery, upgrades and the starport for the strongest tanks.
 It attacks when it is stronger, gathers its units on the way and goes for production buildings first.
@@ -117,10 +117,13 @@ Known limits:
   the others can miss one that drives on, and then hit whichever enemy is there. Guns that the rules give speed -1 still hit at once and
   are drawn as a line. Ours are: the speed and arc of lobbed shells (16 units per tick; the original uses gravity), how close counts as
   a hit (3/4 tile), three times larger hits, the size limit on muzzle flashes, explosions at double speed, and the look of flames and smoke trails.
+- Blasts use the original radius and the original's half damage to the shooter's own side. Unless the rules say otherwise the damage falls with
+  distance; that it does so evenly, down to nothing at the edge, is ours, and so is sparing the shooter itself. The computer
+  opponent does not take blasts into account and hurts its own attackers: without friendly fire 26 self-play matches had a winner, with it 20.
 - How spice looks is our own: an orange tint made with `spicetga_32.tga`. Spice mounds, dust and fog are not shown, and some terrain
   faces carry flags that we do not understand and ignore.
 - Movement costs per terrain come from CorrinoEngine and are not checked against the game.
-- Not used from the original rules yet: promotions, second weapons, blast radius, abilities.
+- Not used from the original rules yet: promotions, abilities, and weapons that need infantry to dig in (the Kindjal's big gun).
 - Repair speed (12 health every 10 ticks) is the original `RepairRate`. Found no prices in the rules, so these are ours: a full repair costs
   half the building's price, and selling returns half of it in proportion to health, after 3 seconds. Few original models have a `Sell`
   animation; the others show their construction backwards.
@@ -148,7 +151,7 @@ Known limits:
 - Prices are paid gradually during production; whether Emperor does the same is not checked.
 - The built-in map's numbers are invented.
 - Two units meeting in a corridor one tile wide block each other until a move order gives up.
-- Shots do no damage around the point of impact, and there is no turning of turrets or line of sight. Units fire only when standing still.
+- There is no turning of turrets or line of sight. Units fire only when standing still.
 - The computer opponent sees the whole map, and has one difficulty (`ComputerSettings`).
 - Every other player is an enemy; there are no alliances.
 - Determinism is tested within one process, not yet across machines.

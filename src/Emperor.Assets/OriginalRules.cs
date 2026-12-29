@@ -24,6 +24,7 @@ public sealed class OriginalRules(RulesFile rules)
     {
         if (units.TryGetValue(name, out var known)) return known;
         bool harvester = rules.Flag(name, "Harvester") == true;
+        List<Weapon> weapons = WeaponsOf(name);
         return units[name] = new UnitType(name,
             rules.Flag(name, "CanFly") == true ? MoveClass.Air : MoveClass.Over(rules.List(name, "Terrain").Select(ParseTerrain).ToArray()),
             Speed: ToSim(rules.Number(name, "Speed")),
@@ -32,7 +33,7 @@ public sealed class OriginalRules(RulesFile rules)
             UnloadPerTick: harvester ? Whole(name, "UnloadRate") : 0,
             MaxHealth: Whole(name, "Health"),
             Armour: rules.List(name, "Armour").FirstOrDefault() ?? "None",
-            Weapon: WeaponOf(name),
+            Weapon: weapons.FirstOrDefault(), Second: weapons.Skip(1).FirstOrDefault(),
             Cost: Whole(name, "Cost"),
             BuildTicks: Math.Max(1, Whole(name, "BuildTime")),
             Size: Math.Max(1, Whole(name, "Size")),
@@ -77,7 +78,7 @@ public sealed class OriginalRules(RulesFile rules)
             Builds: rules.Flag(name, "ConYard") == true ? BuildingsOf(name) : null,
             Requires: rules.List(name, "SecondaryBuilding"),
             FreeUnit: refinery && rules.Text(name, "GetUnitWhenBuilt") is { } unit ? Unit(unit) : null,
-            Weapon: WeaponOf(name),
+            Weapon: WeaponsOf(name).FirstOrDefault(),
             WeaponNeedsPower: rules.Flag(name, "DisableWithLowPower") == true,
             PacksInto: rules.Flag(name, "ConYard") == true && rules.Text(name, "Resource") is { } vehicle ? Unit(vehicle) : null,
             TechLevel: Whole(name, "TechLevel"),
@@ -127,13 +128,13 @@ public sealed class OriginalRules(RulesFile rules)
     }
 
     /// <summary>The first weapon only; identical ones, such as the buzzsaw's two guns, are added together.</summary>
-    private Weapon? WeaponOf(string unit)
+    private List<Weapon> WeaponsOf(string unit) => rules.List(unit, "TurretAttach").Select(GunOf).OfType<string>()
+        .Where(g => rules.Flag(g, "TurretDisableIfUnitUndeployed") != true) // infantry cannot dig in here
+        .GroupBy(g => (Bullet: rules.Text(g, "Bullet")!, Reload: Math.Max(1, Whole(g, "ReloadCount"))))
+        .Select(same => WeaponOf(same.First(), same.Key.Bullet, same.Key.Reload, same.Count())).OfType<Weapon>().ToList();
+
+    private Weapon? WeaponOf(string gun, string bullet, int reload, int count)
     {
-        var guns = rules.List(unit, "TurretAttach").Select(GunOf).Where(g => g != null).ToList();
-        if (guns.Count == 0) return null;
-        string gun = guns[0]!, bullet = rules.Text(gun, "Bullet")!;
-        int reload = Math.Max(1, Whole(gun, "ReloadCount"));
-        int count = guns.Count(g => rules.Text(g!, "Bullet") == bullet && Math.Max(1, Whole(g!, "ReloadCount")) == reload);
         int damage = Whole(bullet, "Damage") * count, range = (int)(rules.Number(bullet, "MaxRange") * World.CellSize);
         string? warhead = rules.Text(bullet, "Warhead");
         if (damage <= 0 || range <= 0 || warhead == null || !rules.Has(warhead)) return null;
@@ -141,7 +142,10 @@ public sealed class OriginalRules(RulesFile rules)
         foreach (string armour in rules.Section("ArmourTypes").Select(l => l.Key)) versus[armour] = (int)rules.Number(warhead, armour);
         return new Weapon(gun, damage, range, reload,
             HitsGround: rules.Flag(bullet, "AntiGround") ?? true, HitsAir: rules.Flag(bullet, "AntiAircraft") ?? false, versus,
-            Speed: SpeedOf(bullet), Homing: rules.Flag(bullet, "Homing") == true, Arcs: rules.Text(bullet, "Speed") == null);
+            Speed: SpeedOf(bullet), Homing: rules.Flag(bullet, "Homing") == true, Arcs: rules.Text(bullet, "Speed") == null,
+            BlastRadius: ToSim(rules.Number(bullet, "BlastRadius")),
+            FriendlyPercent: rules.Flag(bullet, "DamageFriendly") == false ? 0 : (int)rules.Number(bullet, "FriendlyDamageAmount", 100),
+            Fades: rules.Flag(bullet, "ReduceDamageWithDistance") != false);
     }
 
     /// <summary>Negative in the rules for what hits at once. Lobbed shells have none, because gravity decides; theirs is ours.</summary>

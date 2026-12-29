@@ -133,15 +133,16 @@ public sealed class ComputerPlayer
         world.Units.Where(u => u.Owner == player).Sum(Worth) * 10 < enemies.OfType<Unit>().Sum(Worth) * 9;
 
     /// <summary>What a fighting unit is worth in a comparison of armies.</summary>
-    private static long Worth(Unit u) => u.Type.MoveClass.Flies ? 0 : Strength(u.Type.Weapon, u.Health); // aircraft fight their own war
-    private static long Worth(Building b) => Strength(b.Type.Weapon, b.Health);
+    private static long Worth(Unit u) => u.Type.MoveClass.Flies ? 0 : Strength(u.Type, u.Health); // aircraft fight their own war
+    private static long Worth(Building b) => Strength(PerSecond(b.Type.Weapon), b.Health);
 
     /// <summary>
     /// Grows with both damage and health, so that two of a kind count twice as much as one. Prices would mislead:
     /// some dear units are made for one kind of target. Damage is averaged over soft and heavy armour.
     /// </summary>
-    private static long Strength(Weapon? weapon, int health) => weapon == null ? 0
-        : World.Root(500L * (weapon.DamageTo("None") + weapon.DamageTo("Heavy")) / weapon.ReloadTicks * health);
+    private static long Strength(UnitType type, int health) => Strength(PerSecond(type.Weapon) + PerSecond(type.Second), health);
+    private static long Strength(long perSecond, int health) => World.Root(perSecond * health);
+    private static long PerSecond(Weapon? weapon) => weapon == null ? 0 : 500L * (weapon.DamageTo("None") + weapon.DamageTo("Heavy")) / weapon.ReloadTicks;
 
     /// <summary>Whether something that we could make waits for this building, directly or through other buildings.</summary>
     private bool Unlocks(World world, Building yard, List<Building> own, BuildingType type)
@@ -313,8 +314,8 @@ public sealed class ComputerPlayer
         long Appeal(UnitType t)
         {
             int have = 2 + counts.GetValueOrDefault(t);
-            long strength = Strength(t.Weapon, t.MaxHealth);
-            return (raiders > 0 && t.Weapon!.HitsAir ? 200 : 100) * strength * strength / Math.Max(1, t.Cost) / (have * have);
+            long strength = Strength(t, t.MaxHealth);
+            return (raiders > 0 && t.HitsAir ? 200 : 100) * strength * strength / Math.Max(1, t.Cost) / (have * have);
         }
     }
 
@@ -402,14 +403,14 @@ public sealed class ComputerPlayer
             if (Nearest(u, threats.Where(e => e is Unit { Type.MoveClass.Flies: true }).ToList()) is { } raider) orders.Add(new AttackCommand(player, u.Id, raider.Id));
 
         if (strike.Count == 0 || !strike.TrueForAll(u => u.Activity == Activity.Idle && u.Ammo == u.Type.Ammo)) return;
-        var guards = armed.Where(e => (e is Unit u ? u.Type.Weapon : ((Building)e).Type.Weapon)!.HitsAir).ToList();
+        var guards = armed.Where(e => e is Unit u ? u.Type.HitsAir : ((Building)e).Type.Weapon!.HitsAir).ToList();
         int Danger(Entity e)
         {
             Cell at = e is Unit u ? u.Cell : ((Building)e).Origin;
             return guards.Count(g => DistanceSquared(at, g) <= GuardedRadius * GuardedRadius);
         }
         Cell from = strike[0].Cell;
-        var target = enemies.Where(e => strike[0].Type.Weapon!.CanHit(e) && e is Building or Unit { Type.IsHarvester: true })
+        var target = enemies.Where(e => strike[0].Type.WeaponFor(e) != null && e is Building or Unit { Type.IsHarvester: true })
             .Concat(threats.Where(e => e is Unit { Type.MoveClass.Flies: false }))
             .MinBy(e => (Danger(e), e is Unit ? 0 : 1, DistanceSquared(from, e), e.Id));
         if (target == null || Danger(target) > MaxGuards) return;
@@ -462,7 +463,7 @@ public sealed class ComputerPlayer
     {
         Entity? best = null;
         foreach (Entity e in targets)
-            if (unit.Type.Weapon!.CanHit(e) && (best == null ||
+            if (unit.Type.WeaponFor(e) != null && (best == null ||
                 (DistanceSquared(unit.Cell, e), e.Id).CompareTo((DistanceSquared(unit.Cell, best), best.Id)) < 0))
                 best = e;
         return best;

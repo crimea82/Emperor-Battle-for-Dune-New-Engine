@@ -243,12 +243,12 @@ public partial class Main : Node3D
             {
                 ShotCount++;
                 from.Fired();
-                Weapon weapon = (from.Entity is Unit u ? u.Type.Weapon : ((Building)from.Entity).Type.Weapon)!;
-                Vector3 muzzle = from.Muzzle(), towards = to.Middle;
+                Weapon weapon = (from.Entity is Unit u ? (shot.Second ? u.Type.Second : u.Type.Weapon) : ((Building)from.Entity).Type.Weapon)!;
+                Vector3 muzzle = from.Muzzle(shot.Second), towards = to.Middle;
                 if (DrawnWeapons && models!.MuzzleFlash(weapon.Name) is { } flash) Flash(flash, muzzle, towards - muzzle, Math.Min(1, MaxFlash / flash.LargestSize(models)));
                 if (weapon.Speed > 0 && DrawnWeapons)
                 {
-                    if (models!.Shot(weapon.Name).Model != null) muzzles[shot.Attacker] = muzzle;
+                    if (models!.Shot(weapon.Name).Model != null) muzzles[(shot.Attacker, weapon)] = muzzle;
                     else
                     {
                         CpuParticles3D jet = models.Effects.Jet(towards - muzzle);
@@ -274,7 +274,7 @@ public partial class Main : Node3D
                     landed.Finish();
                     spent.Add(landed);
                 }
-                if (DrawnWeapons) Flash(models!.Hit(impact.Projectile.Weapon.Name), at, scale: HitScale);
+                if (DrawnWeapons) Flash(models!.Hit(impact.Projectile.Weapon.Name), at, scale: HitScale * (1 + impact.Projectile.Weapon.BlastRadius / (2f * World.CellSize)));
             }
             else if (e is Transformed changed && selection.Remove(changed.From.Id)) selection.Add(changed.To.Id); // SyncViews makes the new view
             else if (e is Destroyed destroyed && views.TryGetValue(destroyed.Entity.Id, out var view))
@@ -313,7 +313,7 @@ public partial class Main : Node3D
     }
 
     private bool DrawnWeapons => models != null && MapId != BuiltIn;
-    private readonly Dictionary<int, Vector3> muzzles = new(); // of those who fired in this tick
+    private readonly Dictionary<(int, Weapon), Vector3> muzzles = new(); // of those who fired in this tick
 
     private void SyncShots()
     {
@@ -323,7 +323,7 @@ public partial class Main : Node3D
             if (!shots.TryGetValue(p.Id, out ShotView? view))
             {
                 // Whoever fires in the tick it appears in is not on show yet, so its muzzle is unknown.
-                if (!muzzles.TryGetValue(p.Attacker, out Vector3 start))
+                if (!muzzles.TryGetValue((p.Attacker, p.Weapon), out Vector3 start))
                     start = Heights.OnGround(p.Position.X / (float)World.CellSize, p.Position.Y / (float)World.CellSize) + Vector3.Up * 0.5f;
                 shots[p.Id] = view = new ShotView(p, Heights, start, models!, models!.Shot(p.Weapon.Name));
                 scene.AddChild(view);
