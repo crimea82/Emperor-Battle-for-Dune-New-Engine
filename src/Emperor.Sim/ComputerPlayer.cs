@@ -2,6 +2,8 @@ namespace Emperor.Sim;
 
 /// <param name="ThinkInterval">Ticks between decisions.</param>
 /// <param name="Harvesters">How many harvesters to keep.</param>
+/// <param name="MaxHarvesters">How many to grow to while the army holds its own.</param>
+/// <param name="Refineries">How many refineries to grow to.</param>
 /// <param name="FirstAttackTick">No attack is started before this.</param>
 /// <param name="FirstWave">Units needed for the first attack.</param>
 /// <param name="WaveGrowth">Extra units for each further attack.</param>
@@ -9,7 +11,8 @@ namespace Emperor.Sim;
 /// <param name="Turrets">How many turrets to keep once the rest of the base stands.</param>
 /// <param name="NoticeRadius">Tiles in which attackers turn on armed enemies before anything else.</param>
 public sealed record ComputerSettings(int ThinkInterval = 25, int Harvesters = 2, int FirstAttackTick = 3000,
-    int FirstWave = 6, int WaveGrowth = 2, int MaxWave = 16, int DefendRadius = 10, int NoticeRadius = 7, int Turrets = 2);
+    int FirstWave = 6, int WaveGrowth = 2, int MaxWave = 16, int DefendRadius = 10, int NoticeRadius = 7, int Turrets = 2,
+    int MaxHarvesters = 5, int Refineries = 2);
 
 /// <summary>
 /// A computer opponent. It only reads the world and issues ordinary commands, so it plays by the same rules as a person.
@@ -38,7 +41,7 @@ public sealed class ComputerPlayer
         if (world.Tick % settings.ThinkInterval != 0) return orders;
         var enemies = world.Units.Cast<Entity>().Concat(world.Buildings).Where(e => e.Owner != player).ToList();
         long reserved = Construct(world, enemies, orders);
-        reserved += Upgrade(world, orders, reserved);
+        reserved += Invest(world, enemies, orders, reserved);
         Train(world, enemies, orders, reserved);
         Fight(world, enemies, orders);
         Mend(world, orders, reserved);
@@ -59,18 +62,99 @@ public sealed class ComputerPlayer
 
     private const int RepairReserve = 300;
 
-    /// <summary>One upgrade at a time, once the base earns money. Returns what is still to be paid for it.</summary>
-    private long Upgrade(World world, List<Command> orders, long reserved)
+    /// <summary>
+    /// Saves up for what pays off later, one thing at a time: harvesters, upgrades, and the buildings that the best units need.
+    /// Only while the army holds its own. Returns the money to leave alone.
+    /// </summary>
+    private long Invest(World world, List<Entity> enemies, List<Command> orders, long reserved)
     {
         var own = world.Buildings.Where(b => b.Owner == player && b.PackingLeft == 0 && b.SellingLeft == 0).ToList();
         if (own.Find(b => b.Upgrading) is { } busy) return busy.Type.UpgradeCost - busy.UpgradePaid;
+        if (reserved > 0) return 0;
         if (!own.Exists(b => b.DockCell != null)) return 0;
-        // Units first, as they win the game; the cheapest upgrade among those.
-        var next = own.Where(b => b.SetupLeft == 0 && world.CanUpgrade(b) && Enumerable.Range(0, b.Type.ItemCount).Any(i => world.LockOn(b, i) == OrderLock.Upgrade))
-            .OrderBy(b => b.Type.Produces == null).ThenBy(b => b.Type.UpgradeCost).ThenBy(b => b.Id).FirstOrDefault();
-        if (next == null || world.Players[player].Credits - reserved < next.Type.UpgradeCost * 3 / 2) return 0;
-        orders.Add(new UpgradeCommand(player, next.Id, true));
-        return next.Type.UpgradeCost;
+        Building? factory = own.Find(b => b.Type.Produces?.Any(t => t.IsHarvester) == true);
+        if (IsBehind(world, enemies) || enemies.OfType<Unit>().Any(u => u.Type.Weapon != null && IsThreat(world, u))) return 0;
+
+        Player me = world.Players[player];
+        Building? yard = own.Find(b => b.Type.Builds != null && b.SetupLeft == 0 && b.Queue.Count == 0);
+        int harvesters = world.Units.Count(u => u.Owner == player && u.Type.IsHarvester);
+        int refineries = own.Count(b => b.DockCell != null);
+        bool spice = world.Map.TotalSpice() > 0;
+
+        long Save(long cost, Command order)
+        {
+            if (me.Credits >= cost) orders.Add(order);
+            return cost;
+        }
+        long Build(Func<BuildingType, bool> match)
+        {
+            if (yard == null) return 0;
+            int item = Find(yard, match);
+            if (item < 0) return 0;
+            if (me.PowerUsed + yard.Type.Builds![item].PowerUsed > me.PowerGenerated && Find(yard, t => t.PowerGenerated > 0) is >= 0 and var power) item = power;
+            return Save(yard.Type.Item(item).Cost, new TrainCommand(player, yard.Id, item));
+        }
+        int Find(Building b, Func<BuildingType, bool> match)
+        {
+            for (int i = 0; i < b.Type.Builds!.Count; i++)
+                if (match(b.Type.Builds[i]) && world.LockOn(b, i) == OrderLock.None) return i;
+            return -1;
+        }
+        long Harvester(int wanted)
+        {
+            if (factory == null) return 0;
+            int item = IndexOf(factory.Type.Produces!, t => t.IsHarvester);
+            if (!spice || harvesters >= Math.Min(wanted, settings.MaxHarvesters) || world.LockOn(factory, item) != OrderLock.None || factory.Queue.Count > 0) return 0;
+            return Save(factory.Type.Item(item).Cost, new TrainCommand(player, factory.Id, item));
+        }
+        long Upgrade(Func<Building, bool> match)
+        {
+            var next = own.Where(b => match(b) && b.SetupLeft == 0 && world.CanUpgrade(b) && Enumerable.Range(0, b.Type.ItemCount).Any(i => world.LockOn(b, i) == OrderLock.Upgrade))
+                .MinBy(b => (b.Type.UpgradeCost, b.Id));
+            return next == null ? 0 : Save(next.Type.UpgradeCost, new UpgradeCommand(player, next.Id, true));
+        }
+
+        long cost = Harvester(3);
+        if (cost == 0) cost = Upgrade(b => b == factory);
+        if (cost == 0 && spice && refineries < settings.Refineries) cost = Build(t => t.Dock != null);
+        if (cost == 0) cost = Harvester(settings.MaxHarvesters);
+        if (cost == 0 && yard != null) cost = Build(t => own.TrueForAll(b => b.Type.Name != t.Name) && Unlocks(world, yard, own, t));
+        if (cost == 0) cost = Upgrade(b => b.Type.Produces != null);
+        if (cost == 0) cost = Upgrade(_ => true);
+        return cost;
+    }
+
+    private bool IsBehind(World world, List<Entity> enemies) =>
+        world.Units.Where(u => u.Owner == player).Sum(Worth) * 10 < enemies.OfType<Unit>().Sum(Worth) * 9;
+
+    /// <summary>What a fighting unit is worth in a comparison of armies.</summary>
+    private static long Worth(Unit u) => Strength(u.Type.Weapon, u.Health);
+    private static long Worth(Building b) => Strength(b.Type.Weapon, b.Health);
+
+    /// <summary>
+    /// Grows with both damage and health, so that two of a kind count twice as much as one. Prices would mislead:
+    /// some dear units are made for one kind of target. Damage is averaged over soft and heavy armour.
+    /// </summary>
+    private static long Strength(Weapon? weapon, int health) => weapon == null ? 0
+        : Root(500L * (weapon.DamageTo("None") + weapon.DamageTo("Heavy")) / weapon.ReloadTicks * health);
+
+    private static long Root(long n)
+    {
+        long root = 0;
+        for (long bit = 1L << 30; bit > 0; bit >>= 1)
+            if ((root + bit) * (root + bit) <= n) root += bit;
+        return root;
+    }
+
+    /// <summary>Whether something that we could make waits for this building, directly or through other buildings.</summary>
+    private bool Unlocks(World world, Building yard, List<Building> own, BuildingType type)
+    {
+        var options = yard.Type.Builds!;
+        return own.Exists(b => b.Type.Produces != null && Enumerable.Range(0, b.Type.ItemCount).Any(i =>
+            world.LockOn(b, i) == OrderLock.Building && Leads(b.Type.Needs(i).Buildings!, 0)));
+        bool Leads(IReadOnlyList<string> goal, int depth) => goal.Contains(type.Name, StringComparer.OrdinalIgnoreCase) ||
+            (depth < 4 && options.Any(o => goal.Contains(o.Name, StringComparer.OrdinalIgnoreCase) && o.TechLevel <= world.Players[player].TechLevel &&
+                o.Requires is { Count: > 0 } next && !world.HasAny(player, next) && Leads(next, depth + 1)));
     }
 
     /// <summary>Keeps a base: power, income, then production, then turrets. Returns the money that should be left for it.</summary>
@@ -138,22 +222,9 @@ public sealed class ComputerPlayer
             // The army comes first: one turret per attack made, more only when rich.
             if (wanted >= 0 && own.Count(b => b.Type.Weapon != null) >= Waves && me.Credits < 2 * options[wanted].Cost) wanted = -1;
         }
-        if (wanted < 0)
-        {
-            // Rich enough for what the best units need, one step of the chain at a time.
-            wanted = Cheapest(t => own.TrueForAll(b => b.Type.Name != t.Name) && Unlocks(t));
-            if (wanted >= 0 && me.Credits < 2 * options[wanted].Cost) wanted = -1;
-        }
         // Something may be out of reach only because its requirement, a power plant, is gone.
         if (wanted < 0) return power >= 0 && me.PowerGenerated == 0 ? power : null;
         return power >= 0 && me.PowerUsed + options[wanted].PowerUsed > me.PowerGenerated ? power : wanted;
-
-        // Whether something waits for this building, directly or through other buildings.
-        bool Unlocks(BuildingType t) => own.Exists(b => b.Type.Produces != null && Enumerable.Range(0, b.Type.ItemCount).Any(i =>
-            world.LockOn(b, i) == OrderLock.Building && Leads(t, b.Type.Needs(i).Buildings!, 0)));
-        bool Leads(BuildingType t, IReadOnlyList<string> goal, int depth) => goal.Contains(t.Name, StringComparer.OrdinalIgnoreCase) ||
-            (depth < 4 && options.Any(o => goal.Contains(o.Name, StringComparer.OrdinalIgnoreCase) && o.TechLevel <= me.TechLevel && o.Requires is { Count: > 0 } next &&
-                !world.HasAny(player, next) && Leads(t, next, depth + 1)));
     }
 
     /// <summary>Close to the yard; turrets a little way towards the enemy.</summary>
@@ -211,22 +282,35 @@ public sealed class ComputerPlayer
 
         reserved += setAside;
         long credits = world.Players[player].Credits;
-        foreach (Building b in producers)
+        // Vehicles first: infantry gets what the factories leave, or it would eat up the money for every tank.
+        // Behind the enemy it is the other way round, as infantry is there sooner.
+        int order = IsBehind(world, enemies) ? 1 : -1;
+        foreach (Building b in producers.OrderBy(b => order * b.Type.Produces!.Max(t => t.Cost)))
         {
             if (b.Rally == null && RallyPoint(world, b, enemies) is { } rally) orders.Add(new RallyCommand(player, b.Id, rally));
             var items = b.Type.Produces!;
             if (reserved > credits)
                 foreach (int item in b.Queue)
-                    if (!items[item].IsHarvester) orders.Add(new CancelTrainCommand(player, b.Id, item)); // refunds
-            if (b.Queue.Count > 0) continue;
+                    if (!items[item].IsHarvester && !items[item].Deploys) orders.Add(new CancelTrainCommand(player, b.Id, item)); // refunds
+            if (b.Queue.Count > 0)
+            {
+                credits -= items[b.Queue[0]].Cost - b.Paid;
+                continue;
+            }
             int best = -1;
             for (int i = 0; i < items.Count; i++)
-                if (items[i].Weapon != null && world.LockOn(b, i) == OrderLock.None && items[i].Cost + reserved <= credits &&
-                    (best < 0 || counts.GetValueOrDefault(items[i]) < counts.GetValueOrDefault(items[best])))
-                    best = i;
-            if (best < 0) continue;
+                if (items[i].Weapon != null && world.LockOn(b, i) == OrderLock.None && (best < 0 || Appeal(items[i]) > Appeal(items[best]))) best = i;
+            if (best < 0 || items[best].Cost + reserved > credits + b.Type.Item(best).Cost / 2) continue; // paid bit by bit, so half is enough to begin
             orders.Add(new TrainCommand(player, b.Id, best));
             credits -= items[best].Cost;
+        }
+
+        // Fighting strength for the price, less for what we already have many of.
+        long Appeal(UnitType t)
+        {
+            int have = 2 + counts.GetValueOrDefault(t);
+            long strength = Strength(t.Weapon, t.MaxHealth);
+            return 100 * strength * strength / Math.Max(1, t.Cost) / (have * have);
         }
     }
 
@@ -248,27 +332,74 @@ public sealed class ComputerPlayer
 
         var threats = armed.Where(e => IsThreat(world, (Unit)e)).ToList();
         armed.AddRange(enemies.Where(e => e is Building { Type.Weapon: not null }));
-        if (threats.Count == 0 && enemies.Count > 0 && world.Tick >= settings.FirstAttackTick &&
-            home.Count >= Math.Min(settings.MaxWave, settings.FirstWave + Waves * settings.WaveGrowth))
+        int needed = Math.Min(settings.MaxWave, settings.FirstWave + Waves * settings.WaveGrowth);
+        long ready = home.Sum(Worth), away = army.Sum(Worth) - ready;
+        long defence = enemies.OfType<Unit>().Sum(Worth) + enemies.OfType<Building>().Where(b => b.Type.Weapon != null).Sum(Worth);
+        if (threats.Count == 0 && enemies.Count > 0 && world.Tick >= settings.FirstAttackTick)
         {
-            foreach (Unit u in home) attackers.Add(u.Id);
-            home.Clear();
-            Waves++;
+            // A clear advantage is used at once, before the enemy recovers. Otherwise wait for a large army, unless even that would be hopeless.
+            bool strong = home.Count >= settings.FirstWave && ready * 2 > defence * 3;
+            bool large = home.Count >= needed && ready > defence;
+            // Without income waiting gains nothing either.
+            bool last = home.Count > 0 && world.Map.TotalSpice() == 0 && world.Players[player].Credits < LastCredits;
+            if (strong || large || last || home.Count >= 2 * settings.MaxWave)
+            {
+                foreach (Unit u in home) attackers.Add(u.Id);
+                home.Clear();
+                Waves++;
+                Gather(world, enemies);
+            }
+            else if (gathering == null && home.Count >= ReinforcementSize && away > 0 && ready + away > defence * 3 / 2)
+            {
+                foreach (Unit u in home) attackers.Add(u.Id); // keep up the pressure
+                home.Clear();
+            }
         }
 
         foreach (Unit u in home)
             if (!threats.Exists(t => t.Id == u.AttackTarget) && Nearest(u, threats) is { } threat)
                 orders.Add(new AttackCommand(player, u.Id, threat.Id));
 
-        foreach (Unit u in army.Where(u => attackers.Contains(u.Id)))
+        var wave = army.Where(u => attackers.Contains(u.Id)).ToList();
+        if (gathering is { } place)
+        {
+            int there = wave.Count(u => DistanceSquared(place, u) <= GatherRadius * GatherRadius);
+            if (wave.Count == 0 || there * 4 >= wave.Count * 3 || world.Tick >= gatherUntil) gathering = null;
+        }
+        foreach (Unit u in wave)
         {
             if (armed.Exists(e => e.Id == u.AttackTarget)) continue; // already fighting something that shoots
             var close = armed.Where(e => DistanceSquared(u.Cell, e) <= settings.NoticeRadius * settings.NoticeRadius).ToList();
             Entity? target = Nearest(u, close);
-            if (target == null && u.AttackTarget == 0)
-                target = Nearest(u, enemies.Where(e => e is Building).ToList()) ?? Nearest(u, enemies);
+            if (target == null && gathering is { } spot)
+            {
+                if (u.Activity == Activity.Idle && DistanceSquared(spot, u) > GatherRadius * GatherRadius / 4) orders.Add(new MoveCommand(player, u.Id, spot));
+                continue;
+            }
+            if (target == null && u.AttackTarget == 0) // what makes new enemies first
+                target = Nearest(u, enemies.Where(e => e is Building { Type: var t } && (t.Produces != null || t.Builds != null)).ToList()) ??
+                    Nearest(u, enemies.Where(e => e is Building).ToList()) ?? Nearest(u, enemies);
             if (target != null) orders.Add(new AttackCommand(player, u.Id, target.Id));
         }
+    }
+
+    private const int LastCredits = 500;
+    private const int ReinforcementSize = 4;
+    private const int GatherRadius = 8;
+    private const int GatherDistance = 30; // tiles of road left to the enemy
+    private Cell? gathering;
+    private int gatherUntil;
+
+    /// <summary>The wave meets before the enemy's base, so that fast units do not arrive alone.</summary>
+    private void Gather(World world, List<Entity> enemies)
+    {
+        gathering = null;
+        if (world.Buildings.FirstOrDefault(b => b.Owner == player && b.ExitCell != null) is not { } from) return;
+        pathfinder ??= new Pathfinder(world.Map);
+        var road = pathfinder.FindNearest(from.ExitCell!.Value, c => enemies.Exists(e => e is Building && DistanceSquared(c, e) <= 4), MoveClass.Vehicle);
+        if (road == null || road.Count < 2 * GatherDistance) return;
+        gathering = road[^GatherDistance];
+        gatherUntil = world.Tick + 4 * 20 * road.Count / 10; // plenty for the slowest, but not for ever
     }
 
     /// <summary>Close to our base, or shooting at one of our harvesters.</summary>

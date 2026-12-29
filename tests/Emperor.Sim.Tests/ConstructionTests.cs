@@ -161,7 +161,7 @@ public class ConstructionTests
             foreach (string wanted in new[] { "Windtrap", "Refinery", "Barracks", "Factory", "Turret" }) Assert.Contains(wanted, names);
             Assert.False(player.LowPower);
             Assert.True(world.Units.Count(u => u.Type.Weapon != null) > 3);
-            Assert.Equal(2, world.Units.Count(u => u.Type.IsHarvester));
+            Assert.InRange(world.Units.Count(u => u.Type.IsHarvester), 3, new ComputerSettings().MaxHarvesters); // grows with the base
             return world.StateHash();
         }
         Assert.Equal(Play(), Play());

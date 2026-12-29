@@ -91,8 +91,10 @@ Findings from the real files:
 Playable on the original multiplayer maps with the original unit, weapon and building values, as Atreides against a Harkonnen computer,
 with the original animated models, terrain and light. Both sides start
 with a construction vehicle, a few soldiers and 5000 credits (`./play.sh --base` starts with a whole base). The computer can play itself on all 34 multiplayer maps;
-16 of those matches have a winner within 20 minutes, in the others the defences hold. The computer
-opponent builds its base, harvests, replaces lost harvesters and a lost construction yard, repairs damaged buildings, builds an army, defends its base and attacks in growing waves.
+26 of those matches have a winner within 20 minutes. The computer
+opponent builds its base, harvests, replaces lost harvesters and a lost construction yard, repairs damaged buildings and defends its base.
+While its army keeps up with the enemy's it saves for more harvesters, a second refinery, upgrades and the starport for the strongest tanks.
+It attacks when it is stronger, gathers its units on the way and goes for production buildings first.
 
 Handoff steps 1-4 are done.
 xanlib's tests: 74 passed, 1 skipped (these do not use real game files).
@@ -128,7 +130,7 @@ Known limits:
 - The built-in map's numbers are invented.
 - Two units meeting in a corridor one tile wide block each other until a move order gives up.
 - Shots hit instantly: no projectiles, splash, turning or line of sight. Units fire only when standing still.
-- The computer opponent sees the whole map, sends its waves without regrouping, and has one difficulty (`ComputerSettings`).
+- The computer opponent sees the whole map, and has one difficulty (`ComputerSettings`).
 - Every other player is an enemy; there are no alliances.
 - Determinism is tested within one process, not yet across machines.
 
