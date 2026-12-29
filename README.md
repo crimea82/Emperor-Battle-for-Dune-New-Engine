@@ -16,12 +16,13 @@ Licence: GPL-3.0 (see LICENSE). Needs the user's own game files; no game assets 
 Needs Linux, the .NET 10 SDK and the Linux .NET build of Godot 4.8 (`Godot_v4.8-stable_mono_linux_x86_64.zip` from the
 official godotengine/godot releases), unpacked into `tools/` or named by `$GODOT`.
 
-    ./play.sh                          # build and play: map M8 if the original files are there, else the built-in map
+    ./play.sh                          # build and play: a menu for house, opponent and map if the original files are there, else the built-in map
+    ./play.sh --house=ordos --enemy=atreides   # skip the menu; any of atreides, harkonnen, ordos (also against itself)
     ./play.sh --base                   # start with a whole base instead of just a construction vehicle
     ./play.sh --tech=3                 # limit both sides to a tech level, 1 to 8 (original maps)
     ./play.sh --map=M14                # any multiplayer map, or --map=builtin
     ./play.sh --selftest=/some/folder  # play a scripted game through input events and save screenshots
-                                       # (add --parts=builtin, original, construction, aircraft, carryalls, mending, damage, shots or sound for some of it)
+                                       # (add --parts=builtin, original, construction, aircraft, carryalls, mending, damage, shots, sound or houses for some of it)
     dotnet test                        # simulation tests
 
 ## Original game files
@@ -31,7 +32,7 @@ you can still play the built-in map. With your own copy of the game you can impo
 
 ### Importing from your own discs
 
-You need **disc 1**, for more music also disc 2, `7z` (`sudo apt install 7zip` on Ubuntu and Debian) and about 1.7 GB of space. Nothing on the disc has to be
+You need **disc 1**, for more music also discs 2 to 4, `7z` (`sudo apt install 7zip` on Ubuntu and Debian) and about 1.7 GB of space. Nothing on the disc has to be
 installed or run. Tried with ISO images of the English version; other versions may be laid out differently.
 
 1. In the project folder, unpack the installer files from the image. Replace the path with that of your own disc 1 image:
@@ -63,13 +64,13 @@ installed or run. Tried with ISO images of the English version; other versions m
        cp gamedata/disc1/INSTALL/DATA/MUSIC/music.bag gamedata/extracted/SOUND/MUSIC1.BAG
        cp -r gamedata/cab/data/Sfx gamedata/cab/data/Dialog gamedata/cab/data/Music gamedata/extracted/SOUND/
 
-   Disc 1 has only two pieces of music for the Atreides, the player's house; the others are on disc 2:
+   Disc 1 has only two pieces of in-game music for each house; ten more are on disc 2 (Atreides), 3 (Harkonnen) and 4 (Ordos):
 
-       7z e /path/to/disc2.iso -so MUSIC.BAG > gamedata/extracted/SOUND/MUSIC2.BAG
+       for n in 2 3 4; do 7z e /path/to/disc$n.iso -so MUSIC.BAG > gamedata/extracted/SOUND/MUSIC$n.BAG; done
 
    `dotnet run --project src/Emperor.Import -- sounds gamedata/extracted` checks them; it should name no missing sounds.
 
-6. Start the game with `./play.sh`. It finds the files by itself and opens map M8.
+6. Start the game with `./play.sh`. It finds the files by itself and opens a menu for the first game.
 
 Folder and file names are case-sensitive; the game looks for exactly `gamedata/extracted/3DDATA0001`, `MAPS0001` and `MODEL0001`.
 Afterwards `gamedata/disc1` and `gamedata/cab` can be deleted. Git ignores everything in `gamedata/`.
@@ -105,7 +106,7 @@ Findings from the real files:
 
 ## Status, 2026-12-29
 
-Playable on the original multiplayer maps with the original unit, weapon and building values, as Atreides against a Harkonnen computer,
+Playable on the original multiplayer maps with the original unit, weapon and building values, as Atreides, Harkonnen or Ordos against a computer of any house,
 with the original animated models, terrain and light. Both sides start
 with a construction vehicle, a few soldiers and 5000 credits (`./play.sh --base` starts with a whole base). The computer can play itself on all 34 multiplayer maps;
 21 of those matches have a winner within 20 minutes; small changes move that between 20 and 26 by chance. The computer
@@ -174,6 +175,7 @@ Known limits:
 - There is no line of sight. Units fire only when standing still.
 - The computer opponent sees the whole map, and has one difficulty (`ComputerSettings`).
 - Every other player is an enemy; there are no alliances.
-- Sound: volumes, how often the announcer repeats itself and how many sounds play at once are our choice. Only the Atreides voices
-  and music are used. Nobody has compared it with the original by ear yet.
+- Sound: volumes, how often the announcer repeats itself and how many sounds play at once are our choice. Nobody has compared it with the original by ear yet.
+- The Ordos are too weak: their vehicles' shields, the Deviator's gas that turns units, saboteurs and Eye in the Sky are missing. Computer
+  against computer they won none of 12 games against the other houses.
 - Determinism is tested within one process, not yet across machines.

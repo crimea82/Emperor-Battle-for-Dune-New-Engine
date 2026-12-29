@@ -1,0 +1,93 @@
+using System.Text.RegularExpressions;
+using Emperor.Assets;
+using Emperor.Sim;
+using Godot;
+
+namespace Emperor.Game;
+
+/// <summary>Chooses houses, map and rules for a game on an original map. The game stands still while it is open.</summary>
+public partial class NewGameMenu : CenterContainer
+{
+    public OptionButton Mine { get; } = new();
+    public OptionButton Theirs { get; } = new();
+    public OptionButton Map { get; } = new();
+    public CheckBox FullBase { get; } = new() { Text = "Start with a whole base" };
+    public SpinBox Tech { get; } = new() { MinValue = 1, MaxValue = World.MaxTechLevel, Value = World.MaxTechLevel };
+    public Button Start { get; } = new() { Text = "Start", CustomMinimumSize = new Vector2(0, 40) };
+    private readonly List<string> maps = new();
+
+    public Main? Game { get; set; }
+
+    public override void _Ready()
+    {
+        SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        var grid = new GridContainer { Columns = 2 };
+        grid.AddThemeConstantOverride("h_separation", 16);
+        grid.AddThemeConstantOverride("v_separation", 10);
+        void Row(string text, Control control)
+        {
+            grid.AddChild(new Label { Text = text });
+            control.CustomMinimumSize = new Vector2(260, 34);
+            grid.AddChild(control);
+        }
+        foreach (House h in House.All)
+        {
+            Mine.AddItem(h.Name);
+            Theirs.AddItem(h.Name);
+        }
+        Row("Your house", Mine);
+        Row("Opponent", Theirs);
+        Row("Map", Map);
+        Row("Tech level", Tech);
+        Row("", FullBase);
+        var cancel = new Button { Text = "Back (Esc)", CustomMinimumSize = new Vector2(0, 40) };
+        Start.Pressed += Begin;
+        cancel.Pressed += Hide;
+        var title = new Label { Text = "New game", HorizontalAlignment = HorizontalAlignment.Center };
+        title.AddThemeFontSizeOverride("font_size", 26);
+        var column = new VBoxContainer();
+        column.AddThemeConstantOverride("separation", 14);
+        foreach (Control c in new Control[] { title, grid, Start, cancel }) column.AddChild(c);
+        var margin = new MarginContainer();
+        foreach (string side in new[] { "left", "right", "top", "bottom" }) margin.AddThemeConstantOverride("margin_" + side, 20);
+        margin.AddChild(column);
+        var panel = new PanelContainer();
+        panel.AddThemeStyleboxOverride("panel", new StyleBoxFlat { BgColor = new Color(0.13f, 0.10f, 0.09f, 0.96f) });
+        panel.AddChild(margin);
+        AddChild(panel);
+        Visible = false;
+    }
+
+    /// <summary>Opens with the choices of the running game.</summary>
+    public void Open()
+    {
+        if (maps.Count == 0)
+            foreach (var (id, folder) in OriginalSkirmish.Maps(Main.GameData))
+            {
+                maps.Add(id);
+                Map.AddItem(NameOf(id, Path.GetFileName(folder)));
+            }
+        Mine.Select(IndexOf(Game!.Houses[Scenario.Human]));
+        Theirs.Select(IndexOf(Game.Houses[Scenario.Enemy]));
+        Map.Select(Math.Max(0, maps.IndexOf(Game.MapId)));
+        FullBase.ButtonPressed = Game.FullBase;
+        Tech.Value = Game.TechLevel;
+        Show();
+    }
+
+    /// <summary>"#M11 JF Ruins of Calea Berm S 2-4 LOD2" becomes "M11  Ruins of Calea Berm": the rest are the makers' notes.</summary>
+    public static string NameOf(string id, string folder)
+    {
+        string name = Regex.Replace(folder.Replace('_', ' '), @"^#\S+\s*((GM|JF)\b\s*)?", "");
+        name = Regex.Replace(name, @"\s*(\bS\b)?\s*(\d(-\d)?p?)?\s*(LOD\d)?$", "", RegexOptions.IgnoreCase).Trim();
+        return name.Length == 0 ? id : $"{id}  {char.ToUpper(name[0])}{name[1..]}";
+    }
+
+    private static int IndexOf(House house) => House.All.ToList().IndexOf(house);
+
+    private void Begin()
+    {
+        Hide();
+        Game!.Load(maps[Map.Selected], FullBase.ButtonPressed, (int)Tech.Value, House.All[Mine.Selected], House.All[Theirs.Selected]);
+    }
+}

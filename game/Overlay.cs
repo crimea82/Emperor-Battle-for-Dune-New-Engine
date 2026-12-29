@@ -36,7 +36,7 @@ public partial class Overlay : Control
                     "Building: 1-9 build, U upgrade, right click sets rally point   T: repair buildings   V: sell buildings\n" +
                     "Construction vehicle: F deploys it, right click with the yard selected packs it up and drives there\n" +
                     "Advanced carryall: right click a unit to pick it up, then right click where to set it down   Repair vehicle: right click a damaged vehicle\n" +
-                    "WASD, arrows or edge: pan   Wheel: zoom   Q/E or middle drag: turn   Space: pause   +/-: speed   M: music   N: sound   R: restart";
+                    "WASD, arrows or edge: pan   Wheel: zoom   Q/E or middle drag: turn   Space: pause   +/-: speed   M: music   N: sound   R: restart   G: new game";
         help.AddThemeFontSizeOverride("font_size", 13);
         help.SetAnchorsAndOffsetsPreset(LayoutPreset.BottomLeft, LayoutPresetMode.Minsize, 10);
         help.GrowVertical = GrowDirection.Begin;

@@ -6,7 +6,7 @@ namespace Emperor.Game;
 
 /// <summary>
 /// Plays a short scripted game through real input events, saves screenshots and exits with 0 or 1.
-/// Run with: ./play.sh --selftest=/some/folder [--parts=builtin,original,construction,aircraft,carryalls,mending,damage,shots,sound]
+/// Run with: ./play.sh --selftest=/some/folder [--parts=builtin,original,construction,aircraft,carryalls,mending,damage,shots,sound,houses]
 /// </summary>
 public partial class SelfTest : Node
 {
@@ -17,7 +17,7 @@ public partial class SelfTest : Node
     private readonly string[]? parts;
     private int checks;
 
-    /// <param name="parts">Which to run: builtin, original, construction, aircraft, carryalls, mending, damage, shots, sound. All when left out; separate runs can go side by side.</param>
+    /// <param name="parts">Which to run: builtin, original, construction, aircraft, carryalls, mending, damage, shots, sound, houses. All when left out; separate runs can go side by side.</param>
     public SelfTest(Main game, string folder, string[]? parts = null) => (this.game, this.folder, this.parts) = (game, folder, parts);
     public SelfTest() : this(null!, "") { }
 
@@ -52,6 +52,7 @@ public partial class SelfTest : Node
         if (Wanted("damage") && Main.HasGameData) await Damage();
         if (Wanted("shots") && Main.HasGameData) await Shots();
         if (Wanted("sound") && Main.HasGameData) await Sound();
+        if (Wanted("houses") && Main.HasGameData) await Houses();
         GD.Print($"fps {Engine.GetFramesPerSecond()}, tick {game.World.Tick}");
     }
 
@@ -389,6 +390,80 @@ public partial class SelfTest : Node
             await Seconds(0.5);
             Shot("19-map-" + map);
         }
+    }
+
+    /// <summary>Every house can be played, and chosen in the menu.</summary>
+    private async Task Houses()
+    {
+        game.OpponentActive = false;
+        foreach (House house in House.All)
+        {
+            House enemy = house == House.Ordos ? House.Ordos : House.All.First(h => h != house); // once against its own kind
+            game.Load("M8", fullBase: true, human: house, enemy: enemy);
+            await Seconds(1.5);
+            World world = game.World;
+            string code = house.Code;
+            Check($"{house.Name}: own buildings and units", world.Buildings.Concat<Entity>(world.Units).All(e =>
+                (e is Unit u ? u.Type.Name : ((Building)e).Type.Name) is var n && (n is "Harvester" or "Carryall" || n.StartsWith(game.Houses[e.Owner].Code))));
+            Check($"{house.Name}: everything has its original model", game.Views.All(v => v.Model != null));
+            if (game.Sounds is { } sounds)
+            {
+                Check($"{house.Name}: its music plays ({sounds.Track})", sounds.TrackGroup?.Contains(house.Name) == true);
+                foreach (string type in new[] { house.Escort[0], house.Escort[^1], "Harvester" })
+                {
+                    Unit unit = type != "Harvester" ? world.Units.First(u => u.Owner == Scenario.Human && u.Type.Name == type)
+                        : world.AddUnit(world.Players[Scenario.Human], world.AllUnits.First(u => u.Type.Name == type).Type, // the others may be hanging from carryalls
+                            Placement.Around(new Cell(world.Map.Width / 2, world.Map.Height / 2), 12).First(c => world.Map.CanPass(c, MoveClass.Vehicle) && world.OccupantAt(c) == 0));
+                    if (type == "Harvester") await Seconds(0.2);
+                    string reply = (type == "Harvester" ? code : "") + type + "Selection";
+                    int before = sounds.Played.GetValueOrDefault(reply);
+                    game.Rig.LookAtGround(ViewOf(unit).Position.X, ViewOf(unit).Position.Z);
+                    await Seconds(0.2);
+                    Click(MouseButton.Left, game.ScreenPosition(ViewOf(unit)));
+                    await Seconds(0.2);
+                    Check($"{house.Name}: {type} answers in its own voice", sounds.Played.GetValueOrDefault(reply) == before + 1);
+                }
+            }
+            // One of everything that can be built, side by side, to look at.
+            Building yard = world.Buildings.First(b => b.Owner == Scenario.Human && b.Type.Builds != null);
+            foreach (int owner in new[] { Scenario.Human, Scenario.Enemy })
+            {
+                var types = yard.Type.Builds!.SelectMany(b => b.Produces ?? []).Where(t => !t.MoveClass.Flies).ToList();
+                var middle = new Cell(world.Map.Width / 2, world.Map.Height / 2 + owner * 6);
+                foreach (UnitType type in types)
+                    if (Placement.Around(middle, 12).Where(c => world.Map.CanPass(c, type.MoveClass) && Placement.Around(c, 1).All(n => world.OccupantAt(n) == 0)).Cast<Cell?>().FirstOrDefault() is { } spot)
+                        world.AddUnit(world.Players[owner], type with { Weapon = null, Second = null }, spot);
+            }
+            game.Rig.Distance = 20;
+            game.Rig.LookAtGround(world.Map.Width / 2, world.Map.Height / 2 + 3);
+            await Seconds(0.6);
+            Shot("80-units-" + house.Name);
+            Check($"{house.Name}: every vehicle and soldier has a model", game.Views.All(v => v.Model != null));
+            game.Rig.Distance = 34;
+            game.Rig.LookAtGround(yard.Origin.X, yard.Origin.Y);
+            await Seconds(0.4);
+            Shot("81-base-" + house.Name);
+        }
+        Check("the opponent of the same house has another colour", EntityView.PlayerColours[0] != EntityView.PlayerColours[1]);
+
+        int tick = game.World.Tick;
+        Push(new InputEventKey { Keycode = Key.G, Pressed = true });
+        await Seconds(0.3);
+        tick = game.World.Tick;
+        Check("G opens the menu with the current choices", game.Menu.Visible && House.All[game.Menu.Mine.Selected] == House.Ordos && game.Menu.FullBase.ButtonPressed);
+        Shot("82-menu");
+        await Seconds(0.3);
+        Check("the game waits meanwhile", game.World.Tick == tick);
+        game.Menu.Mine.Select(1);
+        game.Menu.Theirs.Select(2);
+        game.Menu.Map.Select(2);
+        game.Menu.FullBase.ButtonPressed = false;
+        game.Menu.Tech.Value = 3;
+        Click(MouseButton.Left, game.Menu.Start.GetGlobalRect().GetCenter());
+        await Seconds(1);
+        Check("the menu starts what was chosen", !game.Menu.Visible && game.Houses.SequenceEqual(new[] { House.Harkonnen, House.Ordos }) && game.TechLevel == 3 &&
+            game.MapId != "M8" && !game.World.Buildings.Any() && game.World.Units.Any(u => u.Type.Name == "ORDustScout"));
+        Check("and it runs", game.World.Tick > 0);
     }
 
     /// <summary>Plays a small fight and records what is heard.</summary>

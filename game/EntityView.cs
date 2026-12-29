@@ -7,7 +7,17 @@ namespace Emperor.Game;
 /// <summary>A placeholder shape for one unit or building. Smooths between ticks but never changes simulation state.</summary>
 public partial class EntityView : Node3D
 {
-    public static readonly Color[] PlayerColours = { new(0.20f, 0.45f, 0.90f), new(0.85f, 0.18f, 0.15f) };
+    /// <summary>Colour of each player. Models already made keep theirs.</summary>
+    public static Color[] PlayerColours { get; private set; } = { Blue, Red };
+    private static Color Blue => new(0.20f, 0.45f, 0.90f);
+    private static Color Red => new(0.85f, 0.18f, 0.15f);
+
+    /// <summary>Everyone gets the colour of the house; if both have the same, the opponent turns purple.</summary>
+    public static void ColourAs(House human, House enemy)
+    {
+        static Color Of(House h) => h == House.Atreides ? Blue : h == House.Harkonnen ? Red : new Color(0.20f, 0.70f, 0.25f);
+        PlayerColours = [Of(human), human == enemy ? new Color(0.62f, 0.30f, 0.80f) : Of(enemy)];
+    }
 
     private readonly MeshInstance3D ring = new();
     private readonly Node3D body = new();

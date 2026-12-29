@@ -7,8 +7,7 @@ namespace Emperor.Game;
 /// <summary>Plays the original sounds: effects at their place on the map, replies, announcements and music.</summary>
 public partial class Sounds : Node
 {
-    private const string House = "AT"; // the player's
-    private const string HouseMusic = "Atreides";
+    private House house = House.Atreides; // the player's
     private const int MostEffects = 32;
     private const float MusicVolume = 0.35f; // next to the volume in the script; our own choice, like all the timing below
     private const double RepeatAfter = 8, RepeatWarningAfter = 30;
@@ -22,7 +21,8 @@ public partial class Sounds : Node
     private readonly AudioStreamPlayer reply = new(), announcer = new(), band = new();
     private readonly Queue<string> waiting = new();
     private readonly Dictionary<string, double> lastSaid = new();
-    private readonly List<SoundEvent> tracks;
+    private readonly Dictionary<string, SoundEvent> pieces;
+    private List<SoundEvent> tracks = new();
     private readonly Random random = new(); // only for the ears; the simulation has no part in it
     private double now;
     private int track;
@@ -47,16 +47,29 @@ public partial class Sounds : Node
             Directory.Exists(Path.Combine(folder, part)) ? SoundScript.Load(Path.Combine(folder, part), file) : new(StringComparer.OrdinalIgnoreCase);
         events = Script("Sfx", "Sfx.txt");
         announcements = Script("Dialog", "UIDialog.txt");
-        // Phases below zero are for menus and maps.
-        tracks = Script("Music", "Music.txt").Values
-            .Where(t => t.Is("Group", HouseMusic) && t.Number("Phase", -1) >= 0 && t.Data != null && music.Exists(m => m.Entries.ContainsKey(t.Data)))
-            .OrderBy(_ => random.Next()).ToList();
+        pieces = Script("Music", "Music.txt");
+        PlayFor(house);
         // Many loud sounds together would otherwise crackle.
         if (AudioServer.GetBusEffectCount(0) == 0) AudioServer.AddBusEffect(0, new AudioEffectHardLimiter { PreGainDb = -5, CeilingDb = -1 });
         AddChild(reply);
         AddChild(announcer);
         AddChild(band);
     }
+
+    /// <summary>Voices and music of this house.</summary>
+    public void PlayFor(House player)
+    {
+        if (tracks.Count > 0 && player == house) return;
+        house = player;
+        band.Stop();
+        track = 0;
+        // Phases below zero are for menus and maps.
+        tracks = pieces.Values.Where(t => t.Is("Group", house.Name) && t.Number("Phase", -1) >= 0 && t.Data != null && music.Exists(m => m.Entries.ContainsKey(t.Data)))
+            .OrderBy(_ => random.Next()).ToList();
+    }
+
+    public House House => house;
+    public string? TrackGroup => Track == null ? null : tracks[track].Text("Group");
 
     public Sounds() : this("") { }
 
@@ -153,8 +166,8 @@ public partial class Sounds : Node
     public void Reply(IReadOnlyList<string> types, string what)
     {
         if (types.Count == 0) return;
-        if (types.Distinct().Count() > 1) Reply(House + "Group" + what);
-        else Reply(types[0] + what, House + types[0] + what, House + "Group" + what);
+        if (types.Distinct().Count() > 1) Reply(house.Code + "Group" + what);
+        else Reply(types[0] + what, house.Code + types[0] + what, house.Code + "Group" + what);
     }
 
     /// <summary>The announcer. Nothing is repeated soon, and when much happens at once the rest is dropped.</summary>

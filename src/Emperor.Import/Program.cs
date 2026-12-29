@@ -98,11 +98,15 @@ if (args is ["skirmish", var game, ..])
     int trouble = 0;
     // An optional number after the map, or "all", is the tech level.
     int tech = args.Length > 3 ? int.Parse(args[3]) : World.MaxTechLevel;
+    // Then the houses, such as "ordos harkonnen".
+    House[] houses = [House.Atreides, House.Harkonnen];
+    for (int i = 0; i < 2 && args.Length > 4 + i; i++)
+        houses[i] = House.Find(args[4 + i]) ?? throw new ArgumentException($"There is no house {args[4 + i]}.");
     foreach (string id in args.Length > 2 && args[2] != "all" ? [args[2]] : OriginalSkirmish.Maps(game).Keys.ToArray())
     {
         try
         {
-            var match = OriginalSkirmish.Create(game, id, techLevel: tech);
+            var match = OriginalSkirmish.Create(game, id, techLevel: tech, first: houses[0], second: houses[1]);
             World world = match.World;
             var players = new[] { new ComputerPlayer(0, OriginalSkirmish.Computer), new ComputerPlayer(1, OriginalSkirmish.Computer) };
             bool Alive(int p) => !world.IsBeaten(p);
@@ -128,7 +132,7 @@ if (args is ["skirmish", var game, ..])
                     if (b.Upgraded) upgraded[b.Owner].Add(b.Type.Name);
                 }
             }
-            string result = !Alive(1) ? "Atreides win" : !Alive(0) ? "Harkonnen win" : "no winner";
+            string result = !Alive(1) ? houses[0].Name + " win" : !Alive(0) ? houses[1].Name + " win" : "no winner";
             bool ok = earned.All(e => e > 0) && shots > 0;
             if (!ok) trouble++;
             Console.WriteLine($"{(ok ? "ok  " : "ODD ")} {id,-4} {world.Map.Width}x{world.Map.Height} {result} at {world.Tick / OriginalRules.TicksPerSecond / 60.0:F1} min, income {earned[0]}/{earned[1]}, waves {players[0].Waves}/{players[1].Waves}, up to {most} units, {string.Join('/', built.Select(b => b.Count))} kinds of buildings, {string.Join('/', upgraded.Select(b => b.Count))} upgraded, starport {string.Join('/', built.Select(b => b.Any(n => n.EndsWith("Starport")) ? "yes" : "no"))}, {clock.Elapsed.TotalMilliseconds / world.Tick:F2} ms per tick, worst {worst:F0}, {slow} over 50 ms");
@@ -186,7 +190,7 @@ if (args is ["models", var art])
 if (args is ["rules", var folder])
 {
     var rules = new OriginalRules(RulesFile.Parse(File.ReadAllText(Path.Combine(folder, "MODEL0001", "Rules.txt"), System.Text.Encoding.Latin1)));
-    foreach (string b in new[] { "ATConYard", "ATRefinery", "ATBarracks", "ATFactory", "HKConYard", "HKRefinery", "HKBarracks", "HKFactory", "ORBarracks", "ORFactory" })
+    foreach (string b in new[] { "ATConYard", "ATRefinery", "ATBarracks", "ATFactory", "HKConYard", "HKRefinery", "HKBarracks", "HKFactory", "ORConYard", "ORRefinery", "ORBarracks", "ORFactory" })
     {
         BuildingType type = rules.Building(b);
         Console.WriteLine($"{b}: {type.Width}x{type.Height}, health {type.MaxHealth}, dock {type.Dock}, exit {type.Exit}");
@@ -198,7 +202,7 @@ if (args is ["rules", var folder])
 
 if (args is not ["extract", var index, var data, var target])
 {
-    Console.Error.WriteLine("Usage: Emperor.Import extract <index.RFH> <data.RFD> <target folder>\n       Emperor.Import maps <folder> [picture folder]\n       Emperor.Import models <folder>\n       Emperor.Import rules <extracted folder>\n       Emperor.Import skirmish <extracted folder> [map id]\n       Emperor.Import sounds <extracted folder>");
+    Console.Error.WriteLine("Usage: Emperor.Import extract <index.RFH> <data.RFD> <target folder>\n       Emperor.Import maps <folder> [picture folder]\n       Emperor.Import models <folder>\n       Emperor.Import rules <extracted folder>\n       Emperor.Import skirmish <extracted folder> [map id or all] [tech level] [house] [house]\n       Emperor.Import sounds <extracted folder>");
     return 2;
 }
 

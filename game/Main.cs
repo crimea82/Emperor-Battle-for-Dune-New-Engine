@@ -45,6 +45,9 @@ public partial class Main : Node3D
     public bool FullBase { get; private set; }
     /// <summary>Original maps: limits what both sides can build, 1 to 8.</summary>
     public int TechLevel { get; private set; } = World.MaxTechLevel;
+    /// <summary>Original maps: who plays, by player number.</summary>
+    public IReadOnlyList<House> Houses { get; private set; } = [House.Atreides, House.Harkonnen];
+    public NewGameMenu Menu { get; } = new();
     /// <summary>The building waiting for a place under the mouse.</summary>
     public BuildingType? Placing => World.Buildings.FirstOrDefault(b => b.Id == placingYard)?.Ready;
     private ModelLibrary? models;
@@ -102,6 +105,8 @@ public partial class Main : Node3D
         layer.AddChild(Panel);
         Tools.Game = this;
         layer.AddChild(Tools);
+        Menu.Game = this;
+        layer.AddChild(Menu);
 
         string? Option(string name) => OS.GetCmdlineUserArgs().FirstOrDefault(a => a.StartsWith(name))?[name.Length..];
         string? test = Option("--selftest=");
@@ -119,12 +124,26 @@ public partial class Main : Node3D
             GetTree().Quit(1);
             tech = World.MaxTechLevel;
         }
-        Load(wanted, OS.GetCmdlineUserArgs().Contains("--base"), tech);
+        House Side(string option, House otherwise)
+        {
+            if (Option(option) is not { } name) return otherwise;
+            if (House.Find(name) is { } house) return house;
+            GD.PrintErr($"There is no house \"{name}\". Available: {string.Join(", ", House.All.Select(h => h.Name))}");
+            GetTree().Quit(1);
+            return otherwise;
+        }
+        House mine = Side("--house=", House.Atreides);
+        Load(wanted, OS.GetCmdlineUserArgs().Contains("--base"), tech, mine, Side("--enemy=", mine == House.Harkonnen ? House.Atreides : House.Harkonnen));
+        if (wanted != BuiltIn && OS.GetCmdlineUserArgs().Length == 0) Menu.Open();
         if (test != null) AddChild(new SelfTest(this, test, Option("--parts=")?.Split(',')));
     }
 
-    public void Load(string mapId, bool fullBase = false, int techLevel = World.MaxTechLevel)
+    public void Load(string mapId, bool fullBase = false, int techLevel = World.MaxTechLevel, House? human = null, House? enemy = null)
     {
+        House[] houses = [human ?? House.Atreides, enemy ?? House.Harkonnen];
+        if (!houses.SequenceEqual(Houses)) models = null; // its textures have the colours of the old ones
+        Houses = houses;
+        EntityView.ColourAs(Houses[Scenario.Human], Houses[Scenario.Enemy]);
         TechLevel = techLevel;
         FullBase = fullBase;
         MapId = mapId;
@@ -169,9 +188,10 @@ public partial class Main : Node3D
             if (sounds == null && Emperor.Game.Sounds.Available(GameData))
             {
                 AddChild(sounds = new Sounds(GameData) { Listener = () => (rig.Position, rig.Distance) });
-                if (models != null) models.Cued = (at, name) => sounds.PlayAt(name, at);
             }
-            var game = OriginalSkirmish.Create(GameData, MapId, FullBase, TechLevel);
+            sounds?.PlayFor(Houses[Scenario.Human]);
+            if (models != null && sounds != null) models.Cued = (at, name) => sounds.PlayAt(name, at);
+            var game = OriginalSkirmish.Create(GameData, MapId, FullBase, TechLevel, Houses[Scenario.Human], Houses[Scenario.Enemy]);
             World = game.World;
             Heights = new HeightField(World.Map.Width, World.Map.Height, game.Map.Heights);
             Opponent = new ComputerPlayer(Scenario.Enemy, OriginalSkirmish.Computer);
@@ -217,7 +237,8 @@ public partial class Main : Node3D
 
     public override void _Process(double delta)
     {
-        if (!Paused)
+        bool halted = Paused || Menu.Visible;
+        if (!halted)
         {
             pending = Math.Min(pending + delta * Speed, MaxTicksPerFrame * TickSeconds);
             for (; pending >= TickSeconds; pending -= TickSeconds) Tick();
@@ -230,14 +251,14 @@ public partial class Main : Node3D
         }
         else outline.Visible = false;
         float alpha = (float)(pending / TickSeconds);
-        EntityView.Pace = Paused ? 0 : (float)Speed;
+        EntityView.Pace = halted ? 0 : (float)Speed;
         foreach (EntityView view in views.Values)
         {
             Vector3? lookAt = view.Entity is Unit { AttackTarget: not 0 } u && views.TryGetValue(u.AttackTarget, out var target)
                 ? target.Position : null;
-            view.Draw(alpha, Paused ? 0 : (float)(delta * Speed), lookAt);
+            view.Draw(alpha, halted ? 0 : (float)(delta * Speed), lookAt);
         }
-        foreach (ShotView shot in shots.Values.Concat(spent)) shot.Draw(alpha, Paused ? 0 : delta * Speed);
+        foreach (ShotView shot in shots.Values.Concat(spent)) shot.Draw(alpha, halted ? 0 : delta * Speed);
         spent.RemoveAll(s => s.IsQueuedForDeletion());
     }
 
@@ -513,6 +534,11 @@ public partial class Main : Node3D
 
     public override void _UnhandledInput(InputEvent e)
     {
+        if (Menu.Visible)
+        {
+            if (e is InputEventKey { Pressed: true, Keycode: Key.Escape or Key.G }) Menu.Hide();
+            return;
+        }
         switch (e)
         {
             case InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: true } button when Placing != null:
@@ -575,6 +601,7 @@ public partial class Main : Node3D
             case Key.Equal or Key.Plus or Key.KpAdd: Speed = Math.Min(8, Speed * 2); break;
             case Key.Minus or Key.KpSubtract: Speed = Math.Max(0.5, Speed / 2); break;
             case Key.R: Restart(); break;
+            case Key.G when HasGameData: Menu.Open(); break;
             case >= Key.Key1 and <= Key.Key9: Train((int)(key - Key.Key1)); break;
         }
     }
