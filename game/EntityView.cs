@@ -57,12 +57,16 @@ public partial class EntityView : Node3D
 
     public EntityView() : this(new Unit { Id = 0, Owner = 0, Type = Scenario.Tank }, new HeightField(1, 1)) { }
 
+    private const float FlightHeight = 5f; // tiles above the ground, clear of all buildings; our own choice
+    private const float PadHeight = 2.3f;  // the roof of the original helipads
+
     public static Vector3 PositionOf(Entity entity, HeightField heights)
     {
         if (entity is Building b) return heights.OnGround(b.Origin.X + b.Type.Width / 2f, b.Origin.Y + b.Type.Height / 2f);
         var unit = (Unit)entity;
         var (x, y) = unit.Position;
-        return heights.OnGround(x / (float)World.CellSize, y / (float)World.CellSize) + Vector3.Up * (unit.Type.MoveClass.Flies ? 2f : 0f);
+        return heights.OnGround(x / (float)World.CellSize, y / (float)World.CellSize) +
+            Vector3.Up * (!unit.Type.MoveClass.Flies ? 0f : unit.Activity == Activity.Rearming ? PadHeight : FlightHeight);
     }
 
     public override void _Ready()
@@ -136,6 +140,7 @@ public partial class EntityView : Node3D
         ring.Mesh = new TorusMesh { InnerRadius = Math.Max(0.01f, radius - 0.05f), OuterRadius = radius + 0.02f, Rings = 24, RingSegments = 6 };
         ring.MaterialOverride = new StandardMaterial3D { AlbedoColor = new Color(0.5f, 1f, 0.4f), ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded };
         ring.Position = Vector3.Up * 0.05f;
+        ring.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
         ring.Visible = false;
         if (radius > 0) AddChild(ring);
     }
@@ -260,6 +265,8 @@ public partial class EntityView : Node3D
     {
         previous = current;
         current = PositionOf(Entity, heights);
+        // Aircraft climb and sink gently instead of following every cliff.
+        if (Entity is Unit { Type.MoveClass.Flies: true }) current.Y = previous.Y + Math.Clamp(current.Y - previous.Y, -0.15f, 0.15f);
     }
 
     /// <param name="alpha">How far the display is between the last two ticks, 0 to 1.</param>
@@ -270,6 +277,7 @@ public partial class EntityView : Node3D
         Animate(delta);
         if (Entity is not Unit unit) return;
         Vector3 direction = current - previous;
+        direction.Y = 0;
         if (direction.LengthSquared() < 1e-6f && lookAt is { } target) direction = target - Position;
         direction.Y = 0;
         if (direction.LengthSquared() > 1e-6f)

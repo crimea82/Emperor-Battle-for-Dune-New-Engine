@@ -20,6 +20,7 @@ public sealed class World
     private const int RepairStep = 12;     // health per step; RepairRate in the original rules
     private const int RepairPercent = 50;  // of the price for a full repair; our own choice
     private const int SellPercent = 50;    // of the price for an undamaged building; our own choice
+    private const int RearmTicks = 50;     // per shot; RearmRate in the original rules, whose unit is not given
     private const int LowPowerSlowdown = 2;    // our own choice; the original's effect on production is unknown
     private const int MaxExitDistance = 3; // how far from a blocked exit a new unit may appear, in tiles
     private const int RepathAfter = 10;   // ticks blocked before looking for a way around
@@ -69,7 +70,7 @@ public sealed class World
     {
         if (!Map.CanPass(cell, type.MoveClass) || (type.MoveClass != MoveClass.Air && OccupantAt(cell) != 0))
             throw new InvalidOperationException($"Cannot place {type.Name} at {cell}.");
-        var unit = new Unit { Id = nextId++, Owner = owner.Id, Type = type, Cell = cell, Health = type.MaxHealth, AutoHarvest = type.IsHarvester };
+        var unit = new Unit { Id = nextId++, Owner = owner.Id, Type = type, Cell = cell, Health = type.MaxHealth, AutoHarvest = type.IsHarvester, Ammo = type.Ammo };
         units.Add(unit);
         Occupy(unit, cell);
         return unit;
@@ -126,6 +127,9 @@ public sealed class World
         CountPower();
         return building;
     }
+
+    /// <summary>Nothing left but aircraft, which do not count in the original either.</summary>
+    public bool IsBeaten(int player) => !buildings.Exists(b => b.Owner == player) && !units.Exists(u => u.Owner == player && !u.Type.MoveClass.Flies);
 
     public int OccupantAt(Cell c) => occupant[Map.Index(c)];
 
@@ -282,6 +286,20 @@ public sealed class World
                 if (unit.RetryIn > 0) unit.RetryIn--;
                 else PlanHarvest(unit);
                 break;
+            case Activity.Idle when unit.Ammo < unit.Type.Ammo:
+                if (unit.RetryIn > 0) unit.RetryIn--;
+                else FlyToHelipad(unit, resume: 0);
+                break;
+            case Activity.ToHelipad when !IsUsable(unit.Helipad, unit.Owner):
+                FlyToHelipad(unit, unit.ResumeTarget);
+                break;
+            case Activity.ToHelipad when arrived:
+                unit.Activity = Activity.Rearming;
+                unit.RetryIn = RearmTicks;
+                break;
+            case Activity.Rearming:
+                Rearm(unit);
+                break;
             case Activity.Idle when unit.Type.Weapon != null && (Tick + unit.Id) % GuardInterval == 0:
                 if (NearestEnemyInRange(unit.Position, unit.Owner, unit.Type.Weapon) is { } enemy) Engage(unit, enemy, pursue: false);
                 break;
@@ -310,6 +328,45 @@ public sealed class World
                 if (unit.Cargo == 0) PlanHarvest(unit);
                 break;
         }
+    }
+
+    /// <summary>To the nearest free one. Without any the aircraft waits where it is and tries again.</summary>
+    private void FlyToHelipad(Unit unit, int resume)
+    {
+        Halt(unit);
+        unit.ResumeTarget = resume;
+        unit.RetryIn = RetryInterval;
+        Building? pad = null;
+        long best = long.MaxValue;
+        foreach (Building b in buildings)
+        {
+            if (!IsUsable(b.Id, unit.Owner) || units.Exists(u => u.Helipad == b.Id)) continue;
+            long distance = DistanceSquared(unit.Position, b);
+            if (distance >= best) continue;
+            (pad, best) = (b, distance);
+        }
+        if (pad == null) return;
+        var middle = new Cell(pad.Origin.X + pad.Type.Width / 2, pad.Origin.Y + pad.Type.Height / 2);
+        SetCourse(unit, Activity.ToHelipad, middle, pathfinder.FindPath(unit.PathStart, middle, unit.Type.MoveClass) ?? new List<Cell>());
+        unit.Helipad = pad.Id;
+    }
+
+    private bool IsUsable(int helipad, int owner) => buildings.Exists(b => b.Id == helipad && b.Owner == owner && b.Type.IsHelipad && b.SellingLeft == 0);
+
+    private void Rearm(Unit unit)
+    {
+        if (!IsUsable(unit.Helipad, unit.Owner))
+        {
+            FlyToHelipad(unit, unit.ResumeTarget);
+            return;
+        }
+        if (--unit.RetryIn > 0) return;
+        unit.RetryIn = RearmTicks;
+        if (++unit.Ammo < unit.Type.Ammo) return;
+        int resume = unit.ResumeTarget;
+        Halt(unit); // stays above the pad, but others may use it now
+        unit.RetryIn = 0;
+        if (FindEntity(resume) is { } target) Engage(unit, target, pursue: true);
     }
 
     /// <summary>Full: go and unload. Otherwise: nearest free spice, else unload what we have, else clear the dock.</summary>
@@ -529,7 +586,7 @@ public sealed class World
 
     private bool TryDeliver(Building building, UnitType type)
     {
-        bool IsFree(Cell c) => (type.MoveClass == MoveClass.Air || OccupantAt(c) == 0) && !buildings.Exists(b => b.DockCell == c);
+        bool IsFree(Cell c) => (type.MoveClass == MoveClass.Air ? !units.Exists(u => u.Type.MoveClass.Flies && u.Cell == c) : OccupantAt(c) == 0) && !buildings.Exists(b => b.DockCell == c);
         Cell exit = (building.ExitCell ?? building.DockCell)!.Value;
         var way = pathfinder.FindNearest(exit, IsFree, type.MoveClass);
         if (way == null || way.Count > MaxExitDistance) return false;
@@ -594,6 +651,11 @@ public sealed class World
             return;
         }
         Weapon weapon = unit.Type.Weapon!;
+        if (unit.Type.Ammo > 0 && unit.Ammo == 0)
+        {
+            if (unit.NextCell == null) FlyToHelipad(unit, unit.Pursue ? target.Id : 0);
+            return;
+        }
         if (InRange(unit.Position, target, weapon.Range))
         {
             unit.Path.Clear();
@@ -601,6 +663,7 @@ public sealed class World
             unit.RetryIn = 0;
             if (unit.NextCell != null || unit.Reload > 0) return; // fires standing still only
             unit.Reload = weapon.ReloadTicks;
+            if (unit.Type.Ammo > 0) unit.Ammo--;
             hits.Add((target.Id, weapon.DamageTo(target.Armour)));
             events.Add(new ShotFired(unit.Id, target.Id));
             return;
@@ -622,7 +685,7 @@ public sealed class World
         }
         if (searches++ >= SearchesPerTick) return;
         bool Blocked(Cell c) => IsOccupiedByOther(unit, c);
-        var path = pathfinder.FindNearest(unit.PathStart, c => InRange(Centre(c), target, weapon.Range) && !Blocked(c), unit.Type.MoveClass, Blocked,
+        var path = pathfinder.FindNearest(unit.PathStart, c => InRange(Centre(c), target, weapon.Range) && !Blocked(c) && !IsCrowded(unit, c), unit.Type.MoveClass, Blocked,
             c => Math.Max(0, AxisDistance(Centre(c), target) - weapon.Range) * Pathfinder.Straight / CellSize);
         SetCourse(unit, Activity.Attacking, path is { Count: > 0 } ? path[^1] : unit.PathStart, path ?? new List<Cell>());
         unit.RetryIn = path == null ? RetryInterval : ChaseInterval; // a failed search is the expensive kind
@@ -717,6 +780,10 @@ public sealed class World
     private bool IsOccupiedByOther(Unit unit, Cell c) =>
         unit.Type.MoveClass != MoveClass.Air && OccupantAt(c) is var id && id != 0 && id != unit.Id;
 
+    /// <summary>Aircraft can share a tile, but should not end up inside each other.</summary>
+    private bool IsCrowded(Unit unit, Cell c) => unit.Type.MoveClass.Flies &&
+        units.Exists(u => u.Id != unit.Id && u.Type.MoveClass.Flies && (u.Target ?? u.Cell) == c);
+
     /// <summary>Occupied, or already claimed as another harvester's spice tile.</summary>
     private bool IsTaken(Unit unit, Cell c)
     {
@@ -749,6 +816,7 @@ public sealed class World
         SetCourse(unit, Activity.Idle, unit.PathStart, new List<Cell>());
         unit.Target = null;
         unit.AttackTarget = 0;
+        unit.Helipad = unit.ResumeTarget = 0;
         unit.RetryIn = retry;
     }
 
@@ -804,7 +872,7 @@ public sealed class World
         {
             Add(u.Id); Add(u.Owner); Add((long)u.Activity); Add(u.Cargo); Add(u.Progress);
             Add(u.Health); Add(u.Reload); Add(u.AttackTarget); Add(u.Pursue ? 1 : 0);
-            Add(u.Upgraded ? 1 : 0);
+            Add(u.Upgraded ? 1 : 0); Add(u.Ammo); Add(u.Helipad); Add(u.ResumeTarget);
             Add(u.BlockedTicks); Add(u.RetryIn); Add(u.AutoHarvest ? 1 : 0);
             AddCell(u.Cell); AddCell(u.NextCell); AddCell(u.Target);
             Add(u.Path.Count - u.PathIndex);

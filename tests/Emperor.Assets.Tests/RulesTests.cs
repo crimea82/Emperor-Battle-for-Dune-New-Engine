@@ -45,6 +45,7 @@ public class RulesTests
         [Balloon]
         PrimaryBuilding = Plant
         CanFly = TRUE
+        Ornithoptor = TRUE
         Speed = 9
         TurretAttach = Left
         [Clerk]
@@ -57,6 +58,7 @@ public class RulesTests
         TurretNextJoint = Barrel
         [Barrel]
         Bullet = Shell
+        TurretBulletCount = 6
         ReloadCount = 40
         [Shell]
         Damage = 30
@@ -85,6 +87,7 @@ public class RulesTests
         Occupy = b
         [Hangar]
         PrimaryBuilding = Yard
+        Helipad = true
         Occupy = b
         Cost = 20
         [Port]
@@ -131,6 +134,9 @@ public class RulesTests
         Assert.Equal((3, 3, new Cell(1, 0)), (plant.Width, plant.Height, plant.Exit!.Value));
         Assert.True(plant.Blocks(0, 1));
         Assert.False(plant.Blocks(1, 1));
-        Assert.Equal(new[] { "Truck", "Tank" }, plant.Produces!.Select(u => u.Name)); // cheapest first; no flyers, nor the unarmed clerk
+        Assert.Equal(new[] { "Balloon", "Truck", "Tank" }, plant.Produces!.Select(u => u.Name)); // cheapest first; not the unarmed clerk
+        Assert.False(plant.IsHelipad);
+        Assert.True(rules.Building("Hangar").IsHelipad);
+        Assert.Equal((6, 0), (rules.Unit("Balloon").Ammo, rules.Unit("Tank").Ammo)); // only this kind of aircraft runs out
     }
 }

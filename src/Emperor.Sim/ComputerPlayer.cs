@@ -4,6 +4,7 @@ namespace Emperor.Sim;
 /// <param name="Harvesters">How many harvesters to keep.</param>
 /// <param name="MaxHarvesters">How many to grow to while the army holds its own.</param>
 /// <param name="Refineries">How many refineries to grow to.</param>
+/// <param name="Helipads">How many to build, with one strike aircraft for each.</param>
 /// <param name="FirstAttackTick">No attack is started before this.</param>
 /// <param name="FirstWave">Units needed for the first attack.</param>
 /// <param name="WaveGrowth">Extra units for each further attack.</param>
@@ -12,7 +13,7 @@ namespace Emperor.Sim;
 /// <param name="NoticeRadius">Tiles in which attackers turn on armed enemies before anything else.</param>
 public sealed record ComputerSettings(int ThinkInterval = 25, int Harvesters = 2, int FirstAttackTick = 3000,
     int FirstWave = 6, int WaveGrowth = 2, int MaxWave = 16, int DefendRadius = 10, int NoticeRadius = 7, int Turrets = 2,
-    int MaxHarvesters = 5, int Refineries = 2);
+    int MaxHarvesters = 5, int Refineries = 2, int Helipads = 2);
 
 /// <summary>
 /// A computer opponent. It only reads the world and issues ordinary commands, so it plays by the same rules as a person.
@@ -73,7 +74,7 @@ public sealed class ComputerPlayer
         if (reserved > 0) return 0;
         if (!own.Exists(b => b.DockCell != null)) return 0;
         Building? factory = own.Find(b => b.Type.Produces?.Any(t => t.IsHarvester) == true);
-        if (IsBehind(world, enemies) || enemies.OfType<Unit>().Any(u => u.Type.Weapon != null && IsThreat(world, u))) return 0;
+        if (IsBehind(world, enemies) || enemies.OfType<Unit>().Any(u => u.Type is { Weapon: not null, MoveClass.Flies: false } && IsThreat(world, u))) return 0;
 
         Player me = world.Players[player];
         Building? yard = own.Find(b => b.Type.Builds != null && b.SetupLeft == 0 && b.Queue.Count == 0);
@@ -121,6 +122,9 @@ public sealed class ComputerPlayer
         if (cost == 0 && yard != null) cost = Build(t => own.TrueForAll(b => b.Type.Name != t.Name) && Unlocks(world, yard, own, t));
         if (cost == 0) cost = Upgrade(b => b.Type.Produces != null);
         if (cost == 0) cost = Upgrade(_ => true);
+        if (cost == 0 && own.Count(b => b.Type.IsHelipad) < settings.Helipads &&
+            own.Exists(b => b.Type.Produces != null && Enumerable.Range(0, b.Type.ItemCount).Any(i => b.Type.Produces[i].Ammo > 0 && world.LockOn(b, i) == OrderLock.None)))
+            cost = Build(t => t.IsHelipad);
         return cost;
     }
 
@@ -128,7 +132,7 @@ public sealed class ComputerPlayer
         world.Units.Where(u => u.Owner == player).Sum(Worth) * 10 < enemies.OfType<Unit>().Sum(Worth) * 9;
 
     /// <summary>What a fighting unit is worth in a comparison of armies.</summary>
-    private static long Worth(Unit u) => Strength(u.Type.Weapon, u.Health);
+    private static long Worth(Unit u) => u.Type.MoveClass.Flies ? 0 : Strength(u.Type.Weapon, u.Health); // aircraft fight their own war
     private static long Worth(Building b) => Strength(b.Type.Weapon, b.Health);
 
     /// <summary>
@@ -215,7 +219,7 @@ public sealed class ComputerPlayer
         int wanted = -1;
         if (!own.Exists(b => b.DockCell != null) && world.Map.TotalSpice() > 0) wanted = Cheapest(t => t.Dock != null);
         // One of each kind of building that trains units.
-        if (wanted < 0) wanted = Cheapest(t => t.Produces != null && !own.Exists(b => b.Type.Name == t.Name));
+        if (wanted < 0) wanted = Cheapest(t => t.Produces?.Any(u => !u.MoveClass.Flies) == true && !own.Exists(b => b.Type.Name == t.Name));
         if (wanted < 0 && own.Count(b => b.Type.Weapon != null) < settings.Turrets)
         {
             wanted = Cheapest(t => t.Weapon != null);
@@ -280,6 +284,7 @@ public sealed class ComputerPlayer
             orders.Add(new TrainCommand(player, workshop.Id, IndexOf(workshop.Type.Produces!, t => t.Deploys)));
         }
 
+        int helipads = world.Buildings.Count(b => b.Owner == player && b.Type.IsHelipad), raiders = enemies.Count(e => e is Unit { Type: { MoveClass.Flies: true, Weapon: not null } });
         reserved += setAside;
         long credits = world.Players[player].Credits;
         // Vehicles first: infantry gets what the factories leave, or it would eat up the money for every tank.
@@ -287,7 +292,7 @@ public sealed class ComputerPlayer
         int order = IsBehind(world, enemies) ? 1 : -1;
         foreach (Building b in producers.OrderBy(b => order * b.Type.Produces!.Max(t => t.Cost)))
         {
-            if (b.Rally == null && RallyPoint(world, b, enemies) is { } rally) orders.Add(new RallyCommand(player, b.Id, rally));
+            if (b.Rally == null && !b.Type.Produces!.All(t => t.MoveClass.Flies) && RallyPoint(world, b, enemies) is { } rally) orders.Add(new RallyCommand(player, b.Id, rally));
             var items = b.Type.Produces!;
             if (reserved > credits)
                 foreach (int item in b.Queue)
@@ -299,18 +304,21 @@ public sealed class ComputerPlayer
             }
             int best = -1;
             for (int i = 0; i < items.Count; i++)
-                if (items[i].Weapon != null && world.LockOn(b, i) == OrderLock.None && (best < 0 || Appeal(items[i]) > Appeal(items[best]))) best = i;
+                if (items[i].Weapon != null && world.LockOn(b, i) == OrderLock.None && Useful(items[i]) && (best < 0 || Appeal(items[i]) > Appeal(items[best]))) best = i;
             if (best < 0 || items[best].Cost + reserved > credits + b.Type.Item(best).Cost / 2) continue; // paid bit by bit, so half is enough to begin
             orders.Add(new TrainCommand(player, b.Id, best));
             credits -= items[best].Cost;
         }
+
+        // One strike aircraft per helipad; air defence only against aircraft.
+        bool Useful(UnitType t) => !t.MoveClass.Flies || counts.GetValueOrDefault(t) < (t.Ammo > 0 ? helipads : (raiders + 1) / 2);
 
         // Fighting strength for the price, less for what we already have many of.
         long Appeal(UnitType t)
         {
             int have = 2 + counts.GetValueOrDefault(t);
             long strength = Strength(t.Weapon, t.MaxHealth);
-            return 100 * strength * strength / Math.Max(1, t.Cost) / (have * have);
+            return (raiders > 0 && t.Weapon!.HitsAir ? 200 : 100) * strength * strength / Math.Max(1, t.Cost) / (have * have);
         }
     }
 
@@ -326,16 +334,19 @@ public sealed class ComputerPlayer
     private void Fight(World world, List<Entity> enemies, List<Command> orders)
     {
         attackers.RemoveWhere(id => !world.Units.Any(u => u.Id == id));
-        var army = world.Units.Where(u => u.Owner == player && u.Type.Weapon != null).ToList();
+        var aircraft = world.Units.Where(u => u.Owner == player && u.Type is { Weapon: not null, MoveClass.Flies: true }).ToList();
+        var army = world.Units.Where(u => u.Owner == player && u.Type is { Weapon: not null, MoveClass.Flies: false }).ToList();
         var home = army.Where(u => !attackers.Contains(u.Id)).ToList();
         var armed = enemies.Where(e => e is Unit { Type.Weapon: not null }).ToList();
 
         var threats = armed.Where(e => IsThreat(world, (Unit)e)).ToList();
         armed.AddRange(enemies.Where(e => e is Building { Type.Weapon: not null }));
+        Fly(world, aircraft, enemies, armed, threats, orders);
+        bool raided = threats.Exists(e => e is Unit { Type.MoveClass.Flies: false }); // aircraft alone do not tie the army down
         int needed = Math.Min(settings.MaxWave, settings.FirstWave + Waves * settings.WaveGrowth);
         long ready = home.Sum(Worth), away = army.Sum(Worth) - ready;
         long defence = enemies.OfType<Unit>().Sum(Worth) + enemies.OfType<Building>().Where(b => b.Type.Weapon != null).Sum(Worth);
-        if (threats.Count == 0 && enemies.Count > 0 && world.Tick >= settings.FirstAttackTick)
+        if (!raided && enemies.Count > 0 && world.Tick >= settings.FirstAttackTick)
         {
             // A clear advantage is used at once, before the enemy recovers. Otherwise wait for a large army, unless even that would be hopeless.
             bool strong = home.Count >= settings.FirstWave && ready * 2 > defence * 3;
@@ -383,6 +394,33 @@ public sealed class ComputerPlayer
         }
     }
 
+    /// <summary>
+    /// Strike aircraft go out together, and only with full ammunition, to where the least can shoot back at them.
+    /// Air defence takes on enemy aircraft that come close.
+    /// </summary>
+    private void Fly(World world, List<Unit> aircraft, List<Entity> enemies, List<Entity> armed, List<Entity> threats, List<Command> orders)
+    {
+        var strike = aircraft.Where(u => u.Type.Ammo > 0).ToList();
+        foreach (Unit u in aircraft.Where(u => u.Type.Ammo == 0 && u.AttackTarget == 0))
+            if (Nearest(u, threats.Where(e => e is Unit { Type.MoveClass.Flies: true }).ToList()) is { } raider) orders.Add(new AttackCommand(player, u.Id, raider.Id));
+
+        if (strike.Count == 0 || !strike.TrueForAll(u => u.Activity == Activity.Idle && u.Ammo == u.Type.Ammo)) return;
+        var guards = armed.Where(e => (e is Unit u ? u.Type.Weapon : ((Building)e).Type.Weapon)!.HitsAir).ToList();
+        int Danger(Entity e)
+        {
+            Cell at = e is Unit u ? u.Cell : ((Building)e).Origin;
+            return guards.Count(g => DistanceSquared(at, g) <= GuardedRadius * GuardedRadius);
+        }
+        Cell from = strike[0].Cell;
+        var target = enemies.Where(e => strike[0].Type.Weapon!.CanHit(e) && e is Building or Unit { Type.IsHarvester: true })
+            .Concat(threats.Where(e => e is Unit { Type.MoveClass.Flies: false }))
+            .MinBy(e => (Danger(e), e is Unit ? 0 : 1, DistanceSquared(from, e), e.Id));
+        if (target == null || Danger(target) > MaxGuards) return;
+        foreach (Unit u in strike) orders.Add(new AttackCommand(player, u.Id, target.Id));
+    }
+
+    private const int GuardedRadius = 10;
+    private const int MaxGuards = 3;
     private const int LastCredits = 500;
     private const int ReinforcementSize = 4;
     private const int GatherRadius = 8;

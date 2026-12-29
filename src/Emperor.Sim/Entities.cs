@@ -6,12 +6,14 @@ namespace Emperor.Sim;
 /// <param name="TechLevel">The player's tech level must be at least this.</param>
 /// <param name="NeedsUpgrade">Only an upgraded building can make this.</param>
 /// <param name="Requires">Names of building types of which the player needs any one.</param>
+/// <param name="Ammo">Shots until it has to return to a helipad; zero for unlimited.</param>
 /// <param name="SpiceCapacity">Zero for anything that is not a harvester.</param>
 public sealed record UnitType(string Name, MoveClass MoveClass, int Speed,
     int SpiceCapacity = 0, int HarvestPerTick = 0, int UnloadPerTick = 0,
     int MaxHealth = 100, string Armour = "None", Weapon? Weapon = null,
     int Cost = 0, int BuildTicks = 1, int Size = 1, bool Deploys = false,
-    int TechLevel = 0, bool NeedsUpgrade = false, IReadOnlyList<string>? Requires = null)
+    int TechLevel = 0, bool NeedsUpgrade = false, IReadOnlyList<string>? Requires = null,
+    int Ammo = 0)
 {
     public bool IsHarvester => SpiceCapacity > 0;
 }
@@ -26,6 +28,7 @@ public sealed record UnitType(string Name, MoveClass MoveClass, int Speed,
 /// <param name="Weapon">For turrets.</param>
 /// <param name="UpgradeCost">Zero if it cannot be upgraded.</param>
 /// <param name="UpgradeTechLevel">The player's tech level must be at least this to upgrade.</param>
+/// <param name="IsHelipad">Aircraft get new ammunition here, one at a time.</param>
 /// <param name="PacksInto">The vehicle this can turn into when it has to move.</param>
 /// <param name="WeaponNeedsPower">The weapon stops when the player is short of power.</param>
 public sealed record BuildingType(string Name, int Width, int Height, Cell? Dock = null,
@@ -35,7 +38,8 @@ public sealed record BuildingType(string Name, int Width, int Height, Cell? Dock
     int Cost = 0, int BuildTicks = 1, int PowerGenerated = 0, int PowerUsed = 0,
     IReadOnlyList<BuildingType>? Builds = null, IReadOnlyList<string>? Requires = null, UnitType? FreeUnit = null,
     Weapon? Weapon = null, bool WeaponNeedsPower = false, UnitType? PacksInto = null,
-    int TechLevel = 0, bool NeedsUpgrade = false, int UpgradeCost = 0, int UpgradeTicks = 1, int UpgradeTechLevel = 0)
+    int TechLevel = 0, bool NeedsUpgrade = false, int UpgradeCost = 0, int UpgradeTicks = 1, int UpgradeTechLevel = 0,
+    bool IsHelipad = false)
 {
     /// <summary>What can be ordered here: units, or buildings.</summary>
     public int ItemCount => Produces?.Count ?? Builds?.Count ?? 0;
@@ -53,7 +57,7 @@ public sealed record BuildingType(string Name, int Width, int Height, Cell? Dock
         x >= 0 && y >= 0 && x < Width && y < Height && (Layout == null || Layout[y][x] == 'b');
 }
 
-public enum Activity : byte { Idle, Moving, SeekingSpice, Harvesting, Returning, Unloading, Attacking, Deploying }
+public enum Activity : byte { Idle, Moving, SeekingSpice, Harvesting, Returning, Unloading, Attacking, Deploying, ToHelipad, Rearming }
 
 /// <summary>Why something cannot be ordered.</summary>
 public enum OrderLock : byte { None, TechLevel, Upgrade, Building }
@@ -148,6 +152,12 @@ public sealed class Unit : Entity
     internal bool Pursue { get; set; }
     /// <summary>Ticks until the weapon can fire again.</summary>
     public int Reload { get; internal set; }
+    /// <summary>Shots left, for types that carry a limited number.</summary>
+    public int Ammo { get; internal set; }
+    /// <summary>Id of the helipad that is flown to or used, 0 = none. Nobody else can use it meanwhile.</summary>
+    public int Helipad { get; internal set; }
+    /// <summary>What to attack again once rearmed, 0 = nothing.</summary>
+    internal int ResumeTarget { get; set; }
 
     /// <summary>Where the next path has to start: a step in progress is always finished.</summary>
     internal Cell PathStart => NextCell ?? Cell;

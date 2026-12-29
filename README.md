@@ -21,6 +21,7 @@ official godotengine/godot releases), unpacked into `tools/` or named by `$GODOT
     ./play.sh --tech=3                 # limit both sides to a tech level, 1 to 8 (original maps)
     ./play.sh --map=M14                # any multiplayer map, or --map=builtin
     ./play.sh --selftest=/some/folder  # play a scripted game through input events and save screenshots
+                                       # (add --parts=builtin, original, construction or aircraft for some of it)
     dotnet test                        # simulation tests
 
 ## Original game files
@@ -91,17 +92,18 @@ Findings from the real files:
 Playable on the original multiplayer maps with the original unit, weapon and building values, as Atreides against a Harkonnen computer,
 with the original animated models, terrain and light. Both sides start
 with a construction vehicle, a few soldiers and 5000 credits (`./play.sh --base` starts with a whole base). The computer can play itself on all 34 multiplayer maps;
-26 of those matches have a winner within 20 minutes. The computer
+23 of those matches have a winner within 20 minutes. The computer
 opponent builds its base, harvests, replaces lost harvesters and a lost construction yard, repairs damaged buildings and defends its base.
 While its army keeps up with the enemy's it saves for more harvesters, a second refinery, upgrades and the starport for the strongest tanks.
 It attacks when it is stronger, gathers its units on the way and goes for production buildings first.
+Aircraft raid where the least can shoot back.
 
 Handoff steps 1-4 are done.
 xanlib's tests: 74 passed, 1 skipped (these do not use real game files).
 
 The simulation has terrain rules, A* pathfinding, movement with tile occupancy, building placement,
 move/attack/harvest/stop orders, the harvester loop, combat, unit production with rally points, base construction,
-power, turrets, construction vehicles that deploy and pack up again, repairing and selling buildings, upgrades, tech levels, and a state hash.
+power, turrets, construction vehicles that deploy and pack up again, repairing and selling buildings, upgrades, tech levels, aircraft with helipads, and a state hash.
 C# and Godot 4 are confirmed by the user, provided everything runs on Linux.
 
 Known limits:
@@ -112,17 +114,20 @@ Known limits:
 - How spice looks is our own: an orange tint made with `spicetga_32.tga`. Spice mounds, dust and fog are not shown, and some terrain
   faces carry flags that we do not understand and ignore.
 - Movement costs per terrain come from CorrinoEngine and are not checked against the game.
-- Not used from the original rules yet: promotions, flying units, second weapons, blast radius, abilities.
+- Not used from the original rules yet: promotions, carryalls, second weapons, blast radius, abilities.
 - Repair speed (12 health every 10 ticks) is the original `RepairRate`. Found no prices in the rules, so these are ours: a full repair costs
   half the building's price, and selling returns half of it in proportion to health, after 3 seconds. Few original models have a `Sell`
   animation; the others show their construction backwards. Units cannot be repaired yet.
 - Upgrades: costs, tech levels and what they unlock are original. The rules give a time only for the refinery pad (720 ticks); we use it
   for every building. That production goes on during an upgrade is our choice. Upgraded buildings look the same as others: the original
   files have no separate models for them.
+- Aircraft: strike craft carry as many shots as their gun's `TurretBulletCount` and refill at a helipad, one shot per 50 ticks. That is how
+  we read `RearmRate`; its unit is not given. They hover to shoot instead of circling, and their flight height is ours. As in the
+  original, a player with nothing but aircraft has lost. Carryalls are missing.
 - The harvesting rate, starting escort and starting credits are ours.
 - Deploying and packing up take as long as the original animations (192 frames). Damage carries over in proportion; that is our guess.
-- The yard only offers buildings that do something here: windtrap, barracks, factory, refinery and turrets, plus the hangar and
-  starport because the strongest tanks need them; those two do nothing else yet. No walls, extra refinery pads, outpost or palace. Buildings cannot be turned.
+- The yard only offers buildings that do something here: windtrap, barracks, factory, refinery and turrets, hangar and helipad, plus the
+  starport because the strongest tanks need it; that one does nothing else yet. No walls, extra refinery pads, outpost or palace. Buildings cannot be turned.
 - Low power stops the turrets that the original rules name (`DisableWithLowPower`). That it also halves production speed is our choice.
 - Building and placing: at most 6 tiles from an own building (`MaxBuildingPlacementTileDist`); we measure between footprints.
 - Units occupy one tile whatever their size, so large ones can overlap.
@@ -134,4 +139,4 @@ Known limits:
 - Every other player is an enemy; there are no alliances.
 - Determinism is tested within one process, not yet across machines.
 
-Next: flying units, unit repairs, damage states.
+Next: carryalls, unit repairs, damage states.

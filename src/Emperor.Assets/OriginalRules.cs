@@ -39,8 +39,12 @@ public sealed class OriginalRules(RulesFile rules)
             Deploys: rules.Flag(name, "MCV") == true,
             TechLevel: Whole(name, "TechLevel"),
             NeedsUpgrade: rules.Flag(name, "UpgradedPrimaryRequired") == true,
-            Requires: rules.List(name, "SecondaryBuilding"));
+            Requires: rules.List(name, "SecondaryBuilding"),
+            Ammo: rules.Flag(name, "Ornithoptor") == true ? ShotsOf(name) : 0);
     }
+
+    /// <summary>How many shots an aircraft carries, from its gun.</summary>
+    private int ShotsOf(string unit) => rules.List(unit, "TurretAttach").Select(GunOf).FirstOrDefault(g => g != null) is { } gun ? Whole(gun, "TurretBulletCount") : 0;
 
     public BuildingType Building(string name)
     {
@@ -72,7 +76,8 @@ public sealed class OriginalRules(RulesFile rules)
             NeedsUpgrade: rules.Flag(name, "UpgradedPrimaryRequired") == true,
             UpgradeCost: products.Count > 0 || rules.Flag(name, "ConYard") == true ? Whole(name, "UpgradeCost") : 0, // the others would gain nothing here
             UpgradeTicks: Math.Max(1, (int)rules.Number(name, "UpgradeBuildTime", DefaultUpgradeTicks)),
-            UpgradeTechLevel: Whole(name, "UpgradeTechLevel"));
+            UpgradeTechLevel: Whole(name, "UpgradeTechLevel"),
+            IsHelipad: rules.Flag(name, "Helipad") == true);
     }
 
     /// <summary>What a construction yard can build, as far as it does something in the simulation.</summary>
@@ -87,7 +92,7 @@ public sealed class OriginalRules(RulesFile rules)
             string? house = rules.Text(name, "House");
             if (house != null && !house.Equals(rules.Text(yard, "House"), StringComparison.OrdinalIgnoreCase)) continue;
             BuildingType type = Building(name);
-            if (type.PowerGenerated > 0 || type.Dock != null || type.Produces != null || type.Weapon != null) buildings.Add(type);
+            if (type.PowerGenerated > 0 || type.Dock != null || type.Produces != null || type.Weapon != null || type.IsHelipad) buildings.Add(type);
             else idle.Add(type);
         }
         var needed = buildings.SelectMany(b => (b.Requires ?? []).Concat(b.Produces?.SelectMany(u => u.Requires ?? []) ?? [])).ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -108,7 +113,7 @@ public sealed class OriginalRules(RulesFile rules)
             if (!rules.Has(name) || !rules.List(name, "PrimaryBuilding").Contains(building, StringComparer.OrdinalIgnoreCase)) continue;
             UnitType type = Unit(name);
             // Only what the simulation can put to use.
-            if (type.Speed > 0 && !type.MoveClass.Flies && (type.IsHarvester || type.Weapon != null || type.Deploys)) products.Add(type);
+            if (type.Speed > 0 && (type.IsHarvester || type.Weapon != null || type.Deploys)) products.Add(type);
         }
         return products.OrderBy(t => t.Cost).ToList();
     }

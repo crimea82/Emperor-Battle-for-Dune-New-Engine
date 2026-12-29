@@ -6,7 +6,7 @@ namespace Emperor.Game;
 
 /// <summary>
 /// Plays a short scripted game through real input events, saves screenshots and exits with 0 or 1.
-/// Run with: ./play.sh --selftest=/some/folder
+/// Run with: ./play.sh --selftest=/some/folder [--parts=builtin,original,construction,aircraft]
 /// </summary>
 public partial class SelfTest : Node
 {
@@ -14,7 +14,10 @@ public partial class SelfTest : Node
     private readonly string folder;
     private int failures;
 
-    public SelfTest(Main game, string folder) => (this.game, this.folder) = (game, folder);
+    private readonly string[]? parts;
+
+    /// <param name="parts">Which to run: builtin, original, construction, aircraft. All when left out; separate runs can go side by side.</param>
+    public SelfTest(Main game, string folder, string[]? parts = null) => (this.game, this.folder, this.parts) = (game, folder, parts);
     public SelfTest() : this(null!, "") { }
 
     public override async void _Ready()
@@ -35,6 +38,17 @@ public partial class SelfTest : Node
     }
 
     private async Task Run()
+    {
+        bool Wanted(string part) => parts == null || parts.Contains(part);
+        if (Wanted("builtin")) await BuiltInMap();
+        if (!Main.HasGameData) GD.Print("skip original map: no game files");
+        else if (Wanted("original")) await OriginalMap();
+        if (Wanted("construction")) await Construction();
+        if (Wanted("aircraft") && Main.HasGameData) await Aircraft();
+        GD.Print($"fps {Engine.GetFramesPerSecond()}, tick {game.World.Tick}");
+    }
+
+    private async Task BuiltInMap()
     {
         await Seconds(1);
         Shot("1-start");
@@ -133,11 +147,6 @@ public partial class SelfTest : Node
         await Seconds(0.3);
         Shot("8-defeat");
         Check("the computer beats an idle player", game.Overlay.Banner == "Defeat");
-
-        if (Main.HasGameData) await OriginalMap();
-        else GD.Print("skip original map: no game files");
-        await Construction();
-        GD.Print($"fps {Engine.GetFramesPerSecond()}, tick {game.World.Tick}");
     }
 
     /// <summary>The same controls on real terrain, where the ground is not flat.</summary>
@@ -371,6 +380,82 @@ public partial class SelfTest : Node
             await Seconds(0.5);
             Shot("19-map-" + map);
         }
+    }
+
+    /// <summary>Builds a hangar, a helipad and an ornithopter, and sends it on a strike.</summary>
+    private async Task Aircraft()
+    {
+        game.OpponentActive = false;
+        game.Load("M8", fullBase: true);
+        await Seconds(0.5);
+        World world = game.World;
+        Building yard = world.Buildings.First(b => b.Type.Name == "ATConYard");
+        async Task<Building> Add(string name)
+        {
+            int item = yard.Type.Builds!.ToList().FindIndex(b => b.Name == name);
+            game.Issue(new TrainCommand(Scenario.Human, yard.Id, item));
+            game.Speed = 8;
+            await Until(() => yard.Ready != null, 60);
+            BuildingType type = yard.Type.Builds![item];
+            int before = world.Buildings.Count;
+            Cell site = Placement.Find(world, type, yard.Origin, 1, 40, c => world.IsNearBase(Scenario.Human, type, c))!.Value;
+            game.Issue(new PlaceCommand(Scenario.Human, yard.Id, site));
+            await Until(() => world.Buildings.Count > before, 5);
+            Building built = world.Buildings.Last(b => b.Type.Name == name);
+            await Until(() => ViewOf(built).Rising == null, 15);
+            return built;
+        }
+        await Add("ATSmWindtrap");
+        Building hangar = await Add("ATHanger");
+        Building pad = await Add("ATHelipad");
+        Check("hangar and helipad can be built", hangar.Owner == Scenario.Human && pad.Type.IsHelipad);
+        game.Rig.Distance = 48;
+        game.Rig.LookAtGround(hangar.Origin.X, hangar.Origin.Y);
+        await Seconds(0.3);
+        Click(MouseButton.Left, ScreenOf(hangar.Origin.X + 2.5f, hangar.Origin.Y + 6.5f));
+        await Seconds(0.3);
+        Check("the hangar lists its aircraft", game.SelectedBuilding == hangar && game.Panel.Buttons.Any(b => b.Text.Contains("ATOrni")));
+        Shot("31-hangar");
+        Push(new InputEventKey { Keycode = Key.U, Pressed = true });
+        await Until(() => hangar.Upgraded, 60);
+        game.Issue(new TrainCommand(Scenario.Human, hangar.Id, hangar.Type.Produces!.ToList().FindIndex(u => u.Name == "ATOrni")));
+        await Until(() => world.Units.Any(u => u.Type.Name == "ATOrni"), 60);
+        game.Speed = 1;
+        Unit orni = world.Units.First(u => u.Type.Name == "ATOrni");
+        await Until(() => ViewOf(orni).Position.Y > game.Heights.OnGround(orni.Cell.X, orni.Cell.Y).Y + 3, 10);
+        Vector3 at = ViewOf(orni).Position;
+        game.Rig.Distance = 24;
+        game.Rig.LookAtGround(at.X, at.Z);
+        await Seconds(0.3);
+        Click(MouseButton.Left, game.ScreenPosition(ViewOf(orni)));
+        await Seconds(0.2);
+        Check("a flying aircraft can be selected", game.Selection.SequenceEqual(new[] { orni.Id }) && ViewOf(orni).Model != null);
+        Check("the status shows its shots", game.StatusText().Contains($"shots {orni.Type.Ammo}/{orni.Type.Ammo}"));
+        Shot("32-ornithopter");
+
+        // Harvesters have no weapons, so the strike can be watched in peace.
+        Unit prey = world.Units.First(u => u.Owner == Scenario.Enemy && u.Type.IsHarvester);
+        game.Issue(new StopCommand(Scenario.Enemy, prey.Id));
+        game.Rig.LookAtGround(prey.Cell.X, prey.Cell.Y);
+        await Seconds(0.3);
+        Click(MouseButton.Right, game.ScreenPosition(ViewOf(prey)));
+        game.Speed = 4;
+        await Until(() => orni.Ammo < orni.Type.Ammo, 30);
+        at = ViewOf(orni).Position;
+        game.Rig.LookAtGround(at.X, at.Z);
+        game.Speed = 1;
+        await Seconds(0.3);
+        Shot("33-strike");
+        Check("it strikes from the air", orni.Ammo < orni.Type.Ammo && prey.Health < prey.Type.MaxHealth);
+        game.Speed = 8;
+        await Until(() => orni.Activity == Activity.Rearming || orni.Health == 0, 60);
+        game.Speed = 1;
+        await Seconds(3);
+        at = ViewOf(orni).Position;
+        game.Rig.LookAtGround(at.X, at.Z);
+        await Seconds(0.3);
+        Shot("34-rearming");
+        Check("it returns to the helipad to rearm", orni.Activity == Activity.Rearming && orni.Helipad == pad.Id);
     }
 
     /// <summary>Upgrades the factory of a full base, then looks at a game with a low tech level.</summary>

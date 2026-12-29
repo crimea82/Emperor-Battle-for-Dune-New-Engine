@@ -114,7 +114,7 @@ public partial class Main : Node3D
             tech = World.MaxTechLevel;
         }
         Load(wanted, OS.GetCmdlineUserArgs().Contains("--base"), tech);
-        if (test != null) AddChild(new SelfTest(this, test));
+        if (test != null) AddChild(new SelfTest(this, test, Option("--parts=")?.Split(',')));
     }
 
     public void Load(string mapId, bool fullBase = false, int techLevel = World.MaxTechLevel)
@@ -256,12 +256,9 @@ public partial class Main : Node3D
         }
         SyncViews();
         if (World.Tick % SpiceInterval == 0) mapView.Refresh();
-        if (IsBeaten(Scenario.Enemy)) overlay.Banner = "Victory";
-        else if (IsBeaten(Scenario.Human)) overlay.Banner = "Defeat";
+        if (World.IsBeaten(Scenario.Enemy)) overlay.Banner = "Victory";
+        else if (World.IsBeaten(Scenario.Human)) overlay.Banner = "Defeat";
     }
-
-    private bool IsBeaten(int player) =>
-        !World.Units.Any(u => u.Owner == player) && !World.Buildings.Any(b => b.Owner == player);
 
     private void SyncViews()
     {
@@ -308,7 +305,7 @@ public partial class Main : Node3D
         if (units.Count == 1)
         {
             Unit u = units[0];
-            text += $"\n{u.Type.Name}  {u.Health}/{u.Type.MaxHealth}  {u.Activity}" + (u.Type.IsHarvester ? $"  spice {u.Cargo}/{u.Type.SpiceCapacity}" : "") +
+            text += $"\n{u.Type.Name}  {u.Health}/{u.Type.MaxHealth}  {u.Activity}" + (u.Type.IsHarvester ? $"  spice {u.Cargo}/{u.Type.SpiceCapacity}" : "") + (u.Type.Ammo > 0 ? $"  shots {u.Ammo}/{u.Type.Ammo}" : "") +
                 (Deployable != u ? "" : World.CanDeploy(u) ? "  F: deploy" : "  no room to deploy here");
         }
         else if (SelectedBuilding is { } building)

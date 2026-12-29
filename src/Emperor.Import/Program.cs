@@ -47,7 +47,7 @@ if (args is ["skirmish", var game, ..])
             var match = OriginalSkirmish.Create(game, id, techLevel: tech);
             World world = match.World;
             var players = new[] { new ComputerPlayer(0, OriginalSkirmish.Computer), new ComputerPlayer(1, OriginalSkirmish.Computer) };
-            bool Alive(int p) => world.Units.Any(u => u.Owner == p) || world.Buildings.Any(b => b.Owner == p);
+            bool Alive(int p) => !world.IsBeaten(p);
             var earned = new long[2];
             int most = 0, slow = 0, shots = 0;
             HashSet<string>[] built = [[], []], upgraded = [[], []];
