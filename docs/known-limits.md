@@ -1,0 +1,79 @@
+# Known limits, and what is original and what is ours
+
+Values come from the original `Rules.txt` wherever it has them. Where it is silent we had to choose, and this list says so.
+
+- Turrets that turn all the way round in the rules (APC, Mongoose, air defence drones, Gunship, all gun turrets) turn at the original's speed and
+  fire once they point at the target. We take `TurretYRotationAngle` for degrees per tick; the tolerance of 5 degrees is ours. The other
+  vehicles turn as a whole, at once. Barrels do not go up and down, and second weapons do not turn.
+- Models: only the most detailed version is drawn. Parts with separate rotation/scale/move keys stay still.
+  Vertex animation jumps from shape to shape instead of blending.
+- Some types have no `_H0` model in the archives read so far (silos, `HKRepairPad`, `ORHelipad`); they keep placeholder shapes.
+- Damage: below two thirds and one third of its health a building switches to the original's damaged models (`_H1`, `_H2`), and most
+  collapse with their `_H3` animation. Flames and smoke rise where helper points in the models are named `#fire`, `#flame`, `#smoke` or
+  `#chimney`. The two limits, the size of the flames and how they move are ours. Vehicles burn below one third; the infantry's blood is not shown.
+- Shots: rockets, shells, plasma and sonic waves fly at the original's speed and do their damage on arrival. Homing ones follow their target;
+  the others can miss one that drives on, and then hit whichever enemy is there. Guns that the rules give speed -1 still hit at once and
+  are drawn as a line. Ours are: the speed and arc of lobbed shells (16 units per tick; the original uses gravity), how close counts as
+  a hit (3/4 tile), larger hits (three times, up to 1.5 tiles), the size limit on muzzle flashes, explosions at double speed, and the look of flames and smoke trails.
+- Blasts use the original radius and the original's half damage to the shooter's own side. Unless the rules say otherwise the damage falls with
+  distance; that it does so evenly, down to nothing at the edge, is ours, and so is sparing the shooter itself. The computer
+  opponent does not take blasts into account. It hardly matters: in 68 self-play games its own units took about 2% as much blast damage as the
+  enemy's, and a version that aimed its blasts with care won no more often (22 to 24), so that was left out.
+- How spice looks is our own: an orange tint made with `spicetga_32.tga`. Spice mounds, dust and fog are not shown, and some terrain
+  faces carry flags that we do not understand and ignore.
+- Movement costs per terrain come from CorrinoEngine and are not checked against the game.
+- Not used from the original rules yet: abilities, and weapons that need infantry to dig in (the Kindjal's big gun).
+- Repair speed (12 health every 10 ticks) is the original `RepairRate`. Found no prices in the rules, so these are ours: a full repair costs
+  half the building's price, and selling returns half of it in proportion to health, after 3 seconds. Few original models have a `Sell`
+  animation; the others show their construction backwards.
+- Shields and self-repair: the Ordos vehicles regain 1 point of each per tick, as the rules say. We let that go on under fire, and let a
+  shield take damage as the unit's armour would; the rules do not say. The shape around the vehicle is the original's, lighting it up only
+  when it is hit is our guess. Others get self-repair by promotion.
+- Promotions: whoever deals the last blow to an enemy gets its `Score`, and rises at the original's `VeterancyLevel`s with the original's gains, sound
+  and chevrons. As the comments there say, damage, armour and range are percentages. We let a later level replace an earlier one's
+  percentage, except where that would be a loss (the Sonic Tank's third). More health is added on the spot. A turned unit keeps
+  what it earns. The sniper's cloak at the third level is missing, and we do not know what `Elite` means.
+- The Deviator: a vehicle that is hit changes sides for `DeviateDuration`. The rules give that twice, 400 and 500 ticks; we take the later one.
+  Infantry is immune, as listed there. Our choices: the gas works through shields, Deviators on
+  their own only pick armed vehicles, a turned harvester stands still until told to work, a turned
+  construction vehicle cannot be deployed, and nobody is beaten while turned units will still come back.
+- Repairing units: as in the original rules only Atreides can, with a repair vehicle; the Harkonnen repair pad is commented out there. It
+  takes on vehicles and aircraft within 10 tiles by itself (`RepairTileRange`), but no infantry. Found no speed or price of its own,
+  so it works as fast as repairing buildings and costs nothing.
+- Upgrades: costs, tech levels and what they unlock are original. The rules give a time only for the refinery pad (720 ticks); we use it
+  for every building. That production goes on during an upgrade is our choice. Upgraded buildings look the same as others: the original
+  files have no separate models for them.
+- Aircraft: strike craft carry as many shots as their gun's `TurretBulletCount` and refill at a helipad, one shot per 50 ticks. That is how
+  we read `RearmRate`; its unit is not given. They hover to shoot instead of circling, and their flight height is ours. As in the
+  original, a player with nothing but aircraft has lost.
+- Carryalls: every new harvester brings one for free, as the original's description says. It carries harvesters on ways of more than 10 tiles
+  (`MinCarryTileDist`) and takes them home when they are hit. An advanced carryall picks up any ground unit, enemies included, and can be
+  hit by every weapon while it does. Picking up an enemy takes 60 ticks (`AdvCarryallPickupEnemyDelay`); 30 for our own units and for
+  setting down is our choice. If a carryall is shot down, its load is lost too; that is our guess. The computer opponent has the free
+  carryalls, but neither replaces lost ones nor uses advanced ones.
+- The harvesting rate, starting escort and starting credits are ours.
+- Deploying and packing up take as long as the original animations (192 frames). Damage carries over in proportion; that is our guess.
+- The yard only offers buildings that do something here: windtrap, barracks, factory, refinery and turrets, hangar and helipad, plus the
+  starport because the strongest tanks need it; that one does nothing else yet. No walls, extra refinery pads, outpost or palace. Buildings cannot be turned.
+- Low power stops the turrets that the original rules name (`DisableWithLowPower`). That it also halves production speed is our choice.
+- Building and placing: at most 6 tiles from an own building (`MaxBuildingPlacementTileDist`); we measure between footprints.
+- Units occupy one tile whatever their size, so large ones can overlap.
+- Prices are paid gradually during production; whether Emperor does the same is not checked.
+- The built-in map's numbers are invented.
+- Two units meeting in a corridor one tile wide block each other until a move order gives up.
+- There is no line of sight. Units fire only when standing still.
+- The computer opponent sees the whole map, and has one difficulty (`ComputerSettings`).
+- Every other player is an enemy; there are no alliances.
+- Sound: volumes, how often the announcer repeats itself and how many sounds play at once are our choice. Nobody has compared it with the original by ear yet.
+- The Ordos lack saboteurs and Eye in the Sky. Computer against computer they won 33 of 66 games and lost 24.
+- Determinism is tested within one process, not yet across machines.
+
+## How the computer plays
+
+It builds its base, harvests, replaces lost harvesters and a lost construction yard, repairs damaged buildings and defends its base. While its army keeps
+up with the enemy's it saves for more harvesters, a second refinery, upgrades and the starport for the strongest tanks. It attacks when it is stronger,
+gathers its units on the way and goes for production buildings first. Badly damaged units go home if they can recover there: by themselves, or at a
+repair vehicle. Aircraft raid where the least can shoot back.
+
+`Emperor.Import skirmish` lets it play itself. Of 33 matches Atreides against Harkonnen, 27 have a winner within 20 minutes; small changes move such
+numbers by a few games by chance. The maps M45, M46, M47, M48, M50 and M51 have no spice, so nobody earns anything there.
