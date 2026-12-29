@@ -92,7 +92,7 @@ Findings from the real files:
 Playable on the original multiplayer maps with the original unit, weapon and building values, as Atreides against a Harkonnen computer,
 with the original animated models, terrain and light. Both sides start
 with a construction vehicle, a few soldiers and 5000 credits (`./play.sh --base` starts with a whole base). The computer can play itself on all 34 multiplayer maps;
-20 of those matches have a winner within 20 minutes. The computer
+20 of those matches have a winner within 20 minutes; small changes move that between 20 and 26 by chance. The computer
 opponent builds its base, harvests, replaces lost harvesters and a lost construction yard, repairs damaged buildings and defends its base.
 While its army keeps up with the enemy's it saves for more harvesters, a second refinery, upgrades and the starport for the strongest tanks.
 It attacks when it is stronger, gathers its units on the way and goes for production buildings first.
@@ -119,7 +119,8 @@ Known limits:
   a hit (3/4 tile), three times larger hits, the size limit on muzzle flashes, explosions at double speed, and the look of flames and smoke trails.
 - Blasts use the original radius and the original's half damage to the shooter's own side. Unless the rules say otherwise the damage falls with
   distance; that it does so evenly, down to nothing at the edge, is ours, and so is sparing the shooter itself. The computer
-  opponent does not take blasts into account and hurts its own attackers: without friendly fire 26 self-play matches had a winner, with it 20.
+  opponent does not take blasts into account. It hardly matters: in 68 self-play games its own units took about 2% as much blast damage as the
+  enemy's, and a version that aimed its blasts with care won no more often (22 to 24), so that was left out.
 - How spice looks is our own: an orange tint made with `spicetga_32.tga`. Spice mounds, dust and fog are not shown, and some terrain
   faces carry flags that we do not understand and ignore.
 - Movement costs per terrain come from CorrinoEngine and are not checked against the game.
