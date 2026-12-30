@@ -141,6 +141,8 @@ public enum OrderLock : byte { None, TechLevel, Upgrade, Building }
 public sealed class Player
 {
     public required int Id { get; init; }
+    /// <summary>Players of the same team are allies.</summary>
+    public required int Team { get; init; }
     public long Credits { get; internal set; }
     /// <summary>What this player's construction vehicles become.</summary>
     public BuildingType? Yard { get; init; }

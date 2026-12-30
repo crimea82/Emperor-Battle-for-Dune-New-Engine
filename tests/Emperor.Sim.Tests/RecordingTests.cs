@@ -41,7 +41,7 @@ public class RecordingTests
     {
         var (world, recording) = Play(ticks);
         World again = Fresh();
-        Assert.True(recording.Replay(again, new ComputerPlayer(1), ticks));
+        Assert.True(recording.Replay(again, [new ComputerPlayer(1)], ticks));
         Assert.Equal((world.Tick, world.StateHash()), (again.Tick, again.StateHash()));
     }
 
@@ -51,7 +51,7 @@ public class RecordingTests
         var (_, recording) = Play(1234);
         recording.Turns.RemoveAt(0);
         World other = Fresh();
-        Assert.False(recording.Replay(other, new ComputerPlayer(1), 1234));
+        Assert.False(recording.Replay(other, [new ComputerPlayer(1)], 1234));
         Assert.Equal(Recording.CheckInterval, other.Tick); // at the first occasion
     }
 

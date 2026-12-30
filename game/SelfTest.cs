@@ -17,7 +17,7 @@ public partial class SelfTest : Node
     private readonly string[]? parts;
     private int checks;
 
-    /// <param name="parts">Which to run: builtin, original, construction, aircraft, carryalls, mending, damage, shots, sound, houses, shields, deviator, promotions, saboteur, eye, stealth, sight, worms, saving, infantry, digging, abilities, starport, radar, palace, screen. All when left out; separate runs can go side by side.</param>
+    /// <param name="parts">Which to run: builtin, original, construction, aircraft, carryalls, mending, damage, shots, sound, houses, shields, deviator, promotions, saboteur, eye, stealth, sight, worms, saving, infantry, digging, abilities, starport, radar, palace, sides, screen. All when left out; separate runs can go side by side.</param>
     public SelfTest(Main game, string folder, string[]? parts = null) => (this.game, this.folder, this.parts) = (game, folder, parts);
     public SelfTest() : this(null!, "") { }
 
@@ -69,6 +69,7 @@ public partial class SelfTest : Node
         if (Wanted("starport") && Main.HasGameData) await Trading();
         if (Wanted("radar") && Main.HasGameData) await RadarAndWalls();
         if (Wanted("palace") && Main.HasGameData) await Palaces();
+        if (Wanted("sides") && Main.HasGameData) await ManySides();
         GD.Print($"fps {Engine.GetFramesPerSecond()}, tick {game.World.Tick}");
     }
 
@@ -805,6 +806,67 @@ public partial class SelfTest : Node
         await Seconds(0.4);
         Check("without power the map goes dark", me.LowPower && !game.Map.Visible);
     }
+
+    private async Task ManySides()
+    {
+        game.OpponentActive = false;
+        game.Load("M8");
+        game.Menu.Open();
+        await Seconds(0.3);
+        NewGameMenu menu = game.Menu;
+        Check("a map with three places offers one more player", menu.More.Count(m => m.Visible) == 1 && !menu.Allied.Disabled);
+        int big = Enumerable.Range(0, menu.Map.ItemCount).First(i => menu.Map.GetItemText(i).StartsWith("M29 ", StringComparison.Ordinal));
+        menu.Map.Select(big);
+        menu.Map.EmitSignal(OptionButton.SignalName.ItemSelected, big);
+        await Seconds(0.3);
+        Check("one with eight offers six, and all is on screen", menu.More.All(m => m.Visible) && GetViewport().GetVisibleRect().Encloses(menu.Leave.GetGlobalRect()) && GetViewport().GetVisibleRect().Encloses(menu.Mine.GetGlobalRect()));
+        Shot("210-menu");
+        menu.Mine.Select(0);
+        menu.Theirs.Select(1);
+        foreach (var (box, choice) in menu.More.Zip(new[] { 4, 2, 3, 1, 0, 0 })) box.Select(choice); // an ally, then three enemies
+        menu.FullBase.ButtonPressed = true;
+        Click(MouseButton.Left, menu.Start.GetGlobalRect().GetCenter());
+        await Until(() => !menu.Visible && game.World.Players.Count == 6, 20);
+        World world = game.World;
+        Check("six play", world.Players.Count == 6 && game.Teams.SequenceEqual(new[] { 0, 1, 0, 3, 4, 5 }) && world.AreAllies(0, 2) && !world.AreAllies(1, 3));
+        Check("each has a colour of its own", EntityView.PlayerColours.Distinct().Count() == 6);
+        Building friend = world.Buildings.First(b => b.Owner == 2 && b.Type.Builds != null);
+        game.Rig.Distance = 24;
+        game.Rig.LookAtGround(friend.Origin.X + 2, friend.Origin.Y + 3);
+        await Seconds(1);
+        Check("an ally's base is in view", ViewOf(friend) is { Visible: true, Dimmed: false });
+        Shot("211-ally");
+        Unit man = world.AddUnit(world.Players[0], OriginalTank(world, world.Players[0]), OpenPlaceNear(world, new(friend.Origin.X + 2, friend.Origin.Y + friend.Type.Height + 2)));
+        await Seconds(0.3);
+        game.IssueSelect(man.Id);
+        Click(MouseButton.Right, game.ScreenPosition(ViewOf(friend)));
+        await Seconds(1);
+        Check("nobody attacks an ally", man.AttackTarget == 0 && friend.Health == friend.Type.MaxHealth);
+        game.OpponentActive = true;
+        game.Speed = 8;
+        await Until(() => world.Tick > 2500, 60);
+        Check("all of them build", game.Opponents.Count == 5 && Enumerable.Range(1, 5).All(p => world.Buildings.Count(b => b.Owner == p) > 5));
+        Check($"it is fast enough ({Engine.GetFramesPerSecond()} fps)", world.Tick > 2500);
+        game.Speed = 1;
+        // A fresh game: what was put on the map by hand above is in no recording.
+        string folder = SavedGame.Folder;
+        SavedGame.Folder = folder + "-sides"; // other parts run at the same time
+        game.Load("M29", others: [new(House.Ordos, 0), new(House.Harkonnen, 1), new(House.Ordos, 1), new(House.Atreides, 2)]);
+        game.Speed = 8;
+        await Until(() => game.World.Tick > 300, 30);
+        game.Speed = 1;
+        ulong hash = game.World.StateHash();
+        int tick = game.World.Tick;
+        bool saved = game.Save("five");
+        game.Load("M8");
+        game.LoadSaved("five");
+        await Until(() => !game.IsLoading, 60);
+        Check("such a game can be saved and loaded", saved && game.World.Players.Count == 5 && game.Teams.SequenceEqual(new[] { 0, 0, 1, 1, 2 }) && game.World.Tick >= tick && hash != 0);
+        SavedGame.Folder = folder;
+        game.OpponentActive = false;
+    }
+
+    private static Cell OpenPlaceNear(World world, Cell near) => Placement.Around(near, 20).First(c => world.Map.CanPass(c, MoveClass.Vehicle) && world.Map.BuildingAt(c) == 0 && world.OccupantAt(c) == 0);
 
     private async Task Palaces()
     {

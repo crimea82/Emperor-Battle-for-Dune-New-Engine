@@ -13,11 +13,12 @@ public partial class EntityView : Node3D
     private static Color Blue => new(0.20f, 0.45f, 0.90f);
     private static Color Red => new(0.85f, 0.18f, 0.15f);
 
-    /// <summary>Everyone gets the colour of the house; if both have the same, the opponent turns purple.</summary>
-    public static void ColourAs(House human, House enemy)
+    /// <summary>Everyone gets the colour of the house; whoever comes later with the same house gets another one.</summary>
+    public static void ColourAs(IReadOnlyList<House> houses)
     {
         static Color Of(House h) => h == House.Atreides ? Blue : h == House.Harkonnen ? Red : new Color(0.20f, 0.70f, 0.25f);
-        PlayerColours = [Of(human), human == enemy ? new Color(0.62f, 0.30f, 0.80f) : Of(enemy)];
+        var spare = new Queue<Color>([new(0.62f, 0.30f, 0.80f), new(0.95f, 0.80f, 0.15f), new(0.15f, 0.75f, 0.80f), new(0.95f, 0.50f, 0.10f), new(0.95f, 0.55f, 0.75f), new(0.80f, 0.80f, 0.80f), new(0.45f, 0.30f, 0.15f)]);
+        PlayerColours = houses.Select((h, i) => houses.Take(i).Contains(h) ? spare.Dequeue() : Of(h)).ToArray();
     }
 
     private const double ShimmerFrame = 0.1; // seconds; our own choice

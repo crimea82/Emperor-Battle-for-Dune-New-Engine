@@ -55,6 +55,8 @@ public partial class Main : Node3D
     /// <summary>Whether sandworms come on their own.</summary>
     public bool Worms { get; private set; }
     /// <summary>Original maps: who plays, by player number.</summary>
+    /// <summary>Of each player; whoever has 0 is on the person's side.</summary>
+    public IReadOnlyList<int> Teams { get; private set; } = [0, 1];
     public IReadOnlyList<House> Houses { get; private set; } = [House.Atreides, House.Harkonnen];
     public NewGameMenu Menu { get; } = new();
     public ScreenMode Screen { get; private set; } = null!;
@@ -71,7 +73,9 @@ public partial class Main : Node3D
     public static string GameData { get; } = Path.GetFullPath(Path.Combine(
         OS.HasFeature("template") ? Path.GetDirectoryName(OS.GetExecutablePath())! : Path.Combine(ProjectSettings.GlobalizePath("res://"), ".."), "gamedata", "extracted"));
     public static bool HasGameData => File.Exists(Path.Combine(GameData, "MODEL0001", "Rules.txt")) && Directory.Exists(Path.Combine(GameData, "MAPS0001"));
-    public ComputerPlayer Opponent { get; private set; } = null!;
+    /// <summary>All the others, allies too.</summary>
+    public IReadOnlyList<ComputerPlayer> Opponents { get; private set; } = [];
+    public ComputerPlayer Opponent => Opponents[0];
     /// <summary>Off only in the self-test, to try the controls in peace.</summary>
     public bool OpponentActive { get; set; } = true;
     public Camera3D Camera => rig.Camera;
@@ -171,18 +175,19 @@ public partial class Main : Node3D
         if (test != null) AddChild(new SelfTest(this, test, Option("--parts=")?.Split(',')));
     }
 
-    public void Load(string mapId, bool fullBase = false, int techLevel = World.MaxTechLevel, House? human = null, House? enemy = null, Difficulty difficulty = Difficulty.Normal, Sight sight = Sight.All, bool worms = false)
+    public void Load(string mapId, bool fullBase = false, int techLevel = World.MaxTechLevel, House? human = null, House? enemy = null, Difficulty difficulty = Difficulty.Normal, Sight sight = Sight.All, bool worms = false, IReadOnlyList<Seat>? others = null)
     {
-        Adopt(mapId, fullBase, techLevel, human ?? House.Atreides, enemy ?? House.Harkonnen, difficulty, sight, worms);
+        Adopt(mapId, fullBase, techLevel, human ?? House.Atreides, others ?? [new Seat(enemy ?? House.Harkonnen, 1)], difficulty, sight, worms);
         Restart();
     }
 
-    private void Adopt(string mapId, bool fullBase, int techLevel, House human, House enemy, Difficulty difficulty, Sight sight, bool worms)
+    private void Adopt(string mapId, bool fullBase, int techLevel, House human, IReadOnlyList<Seat> others, Difficulty difficulty, Sight sight, bool worms)
     {
-        House[] houses = [human, enemy];
+        House[] houses = [human, .. others.Select(o => o.House)];
+        Teams = [0, .. others.Select(o => o.Team)];
         if (!houses.SequenceEqual(Houses)) models = null; // its textures have the colours of the old ones
         Houses = houses;
-        EntityView.ColourAs(Houses[Scenario.Human], Houses[Scenario.Enemy]);
+        EntityView.ColourAs(Houses);
         TechLevel = techLevel;
         Difficulty = difficulty;
         Sight = sight;
@@ -209,7 +214,7 @@ public partial class Main : Node3D
     private string NewName()
     {
         int seconds = World.Tick / OriginalRules.TicksPerSecond;
-        string what = MapId == BuiltIn ? "Built-in map" : $"{MapId} {Houses[Scenario.Human].Name} against {Houses[Scenario.Enemy].Name}";
+        string what = MapId == BuiltIn ? "Built-in map" : $"{MapId} {Houses[Scenario.Human].Name} against {(Houses.Count == 2 ? Houses[Scenario.Enemy].Name : $"{Teams.Count(t => t != 0)}")}";
         return $"{what}, {seconds / 60} min {seconds % 60} s, {DateTime.Now:yyyy-MM-dd HH-mm-ss}";
     }
 
@@ -268,7 +273,7 @@ public partial class Main : Node3D
         }
         var (saved, game) = task.Result;
         GameSetup s = saved.Setup;
-        Adopt(s.Map, s.FullBase, s.TechLevel, House.Find(s.House)!, House.Find(s.Enemy)!, s.Difficulty, s.Sight, s.Worms);
+        Adopt(s.Map, s.FullBase, s.TechLevel, House.Find(s.House)!, s.Others.Select(o => new Seat(House.Find(o.House)!, o.Team)).ToList(), s.Difficulty, s.Sight, s.Worms);
         OpponentActive = s.Opponent;
         Begin(s, game, saved.Recording);
         rig.Distance = saved.View[2];
@@ -280,13 +285,14 @@ public partial class Main : Node3D
     private Sounds? sounds;
     public Sounds? Sounds => sounds;
     private bool ended, lowPower;
+    private readonly HashSet<int> beaten = new(); // players of whom that has been said
     private readonly HashSet<int> charged = new(); // palaces whose weapon has been announced
     private readonly HashSet<int> readyYards = new(), upgraded = new();
 
     /// <summary>The same choices again, but other sandworms.</summary>
     private void Restart()
     {
-        var fresh = new GameSetup(MapId, FullBase, TechLevel, Houses[Scenario.Human].Name, Houses[Scenario.Enemy].Name, Difficulty, Sight, Worms, (ulong)System.Random.Shared.NextInt64());
+        var fresh = new GameSetup(MapId, FullBase, TechLevel, Houses[Scenario.Human].Name, Houses.Zip(Teams).Skip(1).Select(o => new Rival(o.First.Name, o.Second)).ToList(), Difficulty, Sight, Worms, (ulong)System.Random.Shared.NextInt64());
         Begin(fresh, fresh.Create(), new Recording());
     }
 
@@ -294,12 +300,13 @@ public partial class Main : Node3D
     {
         (this.setup, this.recording) = (setup, recording);
         World = begun.World;
-        Opponent = begun.Computer;
+        Opponents = begun.Computers;
         sounds?.Quiet();
         ended = lowPower = false;
         readyYards.Clear();
         upgraded.Clear();
         charged.Clear();
+        beaten.Clear();
         foreach (Node child in scene.GetChildren()) child.QueueFree();
         views.Clear();
         this.worms.Clear();
@@ -427,7 +434,7 @@ public partial class Main : Node3D
     private void Tick()
     {
         recording.Add(World, commands);
-        if (OpponentActive) commands.AddRange(Opponent.Think(World));
+        if (OpponentActive) foreach (ComputerPlayer computer in Opponents) commands.AddRange(computer.Think(World));
         World.Step(commands);
         commands.Clear();
         foreach (Unit u in World.Units)
@@ -587,7 +594,9 @@ public partial class Main : Node3D
         ShowWhatIsSeen();
         Announce();
         if (World.Tick % SpiceInterval == 0) mapView.Refresh();
-        if (World.IsBeaten(Scenario.Enemy)) overlay.Banner = "Victory";
+        foreach (Player p in World.Players.Skip(1))
+            if (Houses.Count > 2 && World.IsBeaten(p.Id) && beaten.Add(p.Id)) Tell($"{Houses[p.Id].Name} {(Teams[p.Id] == 0 ? "(ally) " : "")}is beaten");
+        if (World.HasWon(Scenario.Human)) overlay.Banner = "Victory";
         else if (World.IsBeaten(Scenario.Human)) overlay.Banner = "Defeat";
     }
 
@@ -771,9 +780,9 @@ public partial class Main : Node3D
         if (low && !lowPower) sounds.Say("LowPower", warning: true);
         lowPower = low;
         if (ended) return;
-        if (World.IsBeaten(Scenario.Enemy)) sounds.Say("MissionComplete");
+        if (World.HasWon(Scenario.Human)) sounds.Say("MissionComplete");
         else if (World.IsBeaten(Scenario.Human)) sounds.Say("MissionFailed");
-        ended = World.IsBeaten(Scenario.Enemy) || World.IsBeaten(Scenario.Human);
+        ended = World.HasWon(Scenario.Human) || World.IsBeaten(Scenario.Human);
     }
 
     /// <summary>The selected units answer to what they were just told.</summary>
@@ -1195,7 +1204,7 @@ public partial class Main : Node3D
             foreach (Unit u in men) commands.Add(new BoardCommand(Scenario.Human, u.Id, vehicle.Id));
             return;
         }
-        if (EntityAt(screen) is { } target && target.Owner != Scenario.Human)
+        if (EntityAt(screen) is { } target && !World.AreAllies(target.Owner, Scenario.Human))
         {
             foreach (Unit u in units) commands.Add(new AttackCommand(Scenario.Human, u.Id, target.Id));
             return;

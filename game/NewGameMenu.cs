@@ -10,6 +10,9 @@ public partial class NewGameMenu : CenterContainer
 {
     public OptionButton Mine { get; } = new();
     public OptionButton Theirs { get; } = new();
+    /// <summary>For the third player and on: nobody, an enemy or an ally of each house.</summary>
+    public IReadOnlyList<OptionButton> More { get; } = Enumerable.Range(0, 6).Select(_ => new OptionButton { CustomMinimumSize = new Vector2(215, 34) }).ToList();
+    public CheckBox Allied { get; } = new() { Text = "Enemies are allied" };
     public OptionButton Map { get; } = new();
     public OptionButton Level { get; } = new();
     public OptionButton Sight { get; } = new();
@@ -23,7 +26,9 @@ public partial class NewGameMenu : CenterContainer
     public CheckBox FullScreen { get; } = new() { Text = "Full screen (F11)", FocusMode = FocusModeEnum.None };
     public Button Leave { get; } = new() { Text = "Quit", CustomMinimumSize = new Vector2(0, 40) };
     private HBoxContainer extras = null!;
-    private readonly GridContainer choices = new() { Columns = 2 };
+    private GridContainer more = null!;
+    private Label others = null!;
+    private readonly GridContainer choices = new() { Columns = 4 };
     private readonly Label title = new() { HorizontalAlignment = HorizontalAlignment.Center };
     private readonly List<string> maps = new();
 
@@ -38,7 +43,7 @@ public partial class NewGameMenu : CenterContainer
         void Row(string text, Control control)
         {
             grid.AddChild(new Label { Text = text });
-            control.CustomMinimumSize = new Vector2(260, 34);
+            control.CustomMinimumSize = new Vector2(230, 34);
             grid.AddChild(control);
         }
         foreach (House h in House.All)
@@ -48,6 +53,16 @@ public partial class NewGameMenu : CenterContainer
         }
         Row("Your house", Mine);
         Row("Opponent", Theirs);
+        others = new Label { Text = "More players" };
+        more = new GridContainer { Columns = 3 };
+        foreach (OptionButton other in More)
+        {
+            other.AddItem("Nobody");
+            foreach (string side in new[] { "", " (ally)" })
+                foreach (House h in House.All) other.AddItem(h.Name + side);
+            more.AddChild(other);
+        }
+        Map.ItemSelected += _ => MakeRoom();
         foreach (Difficulty d in Enum.GetValues<Difficulty>()) Level.AddItem(d.ToString());
         Row("Difficulty", Level);
         // In the order of the values.
@@ -89,8 +104,8 @@ public partial class NewGameMenu : CenterContainer
             }
             return row;
         }
-        extras = Beside(Worms, FullBase);
-        foreach (Control c in new Control[] { title, grid, extras, Start, Keep, old, FullScreen, Beside(cancel, Leave) }) column.AddChild(c);
+        extras = Beside(Worms, FullBase, Allied);
+        foreach (Control c in new Control[] { title, grid, others, more, extras, Start, Keep, old, FullScreen, Beside(cancel, Leave) }) column.AddChild(c);
         var margin = new MarginContainer();
         foreach (string side in new[] { "left", "right", "top", "bottom" }) margin.AddThemeConstantOverride("margin_" + side, 20);
         margin.AddChild(column);
@@ -116,6 +131,7 @@ public partial class NewGameMenu : CenterContainer
         Saved.Disabled = LoadIt.Disabled = Saved.ItemCount == 0;
         if (!Main.HasGameData)
         {
+            others.Visible = more.Visible = false;
             Show();
             return;
         }
@@ -128,12 +144,32 @@ public partial class NewGameMenu : CenterContainer
         Mine.Select(IndexOf(Game!.Houses[Scenario.Human]));
         Theirs.Select(IndexOf(Game.Houses[Scenario.Enemy]));
         Map.Select(Math.Max(0, maps.IndexOf(Game.MapId)));
+        MakeRoom();
+        for (int i = 0; i < More.Count; i++)
+            More[i].Select(i + 2 >= Game.Houses.Count ? 0 : 1 + IndexOf(Game.Houses[i + 2]) + (Game.Teams[i + 2] == 0 ? House.All.Count : 0));
+        Allied.ButtonPressed = Game.Teams.Count(t => t == 1) > 1;
         Level.Select((int)Game.Difficulty);
         Sight.Select((int)Game.Sight);
         FullBase.ButtonPressed = Game.FullBase;
         Worms.ButtonPressed = Game.Worms;
         Tech.Value = Game.TechLevel;
         Show();
+    }
+
+    private readonly Dictionary<string, int> rooms = new();
+
+    /// <summary>Offers as many players as the map has places for.</summary>
+    private void MakeRoom()
+    {
+        string map = maps[Map.Selected];
+        if (!rooms.TryGetValue(map, out int room)) rooms[map] = room = OriginalSkirmish.Room(Main.GameData, map);
+        for (int i = 0; i < More.Count; i++)
+        {
+            More[i].Visible = i + 2 < room;
+            if (!More[i].Visible) More[i].Select(0);
+        }
+        Allied.Disabled = room < 3;
+        others.Visible = more.Visible = room > 2;
     }
 
     /// <summary>"#M11 JF Ruins of Calea Berm S 2-4 LOD2" becomes "M11  Ruins of Calea Berm": the rest are the makers' notes.</summary>
@@ -149,6 +185,12 @@ public partial class NewGameMenu : CenterContainer
     private void Begin()
     {
         Hide();
-        Game!.Load(maps[Map.Selected], FullBase.ButtonPressed, (int)Tech.Value, House.All[Mine.Selected], House.All[Theirs.Selected], (Difficulty)Level.Selected, (Sight)Sight.Selected, Worms.ButtonPressed);
+        var others = new List<Seat> { new(House.All[Theirs.Selected], 1) };
+        foreach (int choice in More.Select(m => m.Selected).Where(s => s > 0))
+        {
+            bool ally = choice > House.All.Count;
+            others.Add(new(House.All[(choice - 1) % House.All.Count], ally ? 0 : Allied.ButtonPressed ? 1 : others.Count + 1));
+        }
+        Game!.Load(maps[Map.Selected], FullBase.ButtonPressed, (int)Tech.Value, House.All[Mine.Selected], null, (Difficulty)Level.Selected, (Sight)Sight.Selected, Worms.ButtonPressed, others);
     }
 }

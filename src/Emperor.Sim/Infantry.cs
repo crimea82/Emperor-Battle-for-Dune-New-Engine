@@ -14,7 +14,7 @@ public sealed partial class World
 
     public bool IsPinned(Unit unit) => unit.PinnedUntil > Tick;
 
-    private bool CanRunOver(Unit unit, Cell c) => unit.Type.Crushes && soft[Map.Index(c)] is var owner && owner != 0 && owner != unit.Owner + 1;
+    private bool CanRunOver(Unit unit, Cell c) => unit.Type.Crushes && soft[Map.Index(c)] is var owner && owner != 0 && !AreAllies(owner - 1, unit.Owner);
 
     /// <summary>As the vehicle moves on to the tile: an enemy on foot does not hold up a tank.</summary>
     private void RunOver(Unit unit, Cell next)

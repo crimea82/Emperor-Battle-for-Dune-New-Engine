@@ -86,7 +86,7 @@ public sealed partial class World
         {
             if (e.Id == p.Attacker || p.Pierced.Contains(e.Id) || !p.Weapon.CanHit(e) || DistanceSquared(p.Position, e) > (long)PierceRadius * PierceRadius) continue;
             p.Pierced.Add(e.Id);
-            int damage = p.Weapon.DamageTo(e.Armour) * p.Power / 100 * (e.Owner == p.Owner ? p.Weapon.FriendlyPercent : 100) / 100;
+            int damage = p.Weapon.DamageTo(e.Armour) * p.Power / 100 * (AreAllies(e.Owner, p.Owner) ? p.Weapon.FriendlyPercent : 100) / 100;
             if (damage > 0) hits.Add((e.Id, damage, p.Attacker));
         }
     }
@@ -113,7 +113,7 @@ public sealed partial class World
             if (distance > (long)weapon.BlastRadius * weapon.BlastRadius) continue;
             long damage = (long)weapon.DamageTo(e.Armour) * power / 100;
             if (weapon.Fades) damage = damage * (weapon.BlastRadius - Root(distance)) / weapon.BlastRadius;
-            if (e.Owner == owner) damage = damage * weapon.FriendlyPercent / 100;
+            if (AreAllies(e.Owner, owner)) damage = damage * weapon.FriendlyPercent / 100;
             if (damage > 0) hits.Add((e.Id, (int)damage, attacker));
         }
     }
@@ -123,11 +123,11 @@ public sealed partial class World
     {
         const long Close = (long)HitRadius * HitRadius;
         if (FindEntity(p.Target) is { } target && DistanceSquared(p.Aim, target) <= Close) return target;
-        Unit? unit = units.Where(u => u.Owner != p.Owner && p.Weapon.CanHit(u) && DistanceSquared(p.Aim, u) <= Close).MinBy(u => (DistanceSquared(p.Aim, u), u.Id));
+        Unit? unit = units.Where(u => !AreAllies(u.Owner, p.Owner) && p.Weapon.CanHit(u) && DistanceSquared(p.Aim, u) <= Close).MinBy(u => (DistanceSquared(p.Aim, u), u.Id));
         if (unit != null || !p.Weapon.HitsGround) return unit;
         var cell = new Cell(p.Aim.X / CellSize, p.Aim.Y / CellSize);
         int id = Map.Contains(cell) ? Map.BuildingAt(cell) : 0;
-        return id == 0 ? null : buildings.Find(b => b.Id == id && b.Owner != p.Owner);
+        return id == 0 ? null : buildings.Find(b => b.Id == id && !AreAllies(b.Owner, p.Owner));
     }
 
     /// <summary>Integer square root, rounded down.</summary>

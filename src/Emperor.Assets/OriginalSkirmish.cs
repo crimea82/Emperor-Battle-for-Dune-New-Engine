@@ -3,8 +3,11 @@ using Emperor.Sim;
 
 namespace Emperor.Assets;
 
+/// <summary>Who plays. Sides of the same team are allies.</summary>
+public sealed record Seat(House House, int Team);
+
 /// <summary>
-/// Sets up a two-player game on an original map, by default Atreides (player 0) against Harkonnen (player 1).
+/// Sets up a game on an original map, by default Atreides (player 0) against Harkonnen (player 1).
 /// Each side starts with a construction vehicle and an escort.
 /// </summary>
 public sealed class OriginalSkirmish
@@ -36,14 +39,34 @@ public sealed class OriginalSkirmish
 
     /// <param name="data">Folder with the extracted archives.</param>
     /// <param name="fullBase">Start with a working base and harvesters instead of a construction vehicle.</param>
-    /// <param name="difficulty">For the first player; the second gets the opposite.</param>
-    public static OriginalSkirmish Create(string data, string mapId, bool fullBase = false, int techLevel = World.MaxTechLevel, House? first = null, House? second = null, Difficulty difficulty = Difficulty.Normal)
+    /// <param name="difficulty">For the first player and allies; the others get the opposite.</param>
+    public static OriginalSkirmish Create(string data, string mapId, bool fullBase = false, int techLevel = World.MaxTechLevel, House? first = null, House? second = null, Difficulty difficulty = Difficulty.Normal) =>
+        Create(data, mapId, [new(first ?? House.Atreides, 0), new(second ?? House.Harkonnen, 1)], fullBase, techLevel, difficulty);
+
+    /// <summary>How many can play on a map.</summary>
+    public static int Room(string data, string mapId) => Maps(data).TryGetValue(mapId, out string? folder) ? MapFile.Parse(File.ReadAllBytes(Path.Combine(folder, "test.xbf"))).StartPositions.Count : 0;
+
+    /// <summary>The first player gets the first place, allies the ones close to it, and enemies those far away.</summary>
+    private static List<Cell> Places(List<Cell> all, IReadOnlyList<Seat> sides)
+    {
+        static int Between(Cell a, Cell b) => (a.X - b.X) * (a.X - b.X) + (a.Y - b.Y) * (a.Y - b.Y);
+        var left = all.ToList();
+        var places = new Cell[sides.Count];
+        foreach (int i in Enumerable.Range(0, sides.Count).OrderBy(i => i == 0 ? 0 : sides[i].Team == sides[0].Team ? 1 : 2))
+        {
+            places[i] = i == 0 ? left[0] : sides[i].Team == sides[0].Team ? left.MinBy(c => Between(c, places[0])) : left.MaxBy(c => Between(c, places[0]));
+            left.Remove(places[i]);
+        }
+        return places.ToList();
+    }
+
+    public static OriginalSkirmish Create(string data, string mapId, IReadOnlyList<Seat> players, bool fullBase = false, int techLevel = World.MaxTechLevel, Difficulty difficulty = Difficulty.Normal)
     {
         if (!Maps(data).TryGetValue(mapId, out string? folder)) throw new ArgumentException($"There is no map {mapId}.");
         MapFile file = MapFile.Parse(File.ReadAllBytes(Path.Combine(folder, "test.xbf")));
         RulesFile values = RulesFile.Parse(File.ReadAllText(Path.Combine(data, "MODEL0001", "Rules.txt"), Encoding.Latin1));
         // Each side has its own prices and building times.
-        OriginalRules[] sides = [new(values, difficulty), new(values, difficulty.ForComputer())];
+        OriginalRules[] sides = players.Select(p => new OriginalRules(values, p.Team == players[0].Team ? difficulty : difficulty.ForComputer())).ToArray();
 
         // Spice bytes are only ever 0 or 255 in the original maps: no spice, or a full tile.
         var grid = new GridMap(file.Width, file.Height, file.Tiles.Select(t => (Terrain)t).ToArray(),
@@ -51,15 +74,14 @@ public sealed class OriginalSkirmish
         var world = new World(grid) { Ground = sides[0].Ground(), Infantry = sides[0].Infantry(), Market = sides[0].Market() };
 
         var all = file.StartPositions.Select(p => new Cell(p.X, p.Y)).ToList();
-        if (all.Count < 2) throw new InvalidDataException($"Map {mapId} has fewer than two start positions.");
-        Cell one = all[0];
-        Cell[] starts = [one, all.MaxBy(c => (c.X - one.X) * (c.X - one.X) + (c.Y - one.Y) * (c.Y - one.Y))];
-        House[] houses = [first ?? House.Atreides, second ?? House.Harkonnen];
-        for (int i = 0; i < 2; i++)
+        if (all.Count < players.Count) throw new InvalidDataException($"Map {mapId} has only {all.Count} start positions.");
+        List<Cell> starts = Places(all, players);
+        House[] houses = players.Select(p => p.House).ToArray();
+        for (int i = 0; i < players.Count; i++)
         {
             OriginalRules rules = sides[i];
             BuildingType yard = rules.Building(houses[i].Code + "ConYard");
-            Player player = world.AddPlayer(5000, yard, techLevel);
+            Player player = world.AddPlayer(5000, yard, techLevel, players[i].Team);
             Cell? keepFree = null;
             if (fullBase)
             {

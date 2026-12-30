@@ -12,7 +12,7 @@ public sealed partial class World
 
     private void Seize(Unit unit, Building building)
     {
-        if (building.Owner == unit.Owner || building.SellingLeft > 0 || !Knows(unit.Owner, building))
+        if (AreAllies(building.Owner, unit.Owner) || building.SellingLeft > 0 || !Knows(unit.Owner, building))
         {
             Halt(unit);
             return;
@@ -35,7 +35,7 @@ public sealed partial class World
     {
         foreach (var (unit, building) in captures)
         {
-            if (!units.Contains(unit) || !buildings.Contains(building) || building.Owner == unit.Owner) continue;
+            if (!units.Contains(unit) || !buildings.Contains(building) || AreAllies(building.Owner, unit.Owner)) continue;
             ClearProduction(building); // the money goes back to whoever paid
             int from = building.Owner;
             building.Owner = unit.Owner;

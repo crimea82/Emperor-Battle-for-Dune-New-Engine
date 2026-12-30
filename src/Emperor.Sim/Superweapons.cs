@@ -103,7 +103,7 @@ public sealed partial class World
         foreach (Unit u in units)
         {
             // Carryalls are left alone: what they hold would have to go somewhere.
-            if (u.Owner == s.Owner || u.Type.Carries != Carries.Nothing || IsHeld(u) || DistanceSquared(s.Aim, u.Position) > radius * radius) continue;
+            if (AreAllies(u.Owner, s.Owner) || u.Type.Carries != Carries.Nothing || IsHeld(u) || DistanceSquared(s.Aim, u.Position) > radius * radius) continue;
             if (s.Type.Kind == StrikeKind.Madness)
             {
                 if (u.Type.Weapon == null) continue;

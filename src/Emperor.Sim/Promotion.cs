@@ -16,7 +16,7 @@ public sealed partial class World
     /// <summary>The score goes to whoever dealt the last blow; shooting your own side earns nothing.</summary>
     private void Credit(int attacker, Entity target)
     {
-        if (AllUnits.FirstOrDefault(u => u.Id == attacker) is not { } unit || unit.Owner == target.Owner) return;
+        if (AllUnits.FirstOrDefault(u => u.Id == attacker) is not { } unit || AreAllies(unit.Owner, target.Owner)) return;
         kills.Add((attacker, target is Unit u ? u.Type.Score + Inside(u).Sum(i => i.Type.Score) : ((Building)target).Type.Score));
     }
 

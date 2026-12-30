@@ -12,7 +12,7 @@ public sealed partial class World
 
     private void Sabotage(Unit unit)
     {
-        if (FindEntity(unit.AttackTarget) is not { } target || target.Owner == unit.Owner || !unit.Type.CanAttack(target) || !Knows(unit.Owner, target))
+        if (FindEntity(unit.AttackTarget) is not { } target || AreAllies(target.Owner, unit.Owner) || !unit.Type.CanAttack(target) || !Knows(unit.Owner, target))
         {
             Halt(unit);
             return;
@@ -48,7 +48,7 @@ public sealed partial class World
     /// <summary>An aircraft with a bomb goes off right above its target, so that its pilot comes down there too.</summary>
     private void FlyOver(Unit unit)
     {
-        if (FindEntity(unit.AttackTarget) is not { } target || target.Owner == unit.Owner || !unit.Type.CanAttack(target) || !Knows(unit.Owner, target))
+        if (FindEntity(unit.AttackTarget) is not { } target || AreAllies(target.Owner, unit.Owner) || !unit.Type.CanAttack(target) || !Knows(unit.Owner, target))
         {
             Halt(unit);
             return;
@@ -77,7 +77,7 @@ public sealed partial class World
             if (--man.RetryIn > 0) continue;
             Entity? target = FindEntity(man.AttackTarget);
             if (!Map.CanPass(man.Cell, man.Type.MoveClass) && OccupantAt(man.Cell) == 0 &&
-                buildings.Find(b => b.Id == Map.BuildingAt(man.Cell)) is { } below && below.Owner != man.Owner) target = below;
+                buildings.Find(b => b.Id == Map.BuildingAt(man.Cell)) is { } below && !AreAllies(below.Owner, man.Owner)) target = below;
             else if (pathfinder.FindNearest(man.Cell, c => CanLand(man, c), MoveClass.Air) is { } way)
             {
                 if (way.Count > 0) man.Cell = way[^1];
@@ -92,7 +92,7 @@ public sealed partial class World
             Occupy(man, man.Cell);
             Halt(man);
             man.RetryIn = 0;
-            if (target != null && target.Owner != man.Owner && man.Type.CanAttack(target)) Engage(man, target, pursue: true);
+            if (target != null && !AreAllies(target.Owner, man.Owner) && man.Type.CanAttack(target)) Engage(man, target, pursue: true);
         }
     }
 

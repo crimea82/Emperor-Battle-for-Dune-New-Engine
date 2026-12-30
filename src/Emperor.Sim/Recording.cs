@@ -26,9 +26,9 @@ public sealed class Recording
     }
 
     /// <summary>Plays a fresh world up to a tick. False as soon as it turns out differently from what was recorded.</summary>
-    /// <param name="computer">Also fresh; left out if nobody played against the person.</param>
+    /// <param name="computers">Also fresh; empty if nobody played against the person.</param>
     /// <param name="progress">Gets the tick reached, now and then.</param>
-    public bool Replay(World world, ComputerPlayer? computer, int until, Action<int>? progress = null)
+    public bool Replay(World world, IReadOnlyList<ComputerPlayer> computers, int until, Action<int>? progress = null)
     {
         int turn = 0, check = 0;
         while (true)
@@ -41,7 +41,7 @@ public sealed class Recording
             if (world.Tick >= until) return turn == Turns.Count && check == Checks.Count;
             var commands = new List<Command>();
             if (turn < Turns.Count && Turns[turn].Tick == world.Tick) commands.AddRange(Turns[turn++].Commands);
-            if (computer != null) commands.AddRange(computer.Think(world));
+            foreach (ComputerPlayer computer in computers) commands.AddRange(computer.Think(world));
             world.Step(commands);
         }
     }

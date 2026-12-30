@@ -141,6 +141,9 @@ Values come from the original `Rules.txt` wherever it has them. Where it is sile
   the view as to the range of weapons, it is updated every 5 ticks, a building that was seen once stays on show and can be attacked, and what happens out of sight is not
   heard. A remembered building disappears when it is gone, even if nobody saw that. Spice and the way through unexplored ground are known to
   harvesters and path finding, and spice changes show on explored ground. The built-in map is always in view.
+- More than two players: as many as the map has start positions. Our choices: allies start close to each other and enemies far away, allies share what they see but no money or
+  production, whoever has a house that is taken gets another colour, and the player loses when their own side is beaten, even if allies are left. A computer takes on the closest
+  enemy first and deals with the others only when they come to its base.
 - The computer opponent has the same sight as the player for the first 3000 ticks and then sees everything except for hidden units: the original's
   `ai.ini` has `TicksUntilAISeesIntoShroud`.
 - Difficulty: the rules give each level a percentage for prices and building times (easy 50% and 75%, hard 125% both). Comments there say that the computer

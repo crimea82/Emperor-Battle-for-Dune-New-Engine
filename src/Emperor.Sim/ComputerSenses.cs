@@ -107,4 +107,16 @@ public sealed partial class ComputerPlayer
         if (pathfinder.FindNearest(unit.PathStart, c => DistanceSquared(c, target) <= range * range, unit.Type.MoveClass) != null) return null;
         return walls.MinBy(b => (DistanceSquared(unit.Cell, b), b.Id));
     }
+
+    private int rival = -1;
+
+    /// <summary>With several enemies it takes on one after the other, the closest first. The rest only count while they are at the door.</summary>
+    private void ChooseRival(World world, List<Entity> enemies)
+    {
+        if (enemies.Exists(e => e.Owner == rival) && !world.IsBeaten(rival)) return;
+        Entity? home = (Entity?)world.Buildings.FirstOrDefault(b => b.Owner == player) ?? world.Units.FirstOrDefault(u => u.Owner == player);
+        if (home == null || enemies.Count == 0) return;
+        Cell from = Middle(home);
+        rival = enemies.MinBy(e => (world.IsBeaten(e.Owner) ? 1 : 0, e is Building ? 0 : 1, DistanceSquared(from, e), e.Id))!.Owner;
+    }
 }

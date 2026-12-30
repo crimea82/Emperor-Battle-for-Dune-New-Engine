@@ -60,12 +60,19 @@ public sealed partial class World
     // ---- Setup ----
 
     /// <param name="yard">What the player's construction vehicles become.</param>
-    public Player AddPlayer(long credits = 0, BuildingType? yard = null, int techLevel = MaxTechLevel)
+    /// <param name="team">Alone if left out, unless somebody else takes a team of this number.</param>
+    public Player AddPlayer(long credits = 0, BuildingType? yard = null, int techLevel = MaxTechLevel, int? team = null)
     {
-        var player = new Player { Id = players.Count, Credits = credits, Yard = yard, TechLevel = techLevel };
+        var player = new Player { Id = players.Count, Team = team ?? players.Count, Credits = credits, Yard = yard, TechLevel = techLevel };
         players.Add(player);
         return player;
     }
+
+    /// <summary>They do not shoot at each other and share what they see. Goes for a player and himself too, but for nobody and the worms.</summary>
+    public bool AreAllies(int one, int other) => one == other || (one >= 0 && other >= 0 && players[one].Team == players[other].Team);
+
+    /// <summary>Whether all enemies of a player are beaten.</summary>
+    public bool HasWon(int player) => players.Exists(p => !AreAllies(p.Id, player)) && players.TrueForAll(p => AreAllies(p.Id, player) || IsBeaten(p.Id));
 
     public Unit AddUnit(Player owner, UnitType type, Cell cell)
     {
@@ -280,7 +287,7 @@ public sealed partial class World
                 SetCourse(unit, Activity.Moving, move.Goal, path);
                 break;
             case AttackCommand attack:
-                if (FindEntity(attack.Target) is not { } target || target.Owner == unit.Owner || !unit.Type.CanAttack(target) || !Knows(unit.Owner, target)) return;
+                if (FindEntity(attack.Target) is not { } target || AreAllies(target.Owner, unit.Owner) || !unit.Type.CanAttack(target) || !Knows(unit.Owner, target)) return;
                 Halt(unit);
                 unit.AutoHarvest = false;
                 Engage(unit, target, pursue: true);
@@ -712,7 +719,7 @@ public sealed partial class World
             return;
         }
         (int, int) at = Centre(turret);
-        if (FindEntity(turret.AttackTarget) is not { } target || target.Owner == turret.Owner || !weapon.CanHit(target) || !Reaches(turret, at, target, weapon) || !CanSee(turret.Owner, target))
+        if (FindEntity(turret.AttackTarget) is not { } target || AreAllies(target.Owner, turret.Owner) || !weapon.CanHit(target) || !Reaches(turret, at, target, weapon) || !CanSee(turret.Owner, target))
         {
             turret.AttackTarget = 0;
             if ((Tick + turret.Id) % GuardInterval != 0 || NearestEnemyInRange(turret, at, weapon) is not { } enemy) return;
@@ -748,7 +755,7 @@ public sealed partial class World
     /// <summary>Runs in mid-step too, so that a pursuer reacts to its target instead of finishing a stale path.</summary>
     private void Attack(Unit unit)
     {
-        if (FindEntity(unit.AttackTarget) is not { } target || (target.Owner == unit.Owner && !IsMad(unit)) || unit.Type.WeaponFor(target) is not { } weapon || !Knows(unit.Owner, target))
+        if (FindEntity(unit.AttackTarget) is not { } target || (AreAllies(target.Owner, unit.Owner) && !IsMad(unit)) || unit.Type.WeaponFor(target) is not { } weapon || !Knows(unit.Owner, target))
         {
             Halt(unit);
             return;
@@ -863,7 +870,7 @@ public sealed partial class World
             long bestDistance = long.MaxValue;
             foreach (Entity e in candidates)
             {
-                if (e.Owner == owner || !weapon.CanHit(e) || e is Building { Type.IsWall: true } || (e is Building && shooter is Unit { Type.Captures: true })) continue;
+                if (AreAllies(e.Owner, owner) || !weapon.CanHit(e) || e is Building { Type.IsWall: true } || (e is Building && shooter is Unit { Type.Captures: true })) continue;
                 long distance = DistanceSquared(from, e);
                 if (distance >= bestDistance) continue;
                 long reach = ReachOf(shooter, from, e, weapon);

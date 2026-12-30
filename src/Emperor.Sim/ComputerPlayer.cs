@@ -49,7 +49,9 @@ public sealed partial class ComputerPlayer
     {
         var orders = new List<Command>();
         if (world.Tick % settings.ThinkInterval != 0) return orders;
-        var enemies = world.Units.Cast<Entity>().Concat(world.Buildings).Where(e => e.Owner != player && e is not Building { Type.IsWall: true } && world.CanSee(player, e)).ToList();
+        var enemies = world.Units.Cast<Entity>().Concat(world.Buildings).Where(e => !world.AreAllies(e.Owner, player) && e is not Building { Type.IsWall: true } && world.CanSee(player, e)).ToList();
+        ChooseRival(world, enemies);
+        enemies.RemoveAll(e => e.Owner != rival && !(e is Unit u && IsThreat(world, u)));
         long reserved = Construct(world, enemies, orders);
         reserved += Invest(world, enemies, orders, reserved);
         Train(world, enemies, orders, reserved);
