@@ -37,6 +37,7 @@ public sealed partial class World
     /// <summary>Half a tile inside the edge of a building, so that shots visibly reach it.</summary>
     private static (int X, int Y) AimAt((int X, int Y) from, Entity target)
     {
+        if (target is Worm w) return w.Position;
         if (target is not Building b) return ((Unit)target).Position;
         int half = CellSize / 2;
         return (Math.Clamp(from.X, b.Origin.X * CellSize + half, (b.Origin.X + b.Type.Width) * CellSize - half),
@@ -70,7 +71,7 @@ public sealed partial class World
         if (victim != null) hits.Add((victim.Id, weapon.DamageTo(victim.Armour), attacker));
         if (victim is Unit target && CanDeviate(weapon, target)) gassed.Add((target, owner, weapon.DeviateTicks));
         if (weapon.BlastRadius == 0) return;
-        foreach (Entity e in units.Cast<Entity>().Concat(buildings))
+        foreach (Entity e in units.Cast<Entity>().Concat(buildings).Concat(worms.Where(w => w.CanBeHit)))
         {
             if (e == victim || e.Id == attacker || !weapon.CanHit(e)) continue;
             long distance = DistanceSquared(at, e);

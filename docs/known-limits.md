@@ -3,6 +3,11 @@
 Values come from the original `Rules.txt` wherever it has them. Where it is silent we had to choose, and this list says so.
 
 - Speed: 25 ticks per second. The original files do not say so, but most of their comments that give a time both ways fit it; two fit 20.
+- Sandworms: how often they come, how long the surface worm stays, how far it feels units, its speed, health and bite and how much worms like each unit are
+  the rules' values. Our choices, as nothing explains them: a worm comes only if somebody is on the sand, near one of those units, picked by how much worms
+  like them; the sign shows for 75 ticks; those that burst out from below bite once, after 70 ticks, and swallow everything worms like within 1.5 tiles
+  (every fourth is a big one: 3 tiles), whatever its health; only the surface worm can be shot at, it leaves instead of dying,
+  and units attack it on their own. The computer does not avoid worms. Worm riders and thumpers are missing, and so are dust and flying sand.
 - Turrets that turn all the way round in the rules (APC, Mongoose, air defence drones, Gunship, all gun turrets) turn at the original's speed and
   fire once they point at the target. We take `TurretYRotationAngle` for degrees per tick; the tolerance of 5 degrees is ours. The other
   vehicles turn as a whole, at once. Barrels do not go up and down, and second weapons do not turn.

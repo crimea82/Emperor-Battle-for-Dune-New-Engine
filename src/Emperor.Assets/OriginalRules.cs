@@ -56,8 +56,16 @@ public sealed class OriginalRules(RulesFile rules, Difficulty level = Difficulty
             DeathBlast: saboteur && rules.Text(name, "ExplosionType") is { } blast ? BombOf(blast) : null,
             Pilot: eye ? PilotOf(name) : null,
             HidesWhenStill: rules.Flag(name, "StealthedWhenStill") == true, DetectionRange: DetectionOf(name),
-            Spared: rules.Flag(name, "ExcludeFromSkirmishLose") == true, SightRange: SightOf(name));
+            Spared: rules.Flag(name, "ExcludeFromSkirmishLose") == true, SightRange: SightOf(name),
+            TastyToWorms: rules.Flag(name, "TastyToWorms") == true, WormAttraction: Whole(name, "WormAttraction"));
     }
+
+    /// <summary>Null if the rules have none. The surface worm bites with the gun that they give it.</summary>
+    public WormRules? Worms() => !rules.Has("SurfaceWorm") || WeaponsOf("SurfaceWorm").FirstOrDefault() is not { } bite ? null : new WormRules(
+        Whole("General", "MaximumSurfaceWorms"), Math.Max(1, Whole("General", "ChanceOfSurfaceWorm")), Math.Max(1, Whole("General", "ChanceOfVerticalWorm")),
+        Whole("General", "SurfaceWormMinLife"), Whole("General", "SurfaceWormMaxLife"), Whole("General", "SurfaceWormDisappearHealth"),
+        Whole("General", "MinimumTicksWormCanAppear"), Whole("General", "WormAttractionRadius"), SightOf("SurfaceWorm"),
+        ToSim(rules.Number("SurfaceWorm", "Speed")), Whole("SurfaceWorm", "Health"), bite);
 
     /// <summary>What goes off where it is instead of being fired. It carries the bullet's own name, as there is no gun.</summary>
     private Weapon? BombOf(string bullet) =>

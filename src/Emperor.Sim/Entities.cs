@@ -25,6 +25,7 @@ namespace Emperor.Sim;
 /// <param name="HidesWhenStill">Enemies cannot see it while it stands still.</param>
 /// <param name="DetectionRange">How far away it finds hidden enemies.</param>
 /// <param name="Spared">A player with nothing else left is beaten. Goes for all aircraft anyway.</param>
+/// <param name="WormAttraction">The higher, the sooner a worm goes for it.</param>
 /// <param name="SightRange">How far it sees, in tiles.</param>
 /// <param name="SpiceCapacity">Zero for anything that is not a harvester.</param>
 public sealed record UnitType(string Name, MoveClass MoveClass, int Speed,
@@ -37,7 +38,8 @@ public sealed record UnitType(string Name, MoveClass MoveClass, int Speed,
     int MaxShield = 0, int ShieldRepair = 0, int SelfRepair = 0, bool CanBeDeviated = true,
     int Score = 0, int DamageTaken = 100, IReadOnlyList<Promotion>? Promotions = null,
     Weapon? Bomb = null, Weapon? DeathBlast = null, UnitType? Pilot = null,
-    bool HidesWhenStill = false, int DetectionRange = 0, bool Spared = false, int SightRange = 6)
+    bool HidesWhenStill = false, int DetectionRange = 0, bool Spared = false, int SightRange = 6,
+    bool TastyToWorms = false, int WormAttraction = 0)
 {
     /// <summary>This type with everything that its first promotions bring.</summary>
     public UnitType AtLevel(int level)
@@ -253,6 +255,8 @@ public sealed class Unit : Entity
     internal int ThreatenedUntil { get; set; }
     /// <summary>One whose bomb went off in this tick. It is dead before it ends, so this is not part of the state.</summary>
     public bool Detonated { get; internal set; }
+    /// <summary>Gone without a trace in this tick; not part of the state either.</summary>
+    public bool Swallowed { get; internal set; }
     /// <summary>What to attack again once rearmed, 0 = nothing.</summary>
     internal int ResumeTarget { get; set; }
 

@@ -111,6 +111,8 @@ if (args is ["skirmish", var game, ..])
             var match = OriginalSkirmish.Create(game, id, techLevel: tech, first: houses[0], second: houses[1], difficulty: difficulty);
             World world = match.World;
             foreach (Player p in world.Players) world.SetSight(p, Sight.Fog, OriginalSkirmish.ComputerSeesAllFrom); // as in the game
+            if (match.Worms is { } worms) world.SetWorms(worms, seed: 1);
+            int signs = 0, eaten = 0;
             var players = new[] { new ComputerPlayer(0, OriginalSkirmish.Computer), new ComputerPlayer(1, OriginalSkirmish.Computer) };
             bool Alive(int p) => !world.IsBeaten(p);
             var earned = new long[2];
@@ -130,6 +132,8 @@ if (args is ["skirmish", var game, ..])
                 if (took > 50) slow++;
                 for (int p = 0; p < 2; p++) earned[p] += Math.Max(0, world.Players[p].Credits - before[p]);
                 shots += world.Events.OfType<ShotFired>().Count();
+                signs += world.Events.OfType<WormSign>().Count();
+                eaten += world.Events.OfType<Destroyed>().Count(d => d.Entity is Unit u && world.Events.OfType<WormBite>().Any(b => b.Unit == u));
                 turned += world.Events.OfType<ChangedSides>().Count(c => c.Unit.IsDeviated);
                 foreach (Promoted p in world.Events.OfType<Promoted>()) ranks[p.Unit.Home, p.Unit.Level]++;
                 foreach (Destroyed d in world.Events.OfType<Destroyed>()) if (d.Entity is Unit { Detonated: true, Type.Pilot: not null }) drops[d.Entity.Owner]++;
@@ -143,7 +147,7 @@ if (args is ["skirmish", var game, ..])
             string result = !Alive(1) ? houses[0].Name + " win" : !Alive(0) ? houses[1].Name + " win" : "no winner";
             bool ok = earned.All(e => e > 0) && shots > 0;
             if (!ok) trouble++;
-            Console.WriteLine($"{(ok ? "ok  " : "ODD ")} {id,-4} {world.Map.Width}x{world.Map.Height} {result} at {world.Tick / OriginalRules.TicksPerSecond / 60.0:F1} min, income {earned[0]}/{earned[1]}, waves {players[0].Waves}/{players[1].Waves}, up to {most} units, {turned} deviated, {drops[0]}/{drops[1]} Eyes in the Sky, promoted {ranks[0, 1]}+{ranks[0, 2]}+{ranks[0, 3]}/{ranks[1, 1]}+{ranks[1, 2]}+{ranks[1, 3]}, {string.Join('/', built.Select(b => b.Count))} kinds of buildings, {string.Join('/', upgraded.Select(b => b.Count))} upgraded, starport {string.Join('/', built.Select(b => b.Any(n => n.EndsWith("Starport")) ? "yes" : "no"))}, {clock.Elapsed.TotalMilliseconds / world.Tick:F2} ms per tick, worst {worst:F0}, {slow} over 50 ms");
+            Console.WriteLine($"{(ok ? "ok  " : "ODD ")} {id,-4} {world.Map.Width}x{world.Map.Height} {result} at {world.Tick / OriginalRules.TicksPerSecond / 60.0:F1} min, income {earned[0]}/{earned[1]}, waves {players[0].Waves}/{players[1].Waves}, up to {most} units, {turned} deviated, {drops[0]}/{drops[1]} Eyes in the Sky, {signs} worms took {eaten} units, promoted {ranks[0, 1]}+{ranks[0, 2]}+{ranks[0, 3]}/{ranks[1, 1]}+{ranks[1, 2]}+{ranks[1, 3]}, {string.Join('/', built.Select(b => b.Count))} kinds of buildings, {string.Join('/', upgraded.Select(b => b.Count))} upgraded, starport {string.Join('/', built.Select(b => b.Any(n => n.EndsWith("Starport")) ? "yes" : "no"))}, {clock.Elapsed.TotalMilliseconds / world.Tick:F2} ms per tick, worst {worst:F0}, {slow} over 50 ms");
         }
         catch (Exception e) when (e is InvalidDataException or InvalidOperationException)
         {

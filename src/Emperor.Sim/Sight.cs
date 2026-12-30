@@ -48,6 +48,7 @@ public sealed partial class World
     private bool IsInView(int player, Entity e) => Limits(player) is not { } v || (e switch
     {
         Unit u => v.Visible[Map.Index(u.Cell)],
+        Worm w => v.Visible[Map.Index(w.Cell)],
         Building b => Footprint(b.Type, b.Origin).Any(c => v.Visible[Map.Index(c)]),
         _ => true,
     });

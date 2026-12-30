@@ -168,6 +168,7 @@ public sealed partial class World
             if (building.Type.Weapon != null) Defend(building);
         }
         PackYards();
+        StirWorms();
         FlyProjectiles();
         ApplyHits();
         Deviate();
@@ -768,7 +769,7 @@ public sealed partial class World
                 shielded.Shield -= absorbed;
                 events.Add(new ShieldHit(shielded, absorbed));
             }
-            target.Health = Math.Max(0, target.Health - (damage - absorbed));
+            target.Health = Math.Max(target is Worm ? 1 : 0, target.Health - (damage - absorbed)); // a worm goes away before it dies
             if (target.Health == 0) Credit(attacker, target);
             if (target is Unit { Type.IsHarvester: true } harvester) harvester.ThreatenedUntil = Tick + ThreatTicks;
         }
@@ -781,7 +782,7 @@ public sealed partial class World
             if (unit.NextCell is { } next) Vacate(unit, next);
             events.Add(new Destroyed(unit));
             if (unit.Load != null) events.Add(new Destroyed(unit.Load));
-            if (unit.Type.DeathBlast is { } blast && !unit.Detonated) LayBomb(unit, blast, null); // lands in the next tick
+            if (unit.Type.DeathBlast is { } blast && !unit.Detonated && !unit.Swallowed) LayBomb(unit, blast, null); // lands in the next tick
         }
         foreach (Building building in buildings)
         {
@@ -813,7 +814,7 @@ public sealed partial class World
         }
         // Turning harvesters again and again would only keep everybody else from shooting them.
         if (weapon.DeviateTicks > 0) return Closest(units.Where(u => u.Type.Weapon != null && CanDeviate(weapon, u))) ?? Closest(units.Where(u => !CanDeviate(weapon, u))) ?? Closest(buildings);
-        return Closest(units) ?? Closest(buildings);
+        return Closest(units) ?? Closest(worms.Where(w => w.CanBeHit)) ?? Closest(buildings);
     }
 
     private static bool InRange((int X, int Y) from, Entity target, int range) =>
@@ -837,12 +838,13 @@ public sealed partial class World
     private static (int X, int Y) NearestPoint((int X, int Y) from, Entity target) => target switch
     {
         Unit u => u.Position,
+        Worm w => w.Position,
         Building b => (Math.Clamp(from.X, b.Origin.X * CellSize, (b.Origin.X + b.Type.Width) * CellSize),
                        Math.Clamp(from.Y, b.Origin.Y * CellSize, (b.Origin.Y + b.Type.Height) * CellSize)),
         _ => throw new ArgumentException("Unknown entity."),
     };
 
-    private Entity? FindEntity(int id) => (Entity?)units.Find(u => u.Id == id) ?? buildings.Find(b => b.Id == id);
+    private Entity? FindEntity(int id) => (Entity?)units.Find(u => u.Id == id) ?? (Entity?)buildings.Find(b => b.Id == id) ?? worms.Find(w => w.Id == id && w.CanBeHit);
 
     // ---- Helpers ----
 
@@ -959,6 +961,13 @@ public sealed partial class World
         foreach (Unit u in units) AddUnit(u);
         Add(falling.Count);
         foreach (Unit u in falling) AddUnit(u);
+        Add(unchecked((long)chance));
+        foreach (Worm w in worms)
+        {
+            Add(w.Id); Add((long)w.Kind); Add((long)w.Phase); Add(w.PhaseTicks); Add(w.LifeLeft); Add(w.Health); Add(w.Prey); Add(w.Reload); Add(w.RetryIn); Add(w.Progress);
+            AddCell(w.Cell); AddCell(w.NextCell);
+            foreach (Cell c in w.Path) AddCell(c);
+        }
         foreach (Projectile p in projectiles)
         {
             Add(p.Id); Add(p.Owner); Add(p.Attacker); Add(p.Target); Add(p.Travelled);

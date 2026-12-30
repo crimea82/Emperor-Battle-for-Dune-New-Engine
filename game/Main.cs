@@ -17,6 +17,8 @@ public partial class Main : Node3D
     private const float ClickPixels = 6f;
 
     private readonly Dictionary<int, EntityView> views = new();
+    private readonly Dictionary<int, WormView> worms = new();
+    public IReadOnlyDictionary<int, WormView> WormViews => worms;
     private readonly Dictionary<int, ShotView> shots = new();
     private readonly List<ShotView> spent = new();
     /// <summary>Shots in the air, for tests.</summary>
@@ -49,6 +51,8 @@ public partial class Main : Node3D
     public Difficulty Difficulty { get; private set; } = Difficulty.Normal;
     /// <summary>Original maps: what the player gets to see.</summary>
     public Sight Sight { get; private set; } = Sight.All;
+    /// <summary>Whether sandworms come on their own.</summary>
+    public bool Worms { get; private set; }
     /// <summary>Original maps: who plays, by player number.</summary>
     public IReadOnlyList<House> Houses { get; private set; } = [House.Atreides, House.Harkonnen];
     public NewGameMenu Menu { get; } = new();
@@ -156,12 +160,13 @@ public partial class Main : Node3D
             GetTree().Quit(1);
         }
         House mine = Side("--house=", House.Atreides);
-        Load(wanted, OS.GetCmdlineUserArgs().Contains("--base"), tech, mine, Side("--enemy=", mine == House.Harkonnen ? House.Atreides : House.Harkonnen), difficulty, sight);
+        bool worms = test == null && !OS.GetCmdlineUserArgs().Contains("--no-worms");
+        Load(wanted, OS.GetCmdlineUserArgs().Contains("--base"), tech, mine, Side("--enemy=", mine == House.Harkonnen ? House.Atreides : House.Harkonnen), difficulty, sight, worms);
         if (wanted != BuiltIn && options.All(a => a is "--window" or "--fullscreen")) Menu.Open();
         if (test != null) AddChild(new SelfTest(this, test, Option("--parts=")?.Split(',')));
     }
 
-    public void Load(string mapId, bool fullBase = false, int techLevel = World.MaxTechLevel, House? human = null, House? enemy = null, Difficulty difficulty = Difficulty.Normal, Sight sight = Sight.All)
+    public void Load(string mapId, bool fullBase = false, int techLevel = World.MaxTechLevel, House? human = null, House? enemy = null, Difficulty difficulty = Difficulty.Normal, Sight sight = Sight.All, bool worms = false)
     {
         House[] houses = [human ?? House.Atreides, enemy ?? House.Harkonnen];
         if (!houses.SequenceEqual(Houses)) models = null; // its textures have the colours of the old ones
@@ -170,6 +175,7 @@ public partial class Main : Node3D
         TechLevel = techLevel;
         Difficulty = difficulty;
         Sight = sight;
+        Worms = worms;
         FullBase = fullBase;
         MapId = mapId;
         Restart();
@@ -188,6 +194,7 @@ public partial class Main : Node3D
         upgraded.Clear();
         foreach (Node child in scene.GetChildren()) child.QueueFree();
         views.Clear();
+        this.worms.Clear();
         shots.Clear();
         spent.Clear();
         selection.Clear();
@@ -220,6 +227,8 @@ public partial class Main : Node3D
             World = game.World;
             World.SetSight(World.Players[Scenario.Human], Sight);
             World.SetSight(World.Players[Scenario.Enemy], Sight, OriginalSkirmish.ComputerSeesAllFrom);
+            if (Worms && game.Worms is { } rules) World.SetWorms(rules, (ulong)System.Random.Shared.NextInt64());
+            WormRules = game.Worms;
             Heights = new HeightField(World.Map.Width, World.Map.Height, game.Map.Heights);
             Opponent = new ComputerPlayer(Scenario.Enemy, OriginalSkirmish.Computer);
             start = game.Starts[Scenario.Human];
@@ -261,6 +270,9 @@ public partial class Main : Node3D
         static Color ToColour(System.Numerics.Vector3 c) => new(c.X / 255f, c.Y / 255f, c.Z / 255f);
     }
 
+    /// <summary>The original's, also when no worms come on their own.</summary>
+    public WormRules? WormRules { get; private set; }
+
     // ---- Simulation and drawing ----
 
     public override void _Process(double delta)
@@ -283,9 +295,10 @@ public partial class Main : Node3D
         foreach (EntityView view in views.Values)
         {
             Vector3? lookAt = view.Entity is Unit { AttackTarget: not 0 } u && views.TryGetValue(u.AttackTarget, out var target)
-                ? target.Position : null;
+                ? target.Position : view.Entity is Unit { AttackTarget: not 0 } hunter && worms.TryGetValue(hunter.AttackTarget, out var beast) ? beast.Position : null;
             view.Draw(alpha, halted ? 0 : (float)(delta * Speed), lookAt);
         }
+        foreach (WormView worm in worms.Values) worm.Draw(alpha, halted ? 0 : delta * Speed);
         foreach (ShotView shot in shots.Values.Concat(spent)) shot.Draw(alpha, halted ? 0 : delta * Speed);
         spent.RemoveAll(s => s.IsQueuedForDeletion());
     }
@@ -299,22 +312,23 @@ public partial class Main : Node3D
             if ((u.Load?.Id ?? u.Passenger) is not 0 and var held && views.TryGetValue(held, out var below)) views[u.Id].Hang = below.Top;
         foreach (EntityView view in views.Values.Where(v => v.Carrier == null)) view.Ticked();
         foreach (EntityView view in views.Values.Where(v => v.Carrier != null)) view.Ticked(); // these follow the others
+        foreach (WormView worm in worms.Values) worm.Ticked();
         // Events come first: they may name entities that are about to lose their view.
         foreach (SimEvent e in World.Events)
         {
-            if (e is ShotFired shot && views.TryGetValue(shot.Attacker, out var from) && views.TryGetValue(shot.Target, out var to))
+            if (e is ShotFired shot && views.TryGetValue(shot.Attacker, out var from) && (views.TryGetValue(shot.Target, out var to) | worms.TryGetValue(shot.Target, out var struck)))
             {
                 ShotCount++;
                 from.Fired();
                 Weapon weapon = (from.Entity is Unit u ? (shot.Second ? u.Type.Second : u.Type.Weapon) : ((Building)from.Entity).Type.Weapon)!;
-                Vector3 muzzle = from.Muzzle(shot.Second), towards = to.Middle;
+                Vector3 muzzle = from.Muzzle(shot.Second), towards = to?.Middle ?? struck!.Middle;
                 if (sounds != null && DrawnWeapons && models!.GunSound(weapon.Name, sounds.Has) is { } bang)
                 {
                     if (from.Model != null && !shot.Second) from.Model.QuietFire = true;
                     Noise(bang, muzzle);
                 }
-                if (to.Entity is Building { Owner: Scenario.Human }) sounds?.Say("BaseUnderAttack", warning: true);
-                else if (to.Entity is Unit { Owner: Scenario.Human, Type.IsHarvester: true }) sounds?.Say("HarvesterUnderAttack", warning: true);
+                if (to?.Entity is Building { Owner: Scenario.Human }) sounds?.Say("BaseUnderAttack", warning: true);
+                else if (to?.Entity is Unit { Owner: Scenario.Human, Type.IsHarvester: true }) sounds?.Say("HarvesterUnderAttack", warning: true);
                 if (DrawnWeapons && models!.MuzzleFlash(weapon.Name) is { } flash) Flash(flash, muzzle, towards - muzzle, Math.Min(1, MaxFlash / flash.LargestSize(models)));
                 if (weapon.Speed > 0 && DrawnWeapons)
                 {
@@ -331,7 +345,7 @@ public partial class Main : Node3D
                 else
                 {
                     if (InView(muzzle) || InView(towards)) overlay.AddShot(muzzle, towards);
-                    if (DrawnWeapons) Hit(weapon, to.Surface(muzzle));
+                    if (DrawnWeapons) Hit(weapon, to?.Surface(muzzle) ?? towards);
                 }
             }
             else if (e is ChangedSides { Unit: var turned })
@@ -347,6 +361,15 @@ public partial class Main : Node3D
             {
                 if (views.TryGetValue(sneak.Id, out var shadow)) Noise(sneak.IsHidden ? "Stealth" : "UnStealth", shadow.Middle);
             }
+            else if (e is WormSign { Worm: var coming })
+            {
+                if (InView(Heights.OnGround(coming.Cell.X + 0.5f, coming.Cell.Y + 0.5f))) sounds?.Say("WormSign", warning: true);
+            }
+            else if (e is WormBite bite)
+            {
+                if (worms.TryGetValue(bite.Worm.Id, out var jaws)) jaws.Bite();
+                if (bite.Unit.Owner == Scenario.Human) sounds?.Say("WormAttack", warning: true);
+            }
             else if (e is ShieldHit { Unit: var shielded })
             {
                 if (views.TryGetValue(shielded.Id, out var bubble)) bubble.FlashShield();
@@ -354,6 +377,7 @@ public partial class Main : Node3D
             else if (e is Impact impact)
             {
                 Vector3 at = views.TryGetValue(impact.Victim, out var victim) ? victim.Middle
+                    : worms.TryGetValue(impact.Victim, out var worm) ? worm.Middle
                     : Heights.OnGround(impact.Projectile.Aim.X / (float)World.CellSize, impact.Projectile.Aim.Y / (float)World.CellSize);
                 if (shots.Remove(impact.Projectile.Id, out ShotView? landed))
                 {
@@ -375,6 +399,7 @@ public partial class Main : Node3D
                 if (destroyed.Entity is Unit { Detonated: true, Type.Pilot: not null }) Noise("EyeInTheSkyDeploy", view.Middle);
                 bool intended = World.Events.Any(i => i is Impact { Projectile: { Weapon.Speed: 0 } bomb } && bomb.Attacker == destroyed.Entity.Id);
                 if (!intended && (destroyed.Entity is Unit gone ? gone.Home : destroyed.Entity.Owner) == Scenario.Human) sounds?.Say(destroyed.Entity is Unit ? "UnitLost" : "BuildingLost");
+                if (destroyed.Entity is Unit { Swallowed: true }) continue; // down with it, no wreck and no fireball
                 view.Visible = InView(view.Position); // even if it died in hiding
                 double dying = view.Die();
                 if (dying > 0)
@@ -402,6 +427,7 @@ public partial class Main : Node3D
                 }
             }
         }
+        SyncWorms();
         SyncShots();
         SyncViews();
         ShowWhatIsSeen();
@@ -447,12 +473,30 @@ public partial class Main : Node3D
                 shots[p.Id] = view = new ShotView(p, Heights, start, models!, models!.Shot(p.Weapon.Name));
                 scene.AddChild(view);
             }
-            view.Ticked(views.TryGetValue(p.Target, out var target) ? target.Middle : null);
+            view.Ticked(views.TryGetValue(p.Target, out var target) ? target.Middle : worms.TryGetValue(p.Target, out var worm) ? worm.Middle : null);
             view.Visible = World.IsVisible(Scenario.Human, new Cell(p.Position.X / World.CellSize, p.Position.Y / World.CellSize));
         }
         muzzles.Clear();
     }
 
+    private void SyncWorms()
+    {
+        foreach (Worm worm in World.Worms)
+        {
+            if (!worms.TryGetValue(worm.Id, out WormView? view)) scene.AddChild(worms[worm.Id] = view = new WormView(worm, Heights, DrawnWeapons ? models : null));
+            view.Visible = World.CanSee(Scenario.Human, worm);
+            // The signs grow until it comes.
+            if (worm.Phase == WormPhase.Sign && worm.PhaseTicks % SignTicks == 1 && DrawnWeapons)
+                Flash(models!.WormSign(worm.Kind == WormKind.Big ? 3 : Math.Max(0, 2 - worm.PhaseTicks / SignTicks)), Heights.OnGround(worm.Position.X / (float)World.CellSize, worm.Position.Y / (float)World.CellSize) + Vector3.Up * 0.1f);
+        }
+        foreach (int id in worms.Keys.Where(id => World.Worms.All(w => w.Id != id)).ToList())
+        {
+            worms[id].QueueFree();
+            worms.Remove(id);
+        }
+    }
+
+    private const int SignTicks = 25; // the length of the original's lightning
     private const float MaxFlash = 1.3f; // tiles; the Devastator's would hide it
     private const float HitScale = 3; // our choice: the originals are tiny, as they came with particles
 
@@ -867,6 +911,8 @@ public partial class Main : Node3D
             best = view.Entity;
             closest = distance;
         }
+        foreach (WormView view in worms.Values)
+            if (best == null && view.Visible && view.Worm.CanBeHit && !Camera.IsPositionBehind(view.Position) && Camera.UnprojectPosition(view.Middle).DistanceTo(screen) <= Math.Max(14f, 1.5f * tile)) best = view.Worm;
         if (best != null || CellAt(screen) is not { } cell) return best;
         int id = World.Map.BuildingAt(cell);
         return World.Buildings.FirstOrDefault(b => b.Id == id && World.Knows(Scenario.Human, b));

@@ -15,6 +15,8 @@ public sealed class OriginalSkirmish
     public required string Folder { get; init; }
     public required string Name { get; init; }
     public required IReadOnlyList<Cell> Starts { get; init; }
+    /// <summary>For <see cref="World.SetWorms"/>, which is not done yet.</summary>
+    public WormRules? Worms { get; init; }
 
     /// <summary>Slower and with wider eyes than the built-in game's, to suit larger maps.</summary>
     public static ComputerSettings Computer { get; } =
@@ -75,7 +77,7 @@ public sealed class OriginalSkirmish
                 Place(world, player, rules.Unit(unit), starts[i], c => keepFree is not { } k ||
                     c.X < k.X || c.Y < k.Y || c.X >= k.X + yard.Width || c.Y >= k.Y + yard.Height);
         }
-        return new OriginalSkirmish { World = world, Map = file, Name = Path.GetFileName(folder), Folder = folder, Starts = starts };
+        return new OriginalSkirmish { World = world, Map = file, Name = Path.GetFileName(folder), Folder = folder, Starts = starts, Worms = sides[0].Worms() };
     }
 
     private static void Place(World world, Player player, BuildingType type, Cell near)

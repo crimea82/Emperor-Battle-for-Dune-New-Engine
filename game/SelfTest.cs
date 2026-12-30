@@ -17,7 +17,7 @@ public partial class SelfTest : Node
     private readonly string[]? parts;
     private int checks;
 
-    /// <param name="parts">Which to run: builtin, original, construction, aircraft, carryalls, mending, damage, shots, sound, houses, shields, deviator, promotions, saboteur, eye, stealth, sight, screen. All when left out; separate runs can go side by side.</param>
+    /// <param name="parts">Which to run: builtin, original, construction, aircraft, carryalls, mending, damage, shots, sound, houses, shields, deviator, promotions, saboteur, eye, stealth, sight, worms, screen. All when left out; separate runs can go side by side.</param>
     public SelfTest(Main game, string folder, string[]? parts = null) => (this.game, this.folder, this.parts) = (game, folder, parts);
     public SelfTest() : this(null!, "") { }
 
@@ -61,6 +61,7 @@ public partial class SelfTest : Node
         if (Wanted("eye") && Main.HasGameData) await EyeInTheSky();
         if (Wanted("stealth") && Main.HasGameData) await Stealth();
         if (Wanted("sight") && Main.HasGameData) await Sights();
+        if (Wanted("worms") && Main.HasGameData) await Sandworms();
         GD.Print($"fps {Engine.GetFramesPerSecond()}, tick {game.World.Tick}");
     }
 
@@ -466,6 +467,7 @@ public partial class SelfTest : Node
             Check($"level {level}", tank.Level == level);
             await Seconds(0.4);
             Shot($"98-level-{level}");
+            await Seconds(2); // the next one is not heard while this one still sounds
         }
         Check("the best ones are stronger", tank.Type is { SelfRepair: 1, DamageTaken: 50 } && tank.Type.Weapon!.Damage == assault.Weapon!.Damage * 3 / 2);
         if (Sounds.Available(Main.GameData)) Check("each promotion is heard", game.Sounds!.Played.GetValueOrDefault("VeteranUpgrade") >= 3);
@@ -674,6 +676,76 @@ public partial class SelfTest : Node
     }
 
     /// <summary>Our own hidden units shimmer, the enemy's are gone until somebody finds them.</summary>
+    private async Task Sandworms()
+    {
+        game.OpponentActive = false;
+        game.Load("M8", fullBase: true, human: House.Atreides, enemy: House.Harkonnen);
+        World world = game.World;
+        WormRules rules = game.WormRules!;
+        Check("the rules' values", rules is { MaxSurface: 1, SurfaceChance: 6000, BurstChance: 5000, MinLife: 600, MaxLife: 1000, FirstTick: 1000, AttractionRadius: 32, SightRange: 12, Speed: 160, Health: 5000, Bite: { Damage: 1000, ReloadTicks: 100 } });
+        world.SetWorms(rules with { FirstTick = int.MaxValue }, 1);
+        Player me = world.Players[Scenario.Human];
+        UnitType type = me.Yard!.Builds!.SelectMany(b => b.Produces ?? []).First(u => u.Name == "ATTrike"), tank = me.Yard.Builds!.SelectMany(b => b.Produces ?? []).First(u => u.Name == "ATMinotaurus");
+        Check("what worms like", type is { TastyToWorms: true, WormAttraction: 4 } && tank.WormAttraction == 7);
+        // The middle of a wide stretch of sand, far from anything that could be eaten as well.
+        bool Open(Cell c, int radius) => Enumerable.Range(-radius, 2 * radius + 1).All(x => Enumerable.Range(-radius, 2 * radius + 1).All(y => world.Map.Contains(new(c.X + x, c.Y + y)) && world.Map.TerrainAt(new(c.X + x, c.Y + y)) == Terrain.Sand && world.OccupantAt(new(c.X + x, c.Y + y)) == 0));
+        Cell middle = Placement.Around(new(world.Map.Width / 2, world.Map.Height / 2), 60).First(c => Open(c, 8));
+        game.Rig.Distance = 26;
+        game.Rig.LookAtGround(middle.X, middle.Y);
+
+        async Task<WormView> Comes(WormKind kind, Cell at)
+        {
+            Worm worm = world.AddWorm(kind, at);
+            await Until(() => game.WormViews.ContainsKey(worm.Id), 2);
+            return game.WormViews[worm.Id];
+        }
+
+        Unit prey = world.AddUnit(me, type, middle);
+        int flashes = game.FlashCount;
+        WormView small = await Comes(WormKind.Small, middle);
+        await Seconds(1.4);
+        Shot("150-sign");
+        Check("lightning on the sand comes first", small.Worm.Phase == WormPhase.Sign && !small.IsUp && game.FlashCount > flashes);
+        await Until(() => small.Worm is { Phase: WormPhase.Up, PhaseTicks: > 62 }, 8);
+        Shot("151-small-rises");
+        Check("then the worm", small.IsUp);
+        await Until(() => small.Worm.PhaseTicks > World.WormBiteTick, 5);
+        await Seconds(0.2);
+        Shot("152-small-bites");
+        Check("it swallows the trike whole", prey.Swallowed && !world.Units.Contains(prey) && small.Bites == 1);
+        game.Speed = 4;
+        await Until(() => game.WormViews.Count == 0, 8);
+        game.Speed = 1;
+        Check("and is gone", game.WormViews.Count == 0);
+
+        WormView big = await Comes(WormKind.Big, middle);
+        await Until(() => big.Worm is { Phase: WormPhase.Up, PhaseTicks: > 75 }, 12);
+        Shot("153-big");
+        Check("a big one", big.IsUp && big.Model!.Playing == "Stationary");
+        game.Speed = 8;
+        await Until(() => game.WormViews.Count == 0, 8);
+        game.Speed = 1;
+
+        Unit target = world.AddUnit(me, type, new(middle.X + 6, middle.Y));
+        WormView surface = await Comes(WormKind.Surface, new(middle.X - 7, middle.Y));
+        await Until(() => surface.Worm.Phase == WormPhase.Up && surface.Worm.NextCell != null && surface.Position.X > middle.X - 5, 10);
+        Shot("154-surface");
+        Check("a surface worm goes after the next one", surface.IsUp && surface.Worm.Prey == target.Id);
+        await Until(() => !world.Units.Contains(target), 20);
+        await Seconds(0.3);
+        Shot("155-eaten");
+        Check("and gets it", !world.Units.Contains(target) && surface.Bites >= 1);
+        Unit gunner = world.AddUnit(me, tank with { TastyToWorms = false }, new(middle.X - 4, middle.Y - 4));
+        await Until(() => surface.Worm.Health < rules.Health, 10);
+        await Seconds(0.3);
+        Shot("156-fight");
+        Check("tanks fire at it", surface.Worm.Health < rules.Health && gunner.AttackTarget == surface.Worm.Id);
+        game.Speed = 8;
+        await Until(() => game.WormViews.Count == 0, 20);
+        game.Speed = 1;
+        Check("in the end it goes away", game.WormViews.Count == 0);
+    }
+
     private async Task Sights()
     {
         game.OpponentActive = false;
@@ -947,7 +1019,7 @@ public partial class SelfTest : Node
         Push(new InputEventKey { Keycode = Key.G, Pressed = true });
         await Seconds(0.3);
         tick = game.World.Tick;
-        Check("G opens the menu with the current choices", game.Menu.Visible && House.All[game.Menu.Mine.Selected] == House.Ordos && game.Menu.FullBase.ButtonPressed && game.Menu.Level.Selected == (int)Difficulty.Normal && game.Menu.Sight.Selected == (int)Sight.All);
+        Check("G opens the menu with the current choices", game.Menu.Visible && House.All[game.Menu.Mine.Selected] == House.Ordos && game.Menu.FullBase.ButtonPressed && game.Menu.Level.Selected == (int)Difficulty.Normal && game.Menu.Sight.Selected == (int)Sight.All && !game.Menu.Worms.ButtonPressed);
         Shot("82-menu");
         await Seconds(0.3);
         Check("the game waits meanwhile", game.World.Tick == tick);
@@ -958,9 +1030,10 @@ public partial class SelfTest : Node
         game.Menu.Tech.Value = 3;
         game.Menu.Level.Select((int)Difficulty.Hard);
         game.Menu.Sight.Select((int)Sight.Fog);
+        game.Menu.Worms.ButtonPressed = true;
         Click(MouseButton.Left, game.Menu.Start.GetGlobalRect().GetCenter());
         await Seconds(1);
-        Check("the menu starts what was chosen", !game.Menu.Visible && game.Houses.SequenceEqual(new[] { House.Harkonnen, House.Ordos }) && game.TechLevel == 3 && game.Sight == Sight.Fog &&
+        Check("the menu starts what was chosen", !game.Menu.Visible && game.Houses.SequenceEqual(new[] { House.Harkonnen, House.Ordos }) && game.TechLevel == 3 && game.Sight == Sight.Fog && game.Worms &&
             game.MapId != "M8" && !game.World.Buildings.Any() && game.World.Units.Any(u => u.Type.Name == "ORDustScout"));
         Check("and it runs", game.World.Tick > 0);
         // The original's numbers: on hard a person pays 125% and waits 125%, the computer 50% and 75%.

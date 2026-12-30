@@ -152,6 +152,8 @@ public sealed class ModelLibrary
     public ShotArt Shot(string gun) => new(Effect(BulletOf(gun)), BulletOf(gun) is { } bullet && rules.Text(bullet, "MissileTrail") != null);
     public ModelData? MuzzleFlash(string gun) => Effect(rules.Text(gun, "TurretMuzzleFlash"));
     public ModelData? Hit(string gun) => BulletOf(gun) is { } bullet ? Effect(rules.Text(bullet, "ExplosionType")) : null;
+    /// <param name="size">0 is the large one, then medium, small and extra large.</param>
+    public ModelData? WormSign(int size) => Effect($"WormSign{size}");
     public ModelData? ExplosionOf(string type) => Effect(rules.Text(type, "ExplosionType"));
 
     private Effects? effects;

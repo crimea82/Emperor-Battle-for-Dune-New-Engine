@@ -13,6 +13,7 @@ public partial class NewGameMenu : CenterContainer
     public OptionButton Map { get; } = new();
     public OptionButton Level { get; } = new();
     public OptionButton Sight { get; } = new();
+    public CheckBox Worms { get; } = new() { Text = "Sandworms" };
     public CheckBox FullBase { get; } = new() { Text = "Start with a whole base" };
     public SpinBox Tech { get; } = new() { MinValue = 1, MaxValue = World.MaxTechLevel, Value = World.MaxTechLevel };
     public Button Start { get; } = new() { Text = "Start", CustomMinimumSize = new Vector2(0, 40) };
@@ -51,6 +52,7 @@ public partial class NewGameMenu : CenterContainer
         Row("Map", Map);
         Row("Tech level", Tech);
         Row("", FullBase);
+        Row("", Worms);
         var cancel = new Button { Text = "Back (Esc)", CustomMinimumSize = new Vector2(0, 40) };
         Start.Pressed += Begin;
         cancel.Pressed += Hide;
@@ -97,6 +99,7 @@ public partial class NewGameMenu : CenterContainer
         Level.Select((int)Game.Difficulty);
         Sight.Select((int)Game.Sight);
         FullBase.ButtonPressed = Game.FullBase;
+        Worms.ButtonPressed = Game.Worms;
         Tech.Value = Game.TechLevel;
         Show();
     }
@@ -114,6 +117,6 @@ public partial class NewGameMenu : CenterContainer
     private void Begin()
     {
         Hide();
-        Game!.Load(maps[Map.Selected], FullBase.ButtonPressed, (int)Tech.Value, House.All[Mine.Selected], House.All[Theirs.Selected], (Difficulty)Level.Selected, (Sight)Sight.Selected);
+        Game!.Load(maps[Map.Selected], FullBase.ButtonPressed, (int)Tech.Value, House.All[Mine.Selected], House.All[Theirs.Selected], (Difficulty)Level.Selected, (Sight)Sight.Selected, Worms.ButtonPressed);
     }
 }
