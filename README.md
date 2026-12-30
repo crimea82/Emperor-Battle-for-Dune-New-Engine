@@ -18,7 +18,7 @@ An early work in progress. Skirmishes against the computer are playable from the
 What works:
 - Atreides, Harkonnen and Ordos on the original's 34 multiplayer maps, one player against the computer, tech levels 1 to 8
 - Building a base from a construction vehicle, power, spice harvesting, production, upgrades, repairing and selling
-- Combat with the original's units, weapons, armour, blasts, turning turrets, shields, self-repair, the Deviator's gas, saboteurs, the Eye in the Sky, stealth and promotions
+- Combat with the original's units, weapons, armour, blasts, turning turrets, shields, self-repair, the Deviator's gas, saboteurs, the Eye in the Sky, engineers, stealth and promotions
 - Unexplored ground, fog of war and hills that block the view; high ground gives range
 - Sandworms
 - Saved games

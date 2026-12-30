@@ -29,6 +29,7 @@ namespace Emperor.Sim;
 /// <param name="SightRange">How far it sees, in tiles.</param>
 /// <param name="HeightBonus">Shoots further from above, see <see cref="GroundRules"/>.</param>
 /// <param name="Crushes">Runs over enemies that are <paramref name="Crushable"/>.</param>
+/// <param name="Captures">Takes over enemy buildings instead of shooting at them.</param>
 /// <param name="CanBePinned">Under fire, see <see cref="InfantryRules"/>.</param>
 /// <param name="SpiceCapacity">Zero for anything that is not a harvester.</param>
 public sealed record UnitType(string Name, MoveClass MoveClass, int Speed,
@@ -43,7 +44,7 @@ public sealed record UnitType(string Name, MoveClass MoveClass, int Speed,
     Weapon? Bomb = null, Weapon? DeathBlast = null, UnitType? Pilot = null,
     bool HidesWhenStill = false, int DetectionRange = 0, bool Spared = false, int SightRange = 6,
     bool TastyToWorms = false, int WormAttraction = 0, bool HeightBonus = true,
-    bool Crushes = false, bool Crushable = false, bool CanBePinned = false)
+    bool Crushes = false, bool Crushable = false, bool CanBePinned = false, bool Captures = false)
 {
     /// <summary>This type with everything that its first promotions bring.</summary>
     public UnitType AtLevel(int level)
@@ -65,11 +66,13 @@ public sealed record UnitType(string Name, MoveClass MoveClass, int Speed,
 
     public bool IsHarvester => SpiceCapacity > 0;
     public bool HitsAir => Weapon?.HitsAir == true || Second?.HitsAir == true;
-    public bool IsArmed => Weapon != null || Bomb != null;
+    public bool IsArmed => Weapon != null || Bomb != null || Captures;
+    /// <summary>Made to fight, and not just for one job at the end.</summary>
+    public bool IsFighter => Weapon != null && !Captures;
     /// <summary>Whether an order to attack this makes sense. Nobody carries a bomb up to an aircraft.</summary>
-    public bool CanAttack(Entity target) => WeaponFor(target) != null || (Bomb?.CanHit(target) == true && target is not Unit { Type.MoveClass.Flies: true });
+    public bool CanAttack(Entity target) => Captures && target is Building ? target is Building { Type.CanBeCaptured: true } : WeaponFor(target) != null || (Bomb?.CanHit(target) == true && target is not Unit { Type.MoveClass.Flies: true });
     /// <summary>The first weapon if it can hit this, otherwise the second. Null if neither can.</summary>
-    public Weapon? WeaponFor(Entity target) => Weapon?.CanHit(target) == true ? Weapon : Second?.CanHit(target) == true ? Second : null;
+    public Weapon? WeaponFor(Entity target) => Captures && target is Building ? null : Weapon?.CanHit(target) == true ? Weapon : Second?.CanHit(target) == true ? Second : null;
 }
 
 /// <param name="Dock">Where harvesters unload, relative to the top-left tile; must not be on a solid tile.</param>
@@ -96,7 +99,7 @@ public sealed record BuildingType(string Name, int Width, int Height, Cell? Dock
     Weapon? Weapon = null, bool WeaponNeedsPower = false, UnitType? PacksInto = null,
     int TechLevel = 0, bool NeedsUpgrade = false, int UpgradeCost = 0, int UpgradeTicks = 1, int UpgradeTechLevel = 0,
     bool IsHelipad = false,
-    int Score = 0, int DetectionRange = 0, int SightRange = 6, bool HeightBonus = true)
+    int Score = 0, int DetectionRange = 0, int SightRange = 6, bool HeightBonus = true, bool CanBeCaptured = false)
 {
     /// <summary>What can be ordered here: units, or buildings.</summary>
     public int ItemCount => Produces?.Count ?? Builds?.Count ?? 0;

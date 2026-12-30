@@ -172,6 +172,7 @@ public sealed partial class World
         StirWorms();
         FlyProjectiles();
         ApplyHits();
+        TakeOver();
         Deviate();
         FinishSales();
         if (visions.Count > 0 && Tick % SightInterval == 0) LookAround();
@@ -301,6 +302,7 @@ public sealed partial class World
         {
             if (unit.Type is { Bomb: not null, MoveClass.Flies: true }) FlyOver(unit);
             else if (unit.Type.Bomb != null) Sabotage(unit);
+            else if (FindEntity(unit.AttackTarget) is Building goal && CanCapture(unit, goal)) Seize(unit, goal);
             else Attack(unit);
             return;
         }
@@ -810,7 +812,7 @@ public sealed partial class World
             long bestDistance = long.MaxValue;
             foreach (Entity e in candidates)
             {
-                if (e.Owner == owner || !weapon.CanHit(e)) continue;
+                if (e.Owner == owner || !weapon.CanHit(e) || (e is Building && shooter is Unit { Type.Captures: true })) continue;
                 long distance = DistanceSquared(from, e);
                 if (distance >= bestDistance) continue;
                 long reach = ReachOf(shooter, from, e, weapon);

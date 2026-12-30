@@ -710,6 +710,32 @@ public partial class SelfTest : Node
         await Seconds(0.2);
         Shot("171-pinned");
         Check("fire pins him down", world.IsPinned(under));
+
+        // An engineer takes the barracks, by a right click on them.
+        Building prize = world.Buildings.First(b => b.Owner == enemy.Id && b.Type.Name == "ATBarracks");
+        Cell door = Placement.Around(prize.Origin, 12).First(c => Math.Abs(c.X - prize.Origin.X) + Math.Abs(c.Y - prize.Origin.Y) > 7 && world.Map.CanPass(c, MoveClass.Infantry) && world.OccupantAt(c) == 0 && world.Map.BuildingAt(c) == 0);
+        Unit engineer = world.AddUnit(me, Mine("HKEngineer"), door);
+        game.Rig.Distance = 30;
+        game.Rig.LookAtGround(prize.Origin.X, prize.Origin.Y);
+        await Seconds(0.4);
+        Click(MouseButton.Left, game.ScreenPosition(ViewOf(engineer)));
+        await Seconds(0.2);
+        Check("an engineer can be selected", game.IsSelected(engineer.Id));
+        Shot("172-engineer");
+        Click(MouseButton.Right, game.ScreenPosition(ViewOf(prize)));
+        await Until(() => prize.Owner == me.Id, 25);
+        await Seconds(0.3);
+        Shot("173-captured");
+        Check("he takes the enemy's barracks", prize.Owner == me.Id && !world.Units.Contains(engineer) && ViewOf(prize) is { Rising: null, Model: not null });
+        Check("and that is announced", game.Sounds == null || game.Sounds.Played.ContainsKey("EnemyBuildingCaptured"));
+        Click(MouseButton.Left, game.ScreenPosition(ViewOf(prize)));
+        await Seconds(0.2);
+        int item = prize.Type.Produces!.ToList().FindIndex(u => u.Name == "ATInfantry"), army = world.Units.Count(u => u.Owner == me.Id && u.Type.Name == "ATInfantry");
+        PressKey(Key.Key1 + item);
+        game.Speed = 8;
+        await Until(() => world.Units.Count(u => u.Owner == me.Id && u.Type.Name == "ATInfantry") > army, 20);
+        game.Speed = 1;
+        Check("they now train for us", world.Units.Count(u => u.Owner == me.Id && u.Type.Name == "ATInfantry") > army);
     }
 
     private async Task Saving()

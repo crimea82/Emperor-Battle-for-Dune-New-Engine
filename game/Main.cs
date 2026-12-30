@@ -218,6 +218,7 @@ public partial class Main : Node3D
             // What was ordered since the last tick has not happened yet and is not part of it.
             new SavedGame(SavedGame.CurrentFormat, setup with { Opponent = OpponentActive }, World.Tick, World.StateHash(), [rig.Position.X, rig.Position.Z, rig.Distance], recording).Write(name ?? NewName());
             Tell("Game saved");
+            sounds?.Say("GameSaved");
             return true;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
@@ -269,6 +270,7 @@ public partial class Main : Node3D
         rig.Distance = saved.View[2];
         rig.LookAtGround(saved.View[0], saved.View[1]);
         Tell("Game loaded");
+        sounds?.Say("GameLoaded");
     }
 
     private Sounds? sounds;
@@ -473,6 +475,14 @@ public partial class Main : Node3D
             {
                 if (worms.TryGetValue(bite.Worm.Id, out var jaws)) jaws.Bite();
                 if (bite.Unit.Owner == Scenario.Human) sounds?.Say("WormAttack", warning: true);
+            }
+            else if (e is Captured prize)
+            {
+                // It gets a new view in its new colours, see SyncViews.
+                if (views.Remove(prize.Building.Id, out var old)) old.QueueFree();
+                if (selection.Remove(prize.Building.Id) && placingYard == prize.Building.Id) placingYard = 0;
+                if (prize.Building.Owner == Scenario.Human) sounds?.Say("EnemyBuildingCaptured");
+                else if (prize.From == Scenario.Human) sounds?.Say("BuildingLost");
             }
             else if (e is ShieldHit { Unit: var shielded })
             {
@@ -681,7 +691,7 @@ public partial class Main : Node3D
         {
             alive.Add(entity.Id);
             if (views.ContainsKey(entity.Id)) continue;
-            views[entity.Id] = new EntityView(entity, Heights, MapId == BuiltIn ? null : models, isNew: World.Tick > 0 && !everythingIsOld);
+            views[entity.Id] = new EntityView(entity, Heights, MapId == BuiltIn ? null : models, isNew: World.Tick > 0 && !everythingIsOld && !World.Events.Any(e => e is Captured c && c.Building == entity));
             scene.AddChild(views[entity.Id]);
             views[entity.Id].Selected = selection.Contains(entity.Id);
             if (World.Tick > 1 && !everythingIsOld && entity is Unit { Owner: Scenario.Human, Activity: not Activity.Falling } && !World.Events.Any(e => e is Transformed t && t.To == entity)) sounds?.Say("UnitReady");

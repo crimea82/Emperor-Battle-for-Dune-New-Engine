@@ -16,6 +16,10 @@ Values come from the original `Rules.txt` wherever it has them. Where it is sile
 - Infantry: heavy vehicles (`Crushes`) drive over enemy infantry (`Crushable`) instead of around it. Any hit has a chance of one in five (`SuppressionProb`) to
   pin down those that `CanBeSuppressed`, for 200 ticks. What that does to them is not explained and there is no animation for it: ours move and shoot at half speed.
   The computer neither hunts infantry with its tanks nor keeps its own out of their way.
+- Engineers take over the buildings that `CanBeEngineered`, which leaves out turrets. Price, speed and health are the rules'. Our choices: they do so at once when they reach a wall,
+  whatever the building's health, it keeps that health and its upgrade, what was in production is paid back to the former owner, and the new one can produce
+  everything there that the former could. The Harkonnen engineer has a pistol, which he only uses against units. The computer keeps one ready when it has
+  1000 credits to spare and sends him like a saboteur.
 - Sandworms: how often they come, how long the surface worm stays, how far it feels units, its speed, health and bite and how much worms like each unit are
   the rules' values. Our choices, as nothing explains them: a worm comes only if somebody is on the sand, near one of those units, picked by how much worms
   like them; the sign shows for 75 ticks; those that burst out from below bite once, after 70 ticks, and swallow everything worms like within 1.5 tiles

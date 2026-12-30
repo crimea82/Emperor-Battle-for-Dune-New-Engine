@@ -59,7 +59,8 @@ public sealed class OriginalRules(RulesFile rules, Difficulty level = Difficulty
             Spared: rules.Flag(name, "ExcludeFromSkirmishLose") == true, SightRange: SightOf(name),
             TastyToWorms: rules.Flag(name, "TastyToWorms") == true, WormAttraction: Whole(name, "WormAttraction"),
             HeightBonus: rules.Flag(name, "GetsHeightAdvantage") != false,
-            Crushes: rules.Flag(name, "Crushes") == true, Crushable: rules.Flag(name, "Crushable") == true, CanBePinned: rules.Flag(name, "CanBeSuppressed") == true);
+            Crushes: rules.Flag(name, "Crushes") == true, Crushable: rules.Flag(name, "Crushable") == true, CanBePinned: rules.Flag(name, "CanBeSuppressed") == true,
+            Captures: rules.Flag(name, "Engineer") == true);
     }
 
     public InfantryRules Infantry() => new(Whole("General", "SuppressionProb"), Whole("General", "SuppressionDelay"));
@@ -143,7 +144,7 @@ public sealed class OriginalRules(RulesFile rules, Difficulty level = Difficulty
             UpgradeTechLevel: Whole(name, "UpgradeTechLevel"),
             IsHelipad: rules.Flag(name, "Helipad") == true,
             Score: Whole(name, "Score"), DetectionRange: DetectionOf(name), SightRange: SightOf(name),
-            HeightBonus: rules.Flag(name, "GetsHeightAdvantage") != false);
+            HeightBonus: rules.Flag(name, "GetsHeightAdvantage") != false, CanBeCaptured: rules.Flag(name, "CanBeEngineered") == true);
     }
 
     /// <summary>What a construction yard can build, as far as it does something in the simulation.</summary>

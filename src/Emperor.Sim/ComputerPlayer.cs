@@ -8,6 +8,7 @@ namespace Emperor.Sim;
 /// <param name="RepairVehicles">How many to keep once there are a few vehicles to repair.</param>
 /// <param name="Deviators">The same for vehicles that turn others.</param>
 /// <param name="Saboteurs">How many to keep at home, waiting for an occasion.</param>
+/// <param name="Engineers">The same.</param>
 /// <param name="Bombers">Aircraft that blow themselves up; the same.</param>
 /// <param name="Scouts">To go with the army, once anybody in hiding has been met.</param>
 /// <param name="UsesHighGround">Gathers on higher ground if there is any close by.</param>
@@ -20,7 +21,7 @@ namespace Emperor.Sim;
 /// <param name="NoticeRadius">Tiles in which attackers turn on armed enemies before anything else.</param>
 public sealed record ComputerSettings(int ThinkInterval = 25, int Harvesters = 2, int FirstAttackTick = 3000,
     int FirstWave = 6, int WaveGrowth = 2, int MaxWave = 16, int DefendRadius = 10, int NoticeRadius = 7, int Turrets = 2,
-    int MaxHarvesters = 5, int Refineries = 2, int Helipads = 2, int RepairVehicles = 1, int Deviators = 3, int RetreatPercent = 35, int Saboteurs = 2, int Bombers = 1,
+    int MaxHarvesters = 5, int Refineries = 2, int Helipads = 2, int RepairVehicles = 1, int Deviators = 3, int RetreatPercent = 35, int Saboteurs = 2, int Bombers = 1, int Engineers = 1,
     int Scouts = 1, bool AvoidsWorms = true, bool UsesHighGround = true);
 
 /// <summary>
@@ -307,7 +308,7 @@ public sealed partial class ComputerPlayer
             }
             int best = -1;
             for (int i = 0; i < items.Count; i++)
-                if (items[i].Weapon != null && world.LockOn(b, i) == OrderLock.None && Useful(items[i]) && (best < 0 || Appeal(items[i]) > Appeal(items[best]))) best = i;
+                if (items[i].IsFighter && world.LockOn(b, i) == OrderLock.None && Useful(items[i]) && (best < 0 || Appeal(items[i]) > Appeal(items[best]))) best = i;
             int repairer = IndexOf(items, t => t.Repairs);
             if (repairer >= 0 && world.LockOn(b, repairer) == OrderLock.None && counts.Where(c => c.Key.Repairs).Sum(c => c.Value) < settings.RepairVehicles &&
                 counts.Where(c => c.Key is { Weapon: not null, CanBeRepaired: true, MoveClass.Flies: false }).Sum(c => c.Value) >= MendableArmy) best = repairer;
@@ -319,6 +320,9 @@ public sealed partial class ComputerPlayer
             int saboteur = IndexOf(items, t => t is { Bomb: not null, MoveClass.Flies: false });
             if (saboteur >= 0 && order < 0 && credits - reserved >= SaboteurReserve && world.LockOn(b, saboteur) == OrderLock.None && counts.Where(c => c.Key is { Bomb: not null, MoveClass.Flies: false }).Sum(c => c.Value) < settings.Saboteurs &&
                 counts.Where(c => c.Key is { Weapon: not null, MoveClass.Flies: false }).Sum(c => c.Value) >= settings.FirstWave) best = saboteur;
+            int engineer = IndexOf(items, t => t.Captures);
+            if (engineer >= 0 && order < 0 && credits - reserved >= items[engineer].Cost + SaboteurReserve && world.LockOn(b, engineer) == OrderLock.None && counts.Where(c => c.Key.Captures).Sum(c => c.Value) < settings.Engineers &&
+                counts.Where(c => c.Key is { IsFighter: true, MoveClass.Flies: false }).Sum(c => c.Value) >= settings.FirstWave) best = engineer;
             // Dear for what they destroy, so only for those who have more than they can spend.
             int bomber = IndexOf(items, t => t is { Bomb: not null, MoveClass.Flies: true });
             if (bomber >= 0 && order < 0 && credits - reserved >= items[bomber].Cost + SaboteurReserve && world.LockOn(b, bomber) == OrderLock.None && counts.GetValueOrDefault(items[bomber]) < settings.Bombers &&
@@ -371,7 +375,7 @@ public sealed partial class ComputerPlayer
     {
         attackers.RemoveWhere(id => !world.Units.Any(u => u.Id == id && u.Owner == player));
         var aircraft = world.Units.Where(u => u.Owner == player && u.Type is { Weapon: not null, MoveClass.Flies: true }).ToList();
-        var army = world.Units.Where(u => u.Owner == player && u.Type is { Weapon: not null, MoveClass.Flies: false }).ToList();
+        var army = world.Units.Where(u => u.Owner == player && u.Type is { IsFighter: true, MoveClass.Flies: false }).ToList();
         Retreat(world, army, orders);
         var home = army.Where(u => !attackers.Contains(u.Id) && !recovering.Contains(u.Id)).ToList();
         var armed = enemies.Where(e => e is Unit { Type.IsArmed: true }).ToList();
@@ -472,12 +476,12 @@ public sealed partial class ComputerPlayer
     private int nextSaboteur;
 
     /// <summary>
-    /// Saboteurs go one after the other to where they destroy the most, once there are enough of them or while the army keeps the enemy busy.
+    /// Saboteurs and engineers go one after the other to where they destroy the most, once there are enough of them or while the army keeps the enemy busy.
     /// Alone and on foot they would not get past anybody, so they only set out if there is a way around all guns, or all but one.
     /// </summary>
     private void Sabotage(World world, List<Entity> enemies, List<Entity> armed, List<Command> orders)
     {
-        var men = world.Units.Where(u => u.Owner == player && u.Type is { Bomb: not null, MoveClass.Flies: false }).ToList();
+        var men = world.Units.Where(u => u.Owner == player && (u.Type is { Bomb: not null, MoveClass.Flies: false } || u.Type.Captures)).ToList();
         foreach (int id in missions.Where(m => !men.Exists(u => u.Id == m.Key) || !enemies.Exists(e => e.Id == m.Value.Building)).Select(m => m.Key).ToList()) missions.Remove(id);
         if (men.Count == 0) return;
         pathfinder ??= new Pathfinder(world.Map);
@@ -507,10 +511,10 @@ public sealed partial class ComputerPlayer
         if (!distracted && missions.Count == 0 && waiting.Count < settings.Saboteurs) return;
         nextSaboteur = world.Tick + SaboteurGap;
         Unit next = waiting[0];
-        Weapon bomb = next.Type.Bomb!;
-        int radius = bomb.BlastRadius / World.CellSize + 1;
-        var targets = enemies.OfType<Building>().Where(b => Gain(b) > 0 &&
-            !world.Units.Any(u => u.Owner == player && !men.Contains(u) && !u.Type.MoveClass.Flies && DistanceSquared(u.Cell, b) <= radius * radius)).ToDictionary(b => b.Id);
+        Weapon? bomb = next.Type.Bomb; // an engineer has none
+        int radius = (bomb?.BlastRadius ?? 0) / World.CellSize + 1;
+        var targets = enemies.OfType<Building>().Where(b => Gain(b) > 0 && (bomb == null ||
+            !world.Units.Any(u => u.Owner == player && !men.Contains(u) && !u.Type.MoveClass.Flies && DistanceSquared(u.Cell, b) <= radius * radius))).ToDictionary(b => b.Id);
         for (int risk = 0; risk <= 1; risk++)
         {
             // One search finds everything that can be reached: it goes on until nothing is missing.
@@ -529,6 +533,7 @@ public sealed partial class ComputerPlayer
         // Destroying something is worth twice as much as the same damage to a building that is left standing and gets repaired.
         long Gain(Building b)
         {
+            if (bomb == null) return b.Type.CanBeCaptured && !missions.Values.Any(m => m.Building == b.Id) ? 200L * b.Type.Cost + 1 : 0;
             int damage = bomb.DamageTo(b.Armour), health = b.Health - missions.Values.Count(m => m.Building == b.Id) * damage;
             return health <= 0 ? 0 : damage >= health ? 200L * b.Type.Cost : 100L * b.Type.Cost * damage / b.Type.MaxHealth;
         }
@@ -628,7 +633,7 @@ public sealed partial class ComputerPlayer
     /// <summary>Close to our base, or shooting at one of our harvesters.</summary>
     private bool IsThreat(World world, Unit enemy)
     {
-        int radius = enemy.Type.Bomb != null ? Math.Min(SaboteurNoticed, settings.DefendRadius) : settings.DefendRadius;
+        int radius = enemy.Type.Bomb != null || enemy.Type.Captures ? Math.Min(SaboteurNoticed, settings.DefendRadius) : settings.DefendRadius;
         return world.Buildings.Any(b => b.Owner == player && DistanceSquared(enemy.Cell, b) <= radius * radius) ||
             (enemy.AttackTarget != 0 && world.Units.Any(u => u.Id == enemy.AttackTarget && u.Owner == player && u.Type.IsHarvester));
     }
