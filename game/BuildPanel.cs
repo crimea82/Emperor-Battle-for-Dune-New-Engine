@@ -13,6 +13,8 @@ public partial class BuildPanel : PanelContainer
     private readonly ProgressBar upgradeBar = new() { ShowPercentage = false, CustomMinimumSize = new Vector2(0, 6), MouseFilter = MouseFilterEnum.Ignore };
     public Button UpgradeButton { get; } = new() { FocusMode = FocusModeEnum.None, Alignment = HorizontalAlignment.Left, CustomMinimumSize = new Vector2(0, 34) };
 
+    public Button SendButton { get; } = new() { FocusMode = FocusModeEnum.None, Alignment = HorizontalAlignment.Left, CustomMinimumSize = new Vector2(0, 34) };
+
     public Main? Game { get; set; }
     public IReadOnlyList<Button> Buttons => rows.Select(r => r.Button).ToList();
 
@@ -25,6 +27,8 @@ public partial class BuildPanel : PanelContainer
         {
             if (e is InputEventMouseButton { ButtonIndex: MouseButton.Right, Pressed: true }) Game!.Upgrade(false);
         };
+        SendButton.Pressed += () => Game!.SendFrigate();
+        list.AddChild(SendButton);
         list.AddChild(UpgradeButton);
         list.AddChild(upgradeBar);
         AddChild(list);
@@ -37,7 +41,7 @@ public partial class BuildPanel : PanelContainer
     public override void _Process(double delta)
     {
         Building? building = Game?.SelectedBuilding;
-        Visible = building is { PackingLeft: 0, SellingLeft: 0, Type.ItemCount: > 0 };
+        Visible = building is { PackingLeft: 0, SellingLeft: 0 } && ItemsOf(building) > 0;
         if (building == null || !Visible)
         {
             shown = 0;
@@ -45,6 +49,12 @@ public partial class BuildPanel : PanelContainer
         }
         if (shown != building.Id) Rebuild(building);
 
+        SendButton.Visible = building.Type.Sells != null;
+        if (Game!.World.TradeOf(building.Owner) is { } trade && building.Type.Sells != null)
+        {
+            ShowGoods(building, trade);
+            return;
+        }
         title.Text = $"{building.Type.Name}   {building.Queue.Count}/{World.MaxQueue}" + (building.Upgraded ? "   upgraded" : "");
         World world = Game!.World;
         UpgradeButton.Visible = upgradeBar.Visible = world.CanUpgrade(building);
@@ -67,6 +77,35 @@ public partial class BuildPanel : PanelContainer
         if (Size.Y > GetCombinedMinimumSize().Y) Size = Vector2.Zero; // rows have gone
     }
 
+    private static int ItemsOf(Building building) => building.Type.Sells?.Count ?? building.Type.ItemCount;
+
+    private void ShowGoods(Building starport, Trade trade)
+    {
+        int seconds = (Math.Max(0, trade.TicksLeft) + Emperor.Assets.OriginalRules.TicksPerSecond - 1) / Emperor.Assets.OriginalRules.TicksPerSecond;
+        bool open = trade.Phase == FrigatePhase.None;
+        title.Text = $"{starport.Type.Name}   {trade.Basket.Count}/{Game!.World.Market.MaxOrder}";
+        SendButton.Text = trade.Phase switch
+        {
+            FrigatePhase.None => $"O. Order, paid {trade.Basket.Sum(i => i.Paid)}",
+            FrigatePhase.Ordered => $"Frigate lands in {seconds} s",
+            FrigatePhase.Unloading => "Frigate is unloading",
+            _ => "Frigate is leaving",
+        };
+        SendButton.Disabled = !open || trade.Basket.Count == 0;
+        for (int i = 0; i < rows.Count && i < trade.Goods.Count; i++)
+        {
+            int count = trade.Basket.Count(b => b.Item == i);
+            rows[i].Bar.Visible = false;
+            rows[i].Button.Visible = trade.Goods[i].TechLevel <= Game.World.Players[starport.Owner].TechLevel;
+            rows[i].Button.Disabled = !Game.World.CanBuy(starport, i) && count == 0;
+            rows[i].Button.Text = (i < 9 ? $"{i + 1}. " : "    ") + $"{trade.Goods[i].Name}  {trade.PriceOf(i)}  ({trade.Stock[i]} left)" + (count > 0 ? $"   x{count}" : "");
+            // Green below the normal price, red above it.
+            rows[i].Button.Modulate = trade.Percent[i] < 100 ? new Color(0.75f, 1f, 0.7f) : trade.Percent[i] > 100 ? new Color(1f, 0.8f, 0.7f) : Colors.White;
+        }
+        UpgradeButton.Visible = upgradeBar.Visible = false;
+        if (Size.Y > GetCombinedMinimumSize().Y) Size = Vector2.Zero;
+    }
+
     /// <summary>Any house's building will do; name the one that this player can build.</summary>
     private string OwnName(Building building, IReadOnlyList<string> names) =>
         Game!.World.Players[building.Owner].Yard?.Builds?.FirstOrDefault(b => names.Contains(b.Name, StringComparer.OrdinalIgnoreCase))?.Name ?? names[0];
@@ -82,7 +121,7 @@ public partial class BuildPanel : PanelContainer
         }
         rows.Clear();
         shown = building.Id;
-        for (int i = 0; i < building.Type.ItemCount; i++)
+        for (int i = 0; i < ItemsOf(building); i++)
         {
             int item = i;
             // No keyboard focus: Space must keep pausing the game instead of pressing the last button.

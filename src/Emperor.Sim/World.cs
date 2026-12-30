@@ -121,12 +121,13 @@ public sealed partial class World
 
     public Building AddBuilding(Player owner, BuildingType type, Cell origin)
     {
-        if (type.Produces != null && type.Exit == null) throw new ArgumentException($"{type.Name} produces units but has no exit.");
+        if ((type.Produces ?? type.Sells) != null && type.Exit == null) throw new ArgumentException($"{type.Name} produces units but has no exit.");
         if (!CanPlace(type, origin)) throw new InvalidOperationException($"Cannot place {type.Name} at {origin}.");
         var building = new Building { Id = nextId++, Owner = owner.Id, Type = type, Origin = origin, Health = type.MaxHealth };
         buildings.Add(building);
         foreach (Cell c in Footprint(type, origin)) Map.SetBuilding(c, building.Id, type.Blocks(c.X - origin.X, c.Y - origin.Y));
         CountPower();
+        OpenMarket(building);
         return building;
     }
 
@@ -170,6 +171,7 @@ public sealed partial class World
             if (building.Type.Weapon != null) Defend(building);
         }
         PackYards();
+        Deal();
         StirWorms();
         FlyProjectiles();
         Seep();
@@ -212,6 +214,16 @@ public sealed partial class World
                 building.AttackTarget = 0;
                 building.SellingLeft = SellTicks;
                 return;
+        }
+        if (command is TradeCommand trade)
+        {
+            Apply(trade, building);
+            return;
+        }
+        if (command is RallyCommand meeting && building.Type.Sells != null)
+        {
+            if (meeting.Goal is not { } there || Map.Contains(there)) building.Rally = meeting.Goal;
+            return;
         }
         if (building.Type.ItemCount == 0) return;
         switch (command)
@@ -653,14 +665,15 @@ public sealed partial class World
         building.UpgradeProgress = building.UpgradePaid = 0;
     }
 
-    private bool TryDeliver(Building building, UnitType type)
+    /// <param name="alone">Without the carryall that a new harvester brings.</param>
+    private bool TryDeliver(Building building, UnitType type, bool alone = false)
     {
         bool IsFree(Cell c) => (type.MoveClass == MoveClass.Air ? !units.Exists(u => u.Type.MoveClass.Flies && u.Cell == c) : OccupantAt(c) == 0) && !buildings.Exists(b => b.DockCell == c);
         Cell exit = (building.ExitCell ?? building.DockCell)!.Value;
         var way = pathfinder.FindNearest(exit, IsFree, type.MoveClass);
         if (way == null || way.Count > MaxExitDistance) return false;
         Unit unit = AddUnit(players[building.Owner], type, way.Count > 0 ? way[^1] : exit);
-        if (type.ComesWith is { } extra) AddUnit(players[building.Owner], extra, unit.Cell);
+        if (!alone && type.ComesWith is { } extra) AddUnit(players[building.Owner], extra, unit.Cell);
         // New harvesters start working on their own instead.
         if (building.Rally is { } rally && !type.IsHarvester &&
             pathfinder.FindPath(unit.Cell, rally, type.MoveClass) is { } path)
@@ -1017,6 +1030,13 @@ public sealed partial class World
             Add(p.Position.X); Add(p.Position.Y); Add(p.Aim.X); Add(p.Aim.Y);
             Add(p.Weapon.Damage); Add(p.Weapon.Speed);
             foreach (int id in p.Pierced) Add(id);
+        }
+        foreach (var (player, t) in trades)
+        {
+            Add(player); Add((long)t.Phase); Add(t.TicksLeft); Add(t.Starport);
+            foreach (int n in t.Percents) Add(n);
+            foreach (int n in t.Stocks) Add(n);
+            foreach (var (item, paid) in t.Items) { Add(item); Add(paid); }
         }
         foreach (Pool p in pools)
         {

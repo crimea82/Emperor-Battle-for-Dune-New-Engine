@@ -133,12 +133,13 @@ public sealed class OriginalRules(RulesFile rules, Difficulty level = Difficulty
         Cell? door = rules.All(name, "DeployTile").Select(ParseLastCell).Cast<Cell?>().FirstOrDefault();
         bool refinery = rules.Flag(name, "Refinery") == true;
         List<UnitType> products = refinery ? [] : ProductsOf(name);
+        List<UnitType>? goods = rules.Flag(name, "Starport") == true ? GoodsOf(name) : null;
         return new BuildingType(name, layout[0].Length, layout.Count,
             Dock: refinery ? door : null,
             MaxHealth: Whole(name, "Health"),
             Armour: rules.List(name, "Armour").FirstOrDefault() ?? "Building",
             Produces: products.Count > 0 && door != null ? products : null,
-            Exit: products.Count > 0 ? door : null,
+            Exit: products.Count > 0 || goods != null ? door : null,
             Layout: layout,
             Cost: Price(name, "Cost"),
             BuildTicks: Time(Whole(name, "BuildTime")),
@@ -157,7 +158,8 @@ public sealed class OriginalRules(RulesFile rules, Difficulty level = Difficulty
             UpgradeTechLevel: Whole(name, "UpgradeTechLevel"),
             IsHelipad: rules.Flag(name, "Helipad") == true,
             Score: Whole(name, "Score"), DetectionRange: DetectionOf(name), SightRange: SightOf(name),
-            HeightBonus: rules.Flag(name, "GetsHeightAdvantage") != false, CanBeCaptured: rules.Flag(name, "CanBeEngineered") == true);
+            HeightBonus: rules.Flag(name, "GetsHeightAdvantage") != false, CanBeCaptured: rules.Flag(name, "CanBeEngineered") == true,
+            Sells: goods is { Count: > 0 } && door != null ? goods : null);
     }
 
     /// <summary>What a construction yard can build, as far as it does something in the simulation.</summary>
@@ -172,7 +174,7 @@ public sealed class OriginalRules(RulesFile rules, Difficulty level = Difficulty
             string? house = rules.Text(name, "House");
             if (house != null && !house.Equals(rules.Text(yard, "House"), StringComparison.OrdinalIgnoreCase)) continue;
             BuildingType type = Building(name);
-            if (type.PowerGenerated > 0 || type.Dock != null || type.Produces != null || type.Weapon != null || type.IsHelipad) buildings.Add(type);
+            if (type.PowerGenerated > 0 || type.Dock != null || type.Produces != null || type.Weapon != null || type.IsHelipad || type.Sells != null) buildings.Add(type);
             else idle.Add(type);
         }
         var needed = buildings.SelectMany(b => (b.Requires ?? []).Concat(b.Produces?.SelectMany(u => u.Requires ?? []) ?? [])).ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -192,11 +194,22 @@ public sealed class OriginalRules(RulesFile rules, Difficulty level = Difficulty
         {
             if (!rules.Has(name) || !rules.List(name, "PrimaryBuilding").Contains(building, StringComparer.OrdinalIgnoreCase)) continue;
             UnitType type = Unit(name);
-            // Only what the simulation can put to use.
-            if (type.Speed > 0 && (type.IsHarvester || type.IsArmed || type.Deploys || type.Carries != Carries.Nothing || type.Repairs || type.DetectionRange > 0)) products.Add(type);
+            if (IsUseful(type)) products.Add(type);
         }
         return products.OrderBy(t => t.Cost).ToList();
     }
+
+    /// <summary>Only what the simulation can put to use.</summary>
+    private static bool IsUseful(UnitType type) => type.Speed > 0 && (type.IsHarvester || type.IsArmed || type.Deploys || type.Carries != Carries.Nothing || type.Repairs || type.DetectionRange > 0);
+
+    /// <summary>Everything "Starportable" that belongs to the starport's house or to none.</summary>
+    private List<UnitType> GoodsOf(string starport) => rules.Section("UnitTypes").Select(l => l.Key).Distinct(StringComparer.OrdinalIgnoreCase)
+        .Where(n => rules.Has(n) && rules.Flag(n, "Starportable") == true && (rules.Text(n, "House") is not { } house || house.Equals(rules.Text(starport, "House"), StringComparison.OrdinalIgnoreCase)))
+        .Select(Unit).Where(IsUseful).OrderBy(t => t.Cost).ToList();
+
+    public MarketRules Market() => new(Whole("General", "StarportCostUpdateDelay"), Whole("General", "StarportCostVariationPercent"),
+        Whole("General", "StarportStockIncreaseDelay"), Whole("General", "StarportStockIncreaseProb"),
+        (int)rules.Number("General", "StarportMaxDeliverySingle", 6), (int)rules.Number("General", "FrigateCountdown", 2500), (int)rules.Number("General", "FrigateTimeout", 1000));
 
     /// <summary>The first weapon only; identical ones, such as the buzzsaw's two guns, are added together.</summary>
     private List<Weapon> WeaponsOf(string unit, bool dugIn = false) => rules.List(unit, "TurretAttach").Select(t => (Turret: t, Gun: GunOf(t)!)).Where(g => g.Gun != null)

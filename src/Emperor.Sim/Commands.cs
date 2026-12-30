@@ -17,6 +17,15 @@ public sealed record CarryCommand(int Player, int Unit, int Target) : UnitComman
 /// <summary>Has a carryall take what it holds to the goal and put it down there.</summary>
 public sealed record SetDownCommand(int Player, int Unit, Cell Goal) : UnitCommand(Player, Unit);
 
+/// <summary>To a starport.</summary>
+public abstract record TradeCommand(int Player, int Building) : BuildingCommand(Player, Building);
+/// <summary>Puts one of the starport's goods into the basket and pays for it.</summary>
+public sealed record BuyCommand(int Player, int Building, int Item) : TradeCommand(Player, Building);
+/// <summary>The other way round, at the same price.</summary>
+public sealed record PutBackCommand(int Player, int Building, int Item) : TradeCommand(Player, Building);
+/// <summary>Orders what is in the basket.</summary>
+public sealed record SendFrigateCommand(int Player, int Building) : TradeCommand(Player, Building);
+
 /// <summary>For soldiers on foot: get into a vehicle with free seats. <see cref="DeployCommand"/> lets everybody out.</summary>
 public sealed record BoardCommand(int Player, int Unit, int Target) : UnitCommand(Player, Unit);
 

@@ -22,7 +22,7 @@ namespace Emperor.Sim;
 public sealed record ComputerSettings(int ThinkInterval = 25, int Harvesters = 2, int FirstAttackTick = 3000,
     int FirstWave = 6, int WaveGrowth = 2, int MaxWave = 16, int DefendRadius = 10, int NoticeRadius = 7, int Turrets = 2,
     int MaxHarvesters = 5, int Refineries = 2, int Helipads = 2, int RepairVehicles = 1, int Deviators = 3, int RetreatPercent = 35, int Saboteurs = 2, int Bombers = 1, int Engineers = 1,
-    int Scouts = 1, bool AvoidsWorms = true, bool UsesHighGround = true, bool DigsIn = true);
+    int Scouts = 1, bool AvoidsWorms = true, bool UsesHighGround = true, bool DigsIn = true, bool Trades = true);
 
 /// <summary>
 /// A computer opponent. It only reads the world and issues ordinary commands, so it plays by the same rules as a person.
@@ -53,6 +53,7 @@ public sealed partial class ComputerPlayer
         long reserved = Construct(world, enemies, orders);
         reserved += Invest(world, enemies, orders, reserved);
         Train(world, enemies, orders, reserved);
+        DoBusiness(world, enemies, orders, reserved);
         Fight(world, enemies, orders);
         Mend(world, orders, reserved);
         AvoidWorms(world, orders);

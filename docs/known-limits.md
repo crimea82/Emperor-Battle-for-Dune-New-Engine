@@ -97,6 +97,11 @@ Values come from the original `Rules.txt` wherever it has them. Where it is sile
 - Vehicles with `HitSlowDownAmount` lose that much speed for 100 ticks after damage that got through the shield. The Buzzsaw destroys the spice it drives over (`RemoveSpice`).
 - The Dust Scout dives into dustbowls (F) until it is told otherwise. Down there it is hidden like others that stand still: seen from the next tile and by whoever finds hidden units, and
   hurt by blasts. It cannot shoot meanwhile. The computer does not use this.
+- Starport: which units it sells (`Starportable`), prices that change every 1500 ticks by up to 40% either way, the chance of 90% every 1000 ticks that one more comes in, at most
+  six per order, and 2500 ticks until the frigate lands are the rules'. Our choices: it sells what belongs to its own house or to none; each kind starts with three and never has more
+  than nine in stock; a purchase is paid when it goes into the basket, at that moment's price, and refunded at the same; one order at a time, whichever starport it came from; a carryall is
+  not included with a harvester here; without a starport the frigate waits 1000 ticks (`FrigateTimeout`) for another one, then the money comes back; it cannot be shot at, and how it flies.
+  The computer replaces lost carryalls and harvesters there, and buys tanks below the normal price when it is rich. That changed nothing in 68 games (30 to 30).
 - Repairing units: as in the original rules only Atreides can, with a repair vehicle; the Harkonnen repair pad is commented out there. It
   takes on vehicles and aircraft within 10 tiles by itself (`RepairTileRange`), but no infantry. Found no speed or price of its own,
   so it works as fast as repairing buildings and costs nothing.
@@ -109,12 +114,11 @@ Values come from the original `Rules.txt` wherever it has them. Where it is sile
 - Carryalls: every new harvester brings one for free, as the original's description says. It carries harvesters on ways of more than 10 tiles
   (`MinCarryTileDist`) and takes them home when they are hit. An advanced carryall picks up any ground unit, enemies included, and can be
   hit by every weapon while it does. Picking up an enemy takes 60 ticks (`AdvCarryallPickupEnemyDelay`); 30 for our own units and for
-  setting down is our choice. If a carryall is shot down, its load is lost too; that is our guess. The computer opponent has the free
-  carryalls, but neither replaces lost ones nor uses advanced ones.
+  setting down is our choice. If a carryall is shot down, its load is lost too; that is our guess. The computer opponent does not use
+  advanced ones.
 - The harvesting rate, starting escort and starting credits are ours.
 - Deploying and packing up take as long as the original animations (192 frames). Damage carries over in proportion; that is our guess.
-- The yard only offers buildings that do something here: windtrap, barracks, factory, refinery and turrets, hangar and helipad, plus the
-  starport because the strongest tanks need it; that one does nothing else yet. No walls, extra refinery pads, outpost or palace. Buildings cannot be turned.
+- The yard only offers buildings that do something here: windtrap, barracks, factory, refinery and turrets, hangar and helipad and starport. No walls, extra refinery pads, outpost or palace. Buildings cannot be turned.
 - Low power stops the turrets that the original rules name (`DisableWithLowPower`). That it also halves production speed is our choice.
 - Building and placing: at most 6 tiles from an own building (`MaxBuildingPlacementTileDist`); we measure between footprints.
 - Units occupy one tile whatever their size, so large ones can overlap.

@@ -47,6 +47,7 @@ public sealed partial class World
             Vacate(unit, unit.Cell);
             units.Remove(unit);
             CountPower();
+            OpenMarket(building);
             events.Add(new Captured(building, from, unit));
         }
         captures.Clear();

@@ -298,6 +298,7 @@ public partial class Main : Node3D
         views.Clear();
         this.worms.Clear();
         pools.Clear();
+        frigates.Clear();
         shots.Clear();
         spent.Clear();
         selection.Clear();
@@ -406,6 +407,7 @@ public partial class Main : Node3D
             view.Draw(alpha, halted ? 0 : (float)(delta * Speed), lookAt);
         }
         foreach (WormView worm in worms.Values) worm.Draw(alpha, halted ? 0 : delta * Speed);
+        DrawFrigates(alpha, halted ? 0 : delta * Speed);
         foreach (ShotView shot in shots.Values.Concat(spent)) shot.Draw(alpha, halted ? 0 : delta * Speed);
         spent.RemoveAll(s => s.IsQueuedForDeletion());
     }
@@ -486,6 +488,7 @@ public partial class Main : Node3D
                 if (prize.Building.Owner == Scenario.Human) sounds?.Say("EnemyBuildingCaptured");
                 else if (prize.From == Scenario.Human) sounds?.Say("BuildingLost");
             }
+            else if (e is FrigateCame { Player: Scenario.Human, Landed: true }) sounds?.Say("ReinforcementsHaveArrived");
             else if (e is ShieldHit { Unit: var shielded })
             {
                 if (views.TryGetValue(shielded.Id, out var bubble)) bubble.FlashShield();
@@ -545,6 +548,7 @@ public partial class Main : Node3D
         }
         SyncWorms();
         SyncPools();
+        SyncFrigates();
         SyncShots();
         SyncViews();
         ShowWhatIsSeen();
@@ -610,6 +614,39 @@ public partial class Main : Node3D
         {
             worms[id].QueueFree();
             worms.Remove(id);
+        }
+    }
+
+    private const int Countdown = 5; // announcements before the frigate lands
+    private readonly Dictionary<int, FrigateView> frigates = new(); // by player
+    public IReadOnlyDictionary<int, FrigateView> Frigates => frigates;
+
+    private void SyncFrigates()
+    {
+        for (int player = 0; player < World.Players.Count; player++)
+        {
+            if (World.TradeOf(player) is not { } trade) continue;
+            if (DrawnWeapons && !frigates.ContainsKey(player)) scene.AddChild(frigates[player] = new FrigateView(trade, models!, player));
+            int step = World.Market.FrigateTicks / Countdown;
+            if (player == Scenario.Human && trade is { Phase: FrigatePhase.Ordered, TicksLeft: > 0 } && trade.TicksLeft % step == 0 && trade.TicksLeft / step is <= Countdown and var left) sounds?.Say($"TMinus{left}");
+        }
+    }
+
+    private void DrawFrigates(float alpha, double delta)
+    {
+        foreach (var (player, view) in frigates)
+        {
+            Trade trade = World.TradeOf(player)!;
+            Building? starport = World.Buildings.FirstOrDefault(b => b.Id == trade.Starport && b.Owner == player) ?? World.Buildings.FirstOrDefault(b => b.Owner == player && b.Type.Sells != null);
+            if (starport == null)
+            {
+                view.Visible = false;
+                continue;
+            }
+            // The yard in front of the building is its landing place.
+            var pad = new Vector2(starport.Origin.X + starport.Type.Width / 2f, starport.Origin.Y + starport.Type.Height * 0.7f);
+            view.Visible = World.IsVisible(Scenario.Human, new Cell((int)pad.X, (int)pad.Y));
+            view.Draw(Heights.OnGround(pad.X, pad.Y) + Vector3.Up * 0.1f, alpha, delta);
         }
     }
 
@@ -852,6 +889,7 @@ public partial class Main : Node3D
                 foreach (Unit u in Selected().Where(u => u.Type.IsHarvester)) commands.Add(new HarvestCommand(Scenario.Human, u.Id));
                 Answer(commands.Skip(told));
                 break;
+            case Key.O: SendFrigate(); break;
             case Key.X:
                 foreach (Unit u in Selected()) commands.Add(new StopCommand(Scenario.Human, u.Id));
                 break;
@@ -930,6 +968,11 @@ public partial class Main : Node3D
     public void Train(int item)
     {
         if (SelectedBuilding is not { } b) return;
+        if (b.Type.Sells != null)
+        {
+            commands.Add(new BuyCommand(Scenario.Human, b.Id, item));
+            return;
+        }
         if (b.Ready != null && b.Queue[0] == item)
         {
             placingYard = b.Id;
@@ -964,9 +1007,21 @@ public partial class Main : Node3D
         if (SelectedBuilding is { } b) commands.Add(new UpgradeCommand(Scenario.Human, b.Id, on));
     }
 
+    public void SendFrigate()
+    {
+        if (SelectedBuilding is not { Type.Sells: not null } b || World.TradeOf(Scenario.Human) is not { Phase: FrigatePhase.None, Basket.Count: > 0 }) return;
+        commands.Add(new SendFrigateCommand(Scenario.Human, b.Id));
+        sounds?.Say("OrderPlaced");
+    }
+
     public void CancelTrain(int item)
     {
         if (SelectedBuilding is not { } b) return;
+        if (b.Type.Sells != null)
+        {
+            commands.Add(new PutBackCommand(Scenario.Human, b.Id, item));
+            return;
+        }
         commands.Add(new CancelTrainCommand(Scenario.Human, b.Id, item));
         sounds?.Say("Cancelled");
     }
@@ -1007,7 +1062,7 @@ public partial class Main : Node3D
     private void GiveOrders(Vector2 screen)
     {
         var units = Selected().ToList();
-        if (SelectedBuilding is { Type.Produces: not null } building && CellAt(screen) is { } rally)
+        if (SelectedBuilding is { Type: { Produces: not null } or { Sells: not null } } building && CellAt(screen) is { } rally)
         {
             commands.Add(new RallyCommand(Scenario.Human, building.Id, rally));
             return;

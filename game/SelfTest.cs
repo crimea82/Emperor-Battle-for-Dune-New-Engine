@@ -17,7 +17,7 @@ public partial class SelfTest : Node
     private readonly string[]? parts;
     private int checks;
 
-    /// <param name="parts">Which to run: builtin, original, construction, aircraft, carryalls, mending, damage, shots, sound, houses, shields, deviator, promotions, saboteur, eye, stealth, sight, worms, saving, infantry, digging, abilities, screen. All when left out; separate runs can go side by side.</param>
+    /// <param name="parts">Which to run: builtin, original, construction, aircraft, carryalls, mending, damage, shots, sound, houses, shields, deviator, promotions, saboteur, eye, stealth, sight, worms, saving, infantry, digging, abilities, starport, screen. All when left out; separate runs can go side by side.</param>
     public SelfTest(Main game, string folder, string[]? parts = null) => (this.game, this.folder, this.parts) = (game, folder, parts);
     public SelfTest() : this(null!, "") { }
 
@@ -66,6 +66,7 @@ public partial class SelfTest : Node
         if (Wanted("infantry") && Main.HasGameData) await OnFoot();
         if (Wanted("digging") && Main.HasGameData) await Digging();
         if (Wanted("abilities") && Main.HasGameData) await Abilities();
+        if (Wanted("starport") && Main.HasGameData) await Trading();
         GD.Print($"fps {Engine.GetFramesPerSecond()}, tick {game.World.Tick}");
     }
 
@@ -738,6 +739,51 @@ public partial class SelfTest : Node
         await Until(() => world.Units.Count(u => u.Owner == me.Id && u.Type.Name == "ATInfantry") > army, 20);
         game.Speed = 1;
         Check("they now train for us", world.Units.Count(u => u.Owner == me.Id && u.Type.Name == "ATInfantry") > army);
+    }
+
+    private async Task Trading()
+    {
+        game.OpponentActive = false;
+        game.Load("M8", fullBase: true, human: House.Atreides, enemy: House.Harkonnen);
+        World world = game.World;
+        Player me = world.Players[Scenario.Human];
+        BuildingType type = me.Yard!.Builds!.First(b => b.Name == "ATStarport");
+        Check("the rules' values", world.Market == new MarketRules(1500, 40, 1000, 90, 6, 2500, 1000) && type.Sells!.Any(u => u.IsHarvester) && type.Sells!.Any(u => u.Name == "Carryall") && !type.Sells!.Any(u => u.Name.StartsWith("HK")));
+        Building port = world.AddBuilding(me, type, Placement.Find(world, type, world.Buildings.First(b => b.Owner == me.Id).Origin, 1, 40)!.Value);
+        Trade trade = world.TradeOf(me.Id)!;
+        await Seconds(0.3);
+        game.Rig.Distance = 26;
+        game.Rig.LookAtGround(port.Origin.X + 4, port.Origin.Y + 6);
+        await Seconds(0.3);
+        Click(MouseButton.Left, game.ScreenPosition(ViewOf(port)));
+        await Seconds(0.3);
+        Check("the panel lists the goods", game.Panel.Visible && game.Panel.Buttons.Count == type.Sells!.Count && game.Panel.SendButton.Visible);
+        Vector2 end = game.Panel.GetGlobalRect().End;
+        Check("and fits on the screen", end.Y <= game.GetViewport().GetVisibleRect().Size.Y);
+        int item = Enumerable.Range(0, trade.Goods.Count).Where(i => trade.PriceOf(i) <= me.Credits / 2).First(i => trade.Goods[i].Name != "Carryall");
+        long before = me.Credits;
+        Click(MouseButton.Left, game.Panel.Buttons[item].GetGlobalRect().GetCenter());
+        await Seconds(0.2);
+        PressKey(Key.Key1 + item);
+        await Seconds(0.2);
+        Check("two are in the basket", trade.Basket.Count == 2 && me.Credits == before - 2 * trade.PriceOf(item));
+        Shot("190-starport");
+        Click(MouseButton.Left, game.Panel.SendButton.GetGlobalRect().GetCenter());
+        await Seconds(0.3);
+        Check("the order is out", trade.Phase == FrigatePhase.Ordered && (game.Sounds == null || game.Sounds.Played.ContainsKey("OrderPlaced")));
+        game.Speed = 8;
+        await Until(() => trade.TicksLeft < World.FrigateLandingTicks, 40);
+        game.Speed = 1;
+        await Until(() => trade.TicksLeft < World.FrigateLandingTicks / 2, 10);
+        Shot("191-frigate-landing");
+        Check("a frigate comes down", game.Frigates[me.Id] is { IsShown: true, Above: > 0 and < 1 });
+        int army = world.AllUnits.Count(u => u.Owner == me.Id);
+        await Until(() => trade.Phase == FrigatePhase.Leaving, 10);
+        Shot("192-frigate-leaving");
+        Check("it brings what was ordered", world.AllUnits.Count(u => u.Owner == me.Id && u.Type.Name == trade.Goods[item].Name) >= 2 && world.AllUnits.Count(u => u.Owner == me.Id) == army + 2);
+        await Until(() => trade.Phase == FrigatePhase.None, 10);
+        await Seconds(0.2);
+        Check("and leaves", !game.Frigates[me.Id].IsShown);
     }
 
     private async Task Abilities()
