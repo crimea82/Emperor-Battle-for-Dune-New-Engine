@@ -3,8 +3,8 @@ using Godot;
 
 namespace Emperor.Game;
 
-/// <summary>What a left click does: something to an own building, or aiming the palace's weapon.</summary>
-public enum Tool { None, Repair, Sell, Strike }
+/// <summary>What a left click does: something to an own building, aiming the palace's weapon, or what the selected units can do.</summary>
+public enum Tool { None, Repair, Sell, Strike, Ability }
 
 /// <summary>The buttons that switch the mouse to repairing, selling or aiming.</summary>
 public partial class ToolBar : HBoxContainer

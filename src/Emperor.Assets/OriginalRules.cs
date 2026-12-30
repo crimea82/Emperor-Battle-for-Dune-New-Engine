@@ -3,10 +3,11 @@ using Emperor.Sim;
 namespace Emperor.Assets;
 
 /// <summary>
-/// Turns the original Rules.txt into simulation types. Not covered yet: special abilities.
+/// Turns the original Rules.txt into simulation types. Not covered: what the simulation has no use for.
 /// </summary>
+/// <param name="minor">Minor houses that are allied with the player.</param>
 /// <param name="level">Changes every price and building time, as the rules say for this level.</param>
-public sealed class OriginalRules(RulesFile rules, Difficulty level = Difficulty.Normal)
+public sealed class OriginalRules(RulesFile rules, Difficulty level = Difficulty.Normal, IReadOnlyList<MinorHouse>? minor = null)
 {
     /// <summary>By most comments in the original files, such as "875 // 35 seconds" in ai_difficulty.ini; two in Rules.txt fit 20 instead.</summary>
     public const int TicksPerSecond = 25;
@@ -27,7 +28,10 @@ public sealed class OriginalRules(RulesFile rules, Difficulty level = Difficulty
         bool harvester = rules.Flag(name, "Harvester") == true;
         bool saboteur = rules.Flag(name, "Saboteur") == true;
         bool eye = rules.Flag(name, "EyeInTheSky") == true;
+        bool infiltrator = rules.Flag(name, "Infiltrator") == true, projector = rules.Flag(name, "Projector") == true;
         List<Weapon> weapons = WeaponsOf(name);
+        if (rules.Flag(name, "AdvancedSardaukar") == true) weapons.AddRange(WeaponsOf(name, dugIn: true).Where(knife => !weapons.Contains(knife))); // the knife, for those next to him
+        if (rules.Flag(name, "NiabTank") == true) weapons = weapons.Select(w => w with { Pierces = true }).ToList(); // "goes through everything", says the description, not the rules
         var type = new UnitType(name,
             rules.Flag(name, "CanFly") == true ? MoveClass.Air : MoveClass.Over(rules.List(name, "Terrain").Select(ParseTerrain).ToArray()),
             Speed: ToSim(rules.Number(name, "Speed")),
@@ -52,8 +56,8 @@ public sealed class OriginalRules(RulesFile rules, Difficulty level = Difficulty
             MaxShield: Whole(name, "ShieldHealth"), ShieldRepair: Whole(name, "CanSelfRepairShield"), SelfRepair: Whole(name, "CanSelfRepair"),
             CanBeDeviated: rules.Flag(name, "CanBeDeviated") != false,
             Score: Whole(name, "Score"), Promotions: rules.Promotions(name).Select(PromotionOf).ToList(),
-            Bomb: (saboteur || eye) && rules.Text(name, "Resource") is { } bomb ? BombOf(bomb) : null,
-            DeathBlast: saboteur && rules.Text(name, "ExplosionType") is { } blast ? BombOf(blast) : null,
+            Bomb: (saboteur || eye || infiltrator) && rules.Text(name, "Resource") is { } bomb ? BombOf(bomb) : null,
+            DeathBlast: (saboteur || infiltrator) && rules.Text(name, "ExplosionType") is { } blast ? BombOf(blast) : null,
             Pilot: eye ? PilotOf(name) : null,
             HidesWhenStill: rules.Flag(name, "StealthedWhenStill") == true, DetectionRange: DetectionOf(name),
             Spared: rules.Flag(name, "ExcludeFromSkirmishLose") == true, SightRange: SightOf(name),
@@ -63,7 +67,13 @@ public sealed class OriginalRules(RulesFile rules, Difficulty level = Difficulty
             Captures: rules.Flag(name, "Engineer") == true,
             OnFoot: rules.Flag(name, "Infantry") == true, Seats: rules.Flag(name, "APC") == true ? Seats : 0,
             HurtSlowdown: Whole(name, "HitSlowDownAmount"), HurtSlowdownTicks: Whole(name, "HitSlowDownDuration"), SpoilsSpice: Whole(name, "RemoveSpice"),
-            Meltdown: rules.Flag(name, "Devastator") == true && rules.Text(name, "Resource") is { } reactor ? BombOf(reactor) : null);
+            Meltdown: rules.Flag(name, "Devastator") == true && rules.Text(name, "Resource") is { } reactor ? BombOf(reactor) : null,
+            AlwaysHides: rules.Flag(name, "Stealthed") == true, CanBeLeeched: rules.Flag(name, "CantBeLeeched") != true,
+            RevealRange: infiltrator ? Whole(name, "BlastRadius") * World.CellSize : 0, RevealTicks: infiltrator ? Whole(name, "Damage") : 0, // that is what the comments say they mean here
+            ProjectRange: projector ? weapons.FirstOrDefault()?.Range ?? 0 : 0, ReplicaTicks: projector ? Whole(name, "Lifespan") : 0,
+            TeleportSleep: rules.Flag(name, "NiabTank") == true ? Whole(name, "TeleportSleepTime") : 0);
+        if (rules.Flag(name, "AdvancedFremen") == true && rules.Text(name, "Resource") is { } worm && rules.Has(worm))
+            type = type with { Mount = Unit(worm), RideTicks = Whole("General", "WormRiderLifespan"), MinWormWait = Whole("General", "MinWormRideWaitDelay"), MaxWormWait = Whole("General", "MaxWormRideWaitDelay") };
         if (rules.Flag(name, "DeployInf") == true || rules.Flag(name, "Kobra") == true)
         {
             List<Weapon> big = WeaponsOf(name, dugIn: true);
@@ -160,7 +170,7 @@ public sealed class OriginalRules(RulesFile rules, Difficulty level = Difficulty
             Score: Whole(name, "Score"), DetectionRange: DetectionOf(name), SightRange: SightOf(name),
             HeightBonus: rules.Flag(name, "GetsHeightAdvantage") != false, CanBeCaptured: rules.Flag(name, "CanBeEngineered") == true,
             Sells: goods is { Count: > 0 } && door != null ? goods : null,
-            IsRadar: rules.Flag(name, "Outpost") == true, IsWall: rules.Flag(name, "Wall") == true, Special: SpecialOf(name));
+            IsRadar: rules.Flag(name, "Outpost") == true, IsWall: rules.Flag(name, "Wall") == true, IsMinor: MinorHouse.All.Any(m => m.InRules.Equals(rules.Text(name, "House"), StringComparison.OrdinalIgnoreCase)), Special: SpecialOf(name));
     }
 
     /// <summary>What a construction yard can build, as far as it does something in the simulation.</summary>
@@ -172,9 +182,9 @@ public sealed class OriginalRules(RulesFile rules, Difficulty level = Difficulty
         {
             if (!rules.Has(name) || !rules.List(name, "PrimaryBuilding").Contains(yard, StringComparer.OrdinalIgnoreCase)) continue;
             // Shared buildings such as the refinery exist once per house and can be built by every yard: keep the yard's own.
-            string? house = rules.Text(name, "House");
-            if (house != null && !house.Equals(rules.Text(yard, "House"), StringComparison.OrdinalIgnoreCase)) continue;
+            if (!SidesWith(name, yard)) continue;
             BuildingType type = Building(name);
+            if (type.IsMinor && type.Produces == null) continue; // Ix has a refinery of its own, and more, for the campaign
             if (type.PowerGenerated > 0 || type.Dock != null || type.Produces != null || type.Weapon != null || type.IsHelipad || type.Sells != null || type.IsRadar || type.IsWall || type.Special != null) buildings.Add(type);
             else idle.Add(type);
         }
@@ -221,9 +231,13 @@ public sealed class OriginalRules(RulesFile rules, Difficulty level = Difficulty
     /// <summary>Only what the simulation can put to use.</summary>
     private static bool IsUseful(UnitType type) => type.Speed > 0 && (type.IsHarvester || type.IsArmed || type.Deploys || type.Carries != Carries.Nothing || type.Repairs || type.DetectionRange > 0);
 
-    /// <summary>Everything "Starportable" that belongs to the starport's house or to none.</summary>
+    /// <summary>Whether something belongs to the same house as the building, to an ally of the player, or to none.</summary>
+    private bool SidesWith(string name, string building) => rules.Text(name, "House") is not { } house || house.Equals(rules.Text(building, "House"), StringComparison.OrdinalIgnoreCase) ||
+        minor?.Any(m => m.InRules.Equals(house, StringComparison.OrdinalIgnoreCase)) == true;
+
+    /// <summary>Everything "Starportable" that the player's houses have.</summary>
     private List<UnitType> GoodsOf(string starport) => rules.Section("UnitTypes").Select(l => l.Key).Distinct(StringComparer.OrdinalIgnoreCase)
-        .Where(n => rules.Has(n) && rules.Flag(n, "Starportable") == true && (rules.Text(n, "House") is not { } house || house.Equals(rules.Text(starport, "House"), StringComparison.OrdinalIgnoreCase)))
+        .Where(n => rules.Has(n) && rules.Flag(n, "Starportable") == true && SidesWith(n, starport))
         .Select(Unit).Where(IsUseful).OrderBy(t => t.Cost).ToList();
 
     public MarketRules Market() => new(Whole("General", "StarportCostUpdateDelay"), Whole("General", "StarportCostVariationPercent"),
@@ -245,9 +259,10 @@ public sealed class OriginalRules(RulesFile rules, Difficulty level = Difficulty
     {
         int damage = Whole(bullet, "Damage") * count, range = (int)(rules.Number(bullet, "MaxRange") * World.CellSize);
         string? warhead = rules.Text(bullet, "Warhead");
-        if (damage <= 0 || (range <= 0 && gun != bullet) || warhead == null || !rules.Has(warhead)) return null;
+        bool leech = rules.Flag(bullet, "Leech") == true; // these have no warhead, so nothing says that any armour helps
+        if (damage <= 0 || (range <= 0 && gun != bullet) || (!leech && (warhead == null || !rules.Has(warhead)))) return null;
         var versus = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-        foreach (string armour in rules.Section("ArmourTypes").Select(l => l.Key)) versus[armour] = (int)rules.Number(warhead, armour);
+        foreach (string armour in rules.Section("ArmourTypes").Select(l => l.Key)) versus[armour] = warhead == null ? 100 : (int)rules.Number(warhead, armour);
         return new Weapon(gun, damage, range, reload,
             HitsGround: rules.Flag(bullet, "AntiGround") ?? true, HitsAir: rules.Flag(bullet, "AntiAircraft") ?? false, versus,
             Speed: SpeedOf(bullet), Homing: rules.Flag(bullet, "Homing") == true, Arcs: rules.Text(bullet, "Speed") == null,
@@ -255,9 +270,10 @@ public sealed class OriginalRules(RulesFile rules, Difficulty level = Difficulty
             FriendlyPercent: rules.Flag(bullet, "DamageFriendly") == false ? 0 : (int)rules.Number(bullet, "FriendlyDamageAmount", 100),
             Fades: rules.Flag(bullet, "ReduceDamageWithDistance") != false,
             TurnRate: turnRate,
+            LeechPerTick: leech ? Math.Max(1, Whole(bullet, "ShieldHealth")) : 0, LeechesInfantry: rules.Flag(bullet, "Infantry") == true,
             DeviateTicks: rules.Flag(bullet, "Deviate") == true ? Whole("General", "DeviateDuration") : 0,
             Pool: PoolOf(bullet), Ignites: rules.Flag(bullet, "Ignites") != false,
-            Pierces: warhead.Equals("sound_W", StringComparison.OrdinalIgnoreCase)); // "resonates through all targets in its path, enemy or ally"
+            Pierces: "sound_W".Equals(warhead, StringComparison.OrdinalIgnoreCase)); // "resonates through all targets in its path, enemy or ally"
     }
 
     /// <summary>The bullet's explosion can leave an object behind that has a life span and bullets of its own.</summary>

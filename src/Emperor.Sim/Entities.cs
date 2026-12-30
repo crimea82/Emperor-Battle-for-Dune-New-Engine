@@ -25,7 +25,7 @@ namespace Emperor.Sim;
 /// <param name="HidesWhenStill">Enemies cannot see it while it stands still.</param>
 /// <param name="DetectionRange">How far away it finds hidden enemies.</param>
 /// <param name="Spared">A player with nothing else left is beaten. Goes for all aircraft anyway.</param>
-/// <param name="WormAttraction">The higher, the sooner a worm goes for it.</param>
+/// <param name="WormAttraction">The higher, the sooner a worm goes for it. Less than zero drives them away.</param>
 /// <param name="SightRange">How far it sees, in tiles.</param>
 /// <param name="HeightBonus">Shoots further from above, see <see cref="GroundRules"/>.</param>
 /// <param name="Crushes">Runs over enemies that are <paramref name="Crushable"/>.</param>
@@ -35,6 +35,13 @@ namespace Emperor.Sim;
 /// <param name="HurtSlowdown">Percent of speed lost for a while after damage.</param>
 /// <param name="SpoilsSpice">How much of it is gone from every tile it drives over.</param>
 /// <param name="Meltdown">The blast when it is told to destroy itself.</param>
+/// <param name="AlwaysHides">Like <paramref name="HidesWhenStill"/>, but on the move too.</param>
+/// <param name="RevealRange">When its bomb goes off, hidden enemies this close show for <paramref name="RevealTicks"/>.</param>
+/// <param name="CanBeLeeched">By larvae, or infected if on foot.</param>
+/// <param name="IsHollow">A likeness, see <see cref="ProjectCommand"/>.</param>
+/// <param name="ProjectRange">How close it has to be to make a likeness, which lasts for <paramref name="ReplicaTicks"/>.</param>
+/// <param name="TeleportSleep">Ticks of rest after a <see cref="TeleportCommand"/>; 0 if it cannot do that.</param>
+/// <param name="Mount">The worm that it can call on sand and ride for <paramref name="RideTicks"/>.</param>
 /// <param name="Captures">Takes over enemy buildings instead of shooting at them.</param>
 /// <param name="CanBePinned">Under fire, see <see cref="InfantryRules"/>.</param>
 /// <param name="SpiceCapacity">Zero for anything that is not a harvester.</param>
@@ -52,7 +59,9 @@ public sealed record UnitType(string Name, MoveClass MoveClass, int Speed,
     bool TastyToWorms = false, int WormAttraction = 0, bool HeightBonus = true,
     bool Crushes = false, bool Crushable = false, bool CanBePinned = false, bool Captures = false,
     UnitType? DugIn = null, Terrain? DigsInOn = null,
-    bool OnFoot = false, int Seats = 0, int HurtSlowdown = 0, int HurtSlowdownTicks = 0, int SpoilsSpice = 0, Weapon? Meltdown = null)
+    bool OnFoot = false, int Seats = 0, int HurtSlowdown = 0, int HurtSlowdownTicks = 0, int SpoilsSpice = 0, Weapon? Meltdown = null,
+    bool AlwaysHides = false, int RevealRange = 0, int RevealTicks = 0, bool CanBeLeeched = true, bool IsHollow = false,
+    int ProjectRange = 0, int ReplicaTicks = 0, int TeleportSleep = 0, UnitType? Mount = null, int RideTicks = 0, int MinWormWait = 1, int MaxWormWait = 1)
 {
     /// <summary>This type with everything that its first promotions bring.</summary>
     public UnitType AtLevel(int level)
@@ -97,6 +106,7 @@ public sealed record UnitType(string Name, MoveClass MoveClass, int Speed,
 /// <param name="PacksInto">The vehicle this can turn into when it has to move.</param>
 /// <param name="Score">What destroying it counts towards a promotion.</param>
 /// <param name="DetectionRange">How far away it finds hidden enemies.</param>
+/// <param name="IsMinor">Belongs to a minor house that is allied with the player.</param>
 /// <param name="Special">What a palace is there for.</param>
 /// <param name="IsRadar">Shows its owner the map, see <see cref="World.HasRadar"/>.</param>
 /// <param name="IsWall">Built in stretches. Nobody shoots at it without an order, and it keeps nobody in the game.</param>
@@ -112,7 +122,7 @@ public sealed record BuildingType(string Name, int Width, int Height, Cell? Dock
     int TechLevel = 0, bool NeedsUpgrade = false, int UpgradeCost = 0, int UpgradeTicks = 1, int UpgradeTechLevel = 0,
     bool IsHelipad = false,
     int Score = 0, int DetectionRange = 0, int SightRange = 6, bool HeightBonus = true, bool CanBeCaptured = false,
-    IReadOnlyList<UnitType>? Sells = null, bool IsRadar = false, bool IsWall = false, Superweapon? Special = null)
+    IReadOnlyList<UnitType>? Sells = null, bool IsRadar = false, bool IsWall = false, Superweapon? Special = null, bool IsMinor = false)
 {
     /// <summary>What can be ordered here: units, or buildings.</summary>
     public int ItemCount => Produces?.Count ?? Builds?.Count ?? 0;
@@ -130,7 +140,7 @@ public sealed record BuildingType(string Name, int Width, int Height, Cell? Dock
         x >= 0 && y >= 0 && x < Width && y < Height && (Layout == null || Layout[y][x] == 'b');
 }
 
-public enum Activity : byte { Idle, Moving, SeekingSpice, Harvesting, Returning, Unloading, Attacking, Deploying, ToHelipad, Rearming, Fetching, Lifting, Carrying, Lowering, Repairing, Falling, Boarding }
+public enum Activity : byte { Idle, Moving, SeekingSpice, Harvesting, Returning, Unloading, Attacking, Deploying, ToHelipad, Rearming, Fetching, Lifting, Carrying, Lowering, Repairing, Falling, Boarding, Projecting }
 
 /// <summary>Those that carry harvesters do so on their own and take no orders.</summary>
 public enum Carries : byte { Nothing, Harvesters, Anything }
@@ -232,6 +242,24 @@ public sealed class Unit : Entity
     /// <summary>Shoots at anybody until then, see <see cref="World.IsMad"/>.</summary>
     public int MadUntil { get; internal set; }
     public bool IsDeviated => DeviatedUntil > 0;
+
+    /// <summary>What hatches when a larva on this vehicle has killed it, null = no larva.</summary>
+    public UnitType? Larva { get; internal set; }
+    internal int LarvaOwner { get; set; }
+    internal int LarvaLeft { get; set; }
+    internal int LarvaPerTick => Larva?.Weapon?.LeechPerTick ?? 0;
+    public bool IsReplica => ReplicaUntil > 0;
+    /// <summary>The tick at which a likeness fades, 0 = it is real.</summary>
+    public int ReplicaUntil { get; internal set; }
+    internal int Projector { get; set; }
+    /// <summary>What it began with: the first scratch gives a likeness away.</summary>
+    internal int ReplicaHealth { get; set; }
+    /// <summary>Rests until this tick, after a teleport.</summary>
+    public int AsleepUntil { get; internal set; }
+    public bool IsRiding { get; internal set; }
+    /// <summary>Ticks until the worm has had enough.</summary>
+    public int RideLeft { get; internal set; }
+    internal int HealthOnFoot { get; set; }
 
     /// <summary>The tile the unit stands on, or is leaving while <see cref="NextCell"/> is set.</summary>
     public Cell Cell { get; internal set; }

@@ -295,6 +295,87 @@ public class RulesTests
     }
 
     [Fact]
+    public void OffersWhatAlliedMinorHousesHave()
+    {
+        RulesFile text = RulesFile.Parse("""
+            [ArmourTypes]
+            None
+            [UnitTypes]
+            Nomad
+            Toucher
+            Serpent
+            [BuildingTypes]
+            Tent
+            Vat
+            Purse
+            [Yard]
+            House = Atreides
+            ConYard = TRUE
+            Occupy = b
+            [Tent]
+            House = Fremen
+            PrimaryBuilding = Yard
+            Occupy = b
+            Occupy = s
+            DeployTile = 0,1
+            [Purse]
+            House = Fremen
+            PrimaryBuilding = Yard
+            PowerGenerated = 10
+            Occupy = b
+            [Vat]
+            House = Tleilaxu
+            PrimaryBuilding = Yard
+            Occupy = b
+            Occupy = s
+            DeployTile = 0,1
+            [Nomad]
+            AdvancedFremen = TRUE
+            Stealthed = TRUE
+            PrimaryBuilding = Tent
+            Terrain = Sand
+            Speed = 5
+            Resource = Serpent
+            TurretAttach = Gun
+            [Serpent]
+            Terrain = Sand
+            Speed = 5
+            TurretAttach = Gun
+            [Toucher]
+            PrimaryBuilding = Vat
+            CantBeLeeched = TRUE
+            Terrain = Sand
+            Speed = 5
+            TurretAttach = Hand
+            [Gun]
+            Bullet = Shot
+            [Hand]
+            Bullet = Touch
+            [Shot]
+            MaxRange = 2
+            Damage = 5
+            Warhead = Lead
+            [Touch]
+            MaxRange = 1
+            Damage = 10
+            Leech = TRUE
+            Infantry = TRUE
+            ShieldHealth = 100
+            [Lead]
+            None = 100
+            [General]
+            WormRiderLifespan = 70
+            """);
+        Assert.Empty(new OriginalRules(text).Building("Yard").Builds!);
+        var rules = new OriginalRules(text, minor: [MinorHouse.Find("Fremen")!, MinorHouse.Find("tleilaxu")!]);
+        Assert.Equal(new[] { "Tent", "Vat" }, rules.Building("Yard").Builds!.Select(b => b.Name).Order()); // no use for the others, which train nobody
+        Assert.All(rules.Building("Yard").Builds!, b => Assert.True(b.IsMinor));
+        UnitType nomad = rules.Unit("Nomad"), toucher = rules.Unit("Toucher");
+        Assert.Equal((true, "Serpent", 70), (nomad.AlwaysHides, nomad.Mount!.Name, nomad.RideTicks));
+        Assert.Equal((100, true, 10, false), (toucher.Weapon!.LeechPerTick, toucher.Weapon.LeechesInfantry, toucher.Weapon.DamageTo("None"), toucher.CanBeLeeched));
+    }
+
+    [Fact]
     public void ConvertsSaboteurs()
     {
         var invented = new OriginalRules(RulesFile.Parse("""

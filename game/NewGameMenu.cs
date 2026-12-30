@@ -12,6 +12,8 @@ public partial class NewGameMenu : CenterContainer
     public OptionButton Theirs { get; } = new();
     /// <summary>For the third player and on: nobody, an enemy or an ally of each house.</summary>
     public IReadOnlyList<OptionButton> More { get; } = Enumerable.Range(0, 6).Select(_ => new OptionButton { CustomMinimumSize = new Vector2(215, 34) }).ToList();
+    /// <summary>The computer players get as many, by chance.</summary>
+    public IReadOnlyList<OptionButton> Minor { get; } = Enumerable.Range(0, MinorHouse.Most).Select(_ => new OptionButton()).ToList();
     public CheckBox Allied { get; } = new() { Text = "Enemies are allied" };
     public OptionButton Map { get; } = new();
     public OptionButton Level { get; } = new();
@@ -53,6 +55,13 @@ public partial class NewGameMenu : CenterContainer
         }
         Row("Your house", Mine);
         Row("Opponent", Theirs);
+        foreach (var (choice, text) in Minor.Zip(new[] { "Minor house", "Another one" }))
+        {
+            choice.AddItem("None");
+            foreach (MinorHouse m in MinorHouse.All) choice.AddItem(m.Name);
+            choice.ItemSelected += _ => Differ();
+            Row(text, choice);
+        }
         others = new Label { Text = "More players" };
         more = new GridContainer { Columns = 3 };
         foreach (OptionButton other in More)
@@ -147,6 +156,8 @@ public partial class NewGameMenu : CenterContainer
         MakeRoom();
         for (int i = 0; i < More.Count; i++)
             More[i].Select(i + 2 >= Game.Houses.Count ? 0 : 1 + IndexOf(Game.Houses[i + 2]) + (Game.Teams[i + 2] == 0 ? House.All.Count : 0));
+        for (int i = 0; i < Minor.Count; i++) Minor[i].Select(i < Game.Minors[0].Count ? 1 + MinorHouse.All.ToList().IndexOf(Game.Minors[0][i]) : 0);
+        Differ();
         Allied.ButtonPressed = Game.Teams.Count(t => t == 1) > 1;
         Level.Select((int)Game.Difficulty);
         Sight.Select((int)Game.Sight);
@@ -154,6 +165,13 @@ public partial class NewGameMenu : CenterContainer
         Worms.ButtonPressed = Game.Worms;
         Tech.Value = Game.TechLevel;
         Show();
+    }
+
+    /// <summary>Nobody can have the same one twice.</summary>
+    private void Differ()
+    {
+        for (int i = 0; i < Minor.Count; i++)
+            for (int item = 1; item <= MinorHouse.All.Count; item++) Minor[i].SetItemDisabled(item, Minor.Where((m, other) => other != i && m.Selected == item).Any());
     }
 
     private readonly Dictionary<string, int> rooms = new();
@@ -185,12 +203,13 @@ public partial class NewGameMenu : CenterContainer
     private void Begin()
     {
         Hide();
-        var others = new List<Seat> { new(House.All[Theirs.Selected], 1) };
+        List<MinorHouse> minor = Minor.Where(m => m.Selected > 0).Select(m => MinorHouse.All[m.Selected - 1]).ToList();
+        var others = new List<Seat> { new(House.All[Theirs.Selected], 1, MinorHouse.Draw(minor.Count)) };
         foreach (int choice in More.Select(m => m.Selected).Where(s => s > 0))
         {
             bool ally = choice > House.All.Count;
-            others.Add(new(House.All[(choice - 1) % House.All.Count], ally ? 0 : Allied.ButtonPressed ? 1 : others.Count + 1));
+            others.Add(new(House.All[(choice - 1) % House.All.Count], ally ? 0 : Allied.ButtonPressed ? 1 : others.Count + 1, MinorHouse.Draw(minor.Count)));
         }
-        Game!.Load(maps[Map.Selected], FullBase.ButtonPressed, (int)Tech.Value, House.All[Mine.Selected], null, (Difficulty)Level.Selected, (Sight)Sight.Selected, Worms.ButtonPressed, others);
+        Game!.Load(maps[Map.Selected], FullBase.ButtonPressed, (int)Tech.Value, House.All[Mine.Selected], null, (Difficulty)Level.Selected, (Sight)Sight.Selected, Worms.ButtonPressed, others, minor);
     }
 }

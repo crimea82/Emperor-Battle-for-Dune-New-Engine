@@ -32,7 +32,8 @@ public sealed partial class World
         if (attacker is Unit shooter) Expose(shooter, StealthDelayFiring);
         events.Add(new ShotFired(attacker.Id, target.Id, second));
         int power = 100 + (IsOnInfantryRock(attacker, from) ? Ground.RockDamage : 0);
-        if (weapon.Speed == 0) Land(weapon, attacker.Owner, attacker.Id, AimAt(from, target), target, power);
+        if (weapon.Speed == 0 && weapon.Pierces) PierceAll(attacker, from, target, weapon, power);
+        else if (weapon.Speed == 0) Land(weapon, attacker.Owner, attacker.Id, AimAt(from, target), target, power);
         else projectiles.Add(new Projectile
         {
             Id = nextId++, Owner = attacker.Owner, Attacker = attacker.Id, Weapon = weapon, Target = target.Id, Position = from, Aim = weapon.Pierces ? EndOf(from, target, weapon) : AimAt(from, target), Power = power,
@@ -91,12 +92,27 @@ public sealed partial class World
         }
     }
 
+    /// <summary>A bolt that is there at once: goes through everybody in line.</summary>
+    private void PierceAll(Entity attacker, (int X, int Y) from, Entity target, Weapon weapon, int power)
+    {
+        var end = EndOf(from, target, weapon);
+        var bolt = new Projectile { Id = 0, Owner = attacker.Owner, Attacker = attacker.Id, Weapon = weapon, Target = target.Id, Aim = end, Power = power };
+        long dx = end.X - from.X, dy = end.Y - from.Y;
+        int steps = Math.Max(1, (int)(Root(dx * dx + dy * dy) / PierceRadius));
+        for (int i = 1; i <= steps; i++)
+        {
+            bolt.Position = ((int)(from.X + dx * i / steps), (int)(from.Y + dy * i / steps));
+            Pierce(bolt);
+        }
+    }
+
     private const int PierceRadius = CellSize / 2; // how wide a wave is; our own choice
 
     /// <summary>What was hit takes the full damage; the blast reaches the others nearby, except whoever fired.</summary>
     private void Land(Weapon weapon, int owner, int attacker, (int X, int Y) at, Entity? victim, int power)
     {
-        if (victim != null) hits.Add((victim.Id, weapon.DamageTo(victim.Armour) * power / 100, attacker));
+        if (victim is Unit host && CanLeech(weapon, host) && units.Find(u => u.Id == attacker) is { } parasite) leeched.Add((host, owner, parasite.BaseType, !weapon.LeechesInfantry));
+        else if (victim != null) hits.Add((victim.Id, weapon.DamageTo(victim.Armour) * power / 100, attacker));
         if (victim is Unit target && CanDeviate(weapon, target)) gassed.Add((target, owner, weapon.DeviateTicks));
         if (weapon.Ignites) Ignite(at);
         if (weapon.Pool is { } pool) Spill(pool, owner, attacker, at);

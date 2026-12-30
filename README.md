@@ -16,11 +16,12 @@ Godot 4 for the display. It reads the maps, rules, models, textures and sounds f
 An early work in progress. Skirmishes against the computer are playable from the first building to the last.
 
 What works:
-- Atreides, Harkonnen and Ordos on the original's 34 multiplayer maps, one player against the computer, tech levels 1 to 8
+- Atreides, Harkonnen and Ordos on the original's 34 multiplayer maps, one person against the computer, tech levels 1 to 8
 - Building a base from a construction vehicle, power, spice harvesting, production, upgrades, repairing and selling
 - Combat with the original's units, weapons, armour, blasts, turning turrets, shields, self-repair, the Deviator's gas, saboteurs, the Eye in the Sky, a starport with changing prices, a radar map, walls, palaces with their weapons, engineers, personnel carriers, poison pools, big guns that have to be set up, stealth and promotions
 - Unexplored ground, fog of war and hills that block the view; high ground gives range
 - Sandworms
+- The minor houses Fremen, Sardaukar, Ix, Tleilaxu and Guild, two for each player, with their units and what those can do: riding worms, folding space, making copies, infecting soldiers and vehicles
 - Saved games
 - Aircraft, helipads, carryalls and repair vehicles
 - The original's animated models, damaged buildings, terrain, light, sound effects, announcer and music
@@ -28,9 +29,7 @@ What works:
 - A computer opponent that expands, attacks, retreats, repairs and raids, and three difficulty levels
 
 What does not, so far:
-- No campaign, no multiplayer, no more than two sides
-- No minor houses, superweapons or walls
-- Several special abilities
+- No campaign, no multiplayer
 - Tested on Linux, and on Windows only a little
 
 [docs/known-limits.md](docs/known-limits.md) has the details, and says which behaviour is the original's and which is our guess.
@@ -42,6 +41,7 @@ official godotengine/godot releases), unpacked into `tools/` or named by `$GODOT
 
     ./play.sh                          # build and play: a menu for house, opponent and map if the original files are there, else the built-in map
     ./play.sh --house=ordos --enemy=atreides   # skip the menu; any of atreides, harkonnen, ordos (also against itself)
+    ./play.sh --minor=fremen,ix        # up to two of fremen, sardaukar, ix, tleilaxu, guild; the computer gets as many, by chance
     ./play.sh --fullscreen             # or --window; F11 switches while playing, and the choice is remembered
     ./play.sh --base                   # start with a whole base instead of just a construction vehicle
     ./play.sh --tech=3                 # limit both sides to a tech level, 1 to 8 (original maps)
@@ -50,7 +50,7 @@ official godotengine/godot releases), unpacked into `tools/` or named by `$GODOT
     ./play.sh --no-worms               # leaves the sandworms out (original maps)
     ./play.sh --map=M14                # any multiplayer map, or --map=builtin
     ./play.sh --selftest=/some/folder  # play a scripted game through input events and save screenshots
-                                       # (add --parts=builtin, original, construction, aircraft, carryalls, mending, damage, shots, sound, houses, shields, deviator, promotions, saboteur, eye, stealth, sight, worms, saving, infantry, digging, abilities, starport, radar, palace, sides or screen for some of it)
+                                       # (add --parts=builtin, original, construction, aircraft, carryalls, mending, damage, shots, sound, houses, shields, deviator, promotions, saboteur, eye, stealth, sight, worms, saving, infantry, digging, abilities, starport, radar, palace, sides, minor or screen for some of it)
     dotnet test                        # simulation tests
 
 ## Windows

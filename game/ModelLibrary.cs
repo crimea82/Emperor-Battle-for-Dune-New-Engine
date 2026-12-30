@@ -202,16 +202,22 @@ public sealed class ModelLibrary
         }
     }
 
+    private static readonly string[] WormParts = ["?worm", "?jaw", "?sandymouth"];
+
     /// <param name="everything">Effects consist of what is hidden in other models.</param>
     private ModelData Build(XbfModel model, int player, bool everything = false)
     {
         var parts = new List<ModelPart>();
         Aabb? bounds = null;
+        bool hasWorm = model.Nodes.Any(HasWorm);
+        static bool HasWorm(XbfNode node) => node.Name.StartsWith(WormParts[0], StringComparison.OrdinalIgnoreCase) || node.Children.Any(HasWorm);
         void Add(XbfNode node, int parent, Transform3D above)
         {
-            // "?" parts show only in special states such as headlights or being leeched, SLCT is the shape for clicking.
-            bool shield = !everything && node.Name.Contains(ModelView.ShieldPart, StringComparison.OrdinalIgnoreCase);
-            if (!everything && !shield && (node.Name.StartsWith('?') || node.Name.StartsWith("SLCT", StringComparison.OrdinalIgnoreCase))) return;
+            // "?" parts show only in special states such as headlights, SLCT is the shape for clicking. Worms count as such a state too, but are all there is to see.
+            bool shield = !everything && (node.Name.Contains(ModelView.ShieldPart, StringComparison.OrdinalIgnoreCase) || node.Name.Contains(ModelView.LarvaPart, StringComparison.OrdinalIgnoreCase));
+            bool worm = WormParts.Any(w => node.Name.StartsWith(w, StringComparison.OrdinalIgnoreCase));
+            if (hasWorm && node.Name == "Box01") return; // left behind by the modellers
+            if (!everything && !shield && !worm && (node.Name.StartsWith('?') || node.Name.StartsWith("SLCT", StringComparison.OrdinalIgnoreCase))) return;
             int index = parts.Count;
             // "#" marks helpers: anchors, bones and light positions.
             bool drawn = !node.Name.Contains('#') && node.Faces.Any(f => f.Texture >= 0);

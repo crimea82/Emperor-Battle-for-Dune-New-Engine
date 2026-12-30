@@ -4,7 +4,8 @@ using Emperor.Sim;
 namespace Emperor.Assets;
 
 /// <summary>Who plays. Sides of the same team are allies.</summary>
-public sealed record Seat(House House, int Team);
+/// <param name="Minor">The minor houses on its side; null for none.</param>
+public sealed record Seat(House House, int Team, IReadOnlyList<MinorHouse>? Minor = null);
 
 /// <summary>
 /// Sets up a game on an original map, by default Atreides (player 0) against Harkonnen (player 1).
@@ -66,7 +67,7 @@ public sealed class OriginalSkirmish
         MapFile file = MapFile.Parse(File.ReadAllBytes(Path.Combine(folder, "test.xbf")));
         RulesFile values = RulesFile.Parse(File.ReadAllText(Path.Combine(data, "MODEL0001", "Rules.txt"), Encoding.Latin1));
         // Each side has its own prices and building times.
-        OriginalRules[] sides = players.Select(p => new OriginalRules(values, p.Team == players[0].Team ? difficulty : difficulty.ForComputer())).ToArray();
+        OriginalRules[] sides = players.Select(p => new OriginalRules(values, p.Team == players[0].Team ? difficulty : difficulty.ForComputer(), p.Minor)).ToArray();
 
         // Spice bytes are only ever 0 or 255 in the original maps: no spice, or a full tile.
         var grid = new GridMap(file.Width, file.Height, file.Tiles.Select(t => (Terrain)t).ToArray(),

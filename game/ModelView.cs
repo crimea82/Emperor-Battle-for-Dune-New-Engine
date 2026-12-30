@@ -18,6 +18,11 @@ public partial class ModelView : Node3D
     public IReadOnlyList<Node3D> SecondMuzzles { get; } = [];
     public const string ShieldPart = "{SHIELD}";
     private readonly MeshInstance3D? shield;
+    public const string LarvaPart = "{LEECH}";
+    private readonly List<MeshInstance3D> larva = new();
+    public bool LarvaShows => larva.Exists(l => l.Visible);
+    /// <summary>Some models have one that sits on them.</summary>
+    public void ShowLarva(bool there) => larva.ForEach(l => l.Visible = there);
     public bool ShieldShows => shield?.Visible == true;
 
     /// <summary>Lights up the bubble around the model, if it has one. 0 = invisible, 1 = as bright as it gets.</summary>
@@ -83,6 +88,11 @@ public partial class ModelView : Node3D
                 shield = bubble;
                 shield.Visible = false;
                 shield.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
+            }
+            else if (node is MeshInstance3D grub && part.Node.Name.Contains(LarvaPart, StringComparison.OrdinalIgnoreCase))
+            {
+                grub.Visible = false;
+                larva.Add(grub);
             }
             if (part.Node.Name.StartsWith('#')) points.Add((part.Node.Name, node));
             (part.Parent < 0 ? this : nodes[part.Parent]).AddChild(node);

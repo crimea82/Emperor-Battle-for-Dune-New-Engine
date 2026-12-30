@@ -9,7 +9,7 @@ public sealed partial class World
     /// <summary>For setting up as well as for packing up; about the length of the original animations.</summary>
     public const int DigTicks = 60;
 
-    private static UnitType TypeOf(Unit unit, int level) => (unit.IsDugIn ? unit.BaseType.DugIn! : unit.BaseType).AtLevel(level);
+    private static UnitType TypeOf(Unit unit, int level) => (unit.IsDugIn ? unit.BaseType.DugIn! : unit.IsRiding ? unit.BaseType.Mount! : unit.BaseType).AtLevel(level);
 
     public bool CanDigIn(Unit unit) => unit.BaseType.DugIn != null && (unit.BaseType.DigsInOn is not { } ground || Map.TerrainAt(unit.PathStart) == ground);
 

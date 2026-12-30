@@ -18,7 +18,7 @@ public sealed partial class World
     /// <summary>All that a unit carries, however deep.</summary>
     private static IEnumerable<Unit> Inside(Unit unit) => unit.Load is { } load ? Inside(load).Prepend(load) : unit.Riders;
 
-    public static bool CanLift(Unit target) => !target.Type.MoveClass.Flies && target.Activity != Activity.Deploying && !target.Detonated && !IsRooted(target);
+    public static bool CanLift(Unit target) => !target.Type.MoveClass.Flies && target.Activity != Activity.Deploying && !target.Detonated && !target.IsRiding && !IsRooted(target);
 
     /// <summary>A carryall is about to take this unit, so it stays where it is.</summary>
     private bool IsHeld(Unit unit) => !unit.Type.MoveClass.Flies &&

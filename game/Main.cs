@@ -65,6 +65,9 @@ public partial class Main : Node3D
     private ModelLibrary? models;
     public ModelLibrary? Models => models;
     public MapView MapView => mapView;
+    /// <summary>The minor houses on each player's side.</summary>
+    public IReadOnlyList<IReadOnlyList<MinorHouse>> Minors { get; private set; } = [[], []];
+
     public void Issue(Command command) => commands.Add(command);
     /// <summary>The unit that last fell over, still in the scene for a moment.</summary>
     public EntityView? Fallen { get; private set; }
@@ -169,22 +172,35 @@ public partial class Main : Node3D
             GetTree().Quit(1);
         }
         House mine = Side("--house=", House.Atreides);
+        var minor = new List<MinorHouse>();
+        foreach (string name in Option("--minor=")?.Split(',') ?? [])
+        {
+            if (MinorHouse.Find(name) is { } ally && minor.Count < MinorHouse.Most && !minor.Contains(ally))
+            {
+                minor.Add(ally);
+                continue;
+            }
+            GD.PrintErr($"Choose up to {MinorHouse.Most} different minor houses, not \"{name}\". Available: {string.Join(", ", MinorHouse.All.Select(h => h.Name))}");
+            GetTree().Quit(1);
+        }
         bool worms = test == null && !OS.GetCmdlineUserArgs().Contains("--no-worms");
-        Load(wanted, OS.GetCmdlineUserArgs().Contains("--base"), tech, mine, Side("--enemy=", mine == House.Harkonnen ? House.Atreides : House.Harkonnen), difficulty, sight, worms);
+        Load(wanted, OS.GetCmdlineUserArgs().Contains("--base"), tech, mine, null, difficulty, sight, worms,
+            [new Seat(Side("--enemy=", mine == House.Harkonnen ? House.Atreides : House.Harkonnen), 1, MinorHouse.Draw(minor.Count))], minor);
         if (wanted != BuiltIn && options.All(a => a is "--window" or "--fullscreen")) Menu.Open();
         if (test != null) AddChild(new SelfTest(this, test, Option("--parts=")?.Split(',')));
     }
 
-    public void Load(string mapId, bool fullBase = false, int techLevel = World.MaxTechLevel, House? human = null, House? enemy = null, Difficulty difficulty = Difficulty.Normal, Sight sight = Sight.All, bool worms = false, IReadOnlyList<Seat>? others = null)
+    public void Load(string mapId, bool fullBase = false, int techLevel = World.MaxTechLevel, House? human = null, House? enemy = null, Difficulty difficulty = Difficulty.Normal, Sight sight = Sight.All, bool worms = false, IReadOnlyList<Seat>? others = null, IReadOnlyList<MinorHouse>? minor = null)
     {
-        Adopt(mapId, fullBase, techLevel, human ?? House.Atreides, others ?? [new Seat(enemy ?? House.Harkonnen, 1)], difficulty, sight, worms);
+        Adopt(mapId, fullBase, techLevel, human ?? House.Atreides, others ?? [new Seat(enemy ?? House.Harkonnen, 1)], difficulty, sight, worms, minor ?? []);
         Restart();
     }
 
-    private void Adopt(string mapId, bool fullBase, int techLevel, House human, IReadOnlyList<Seat> others, Difficulty difficulty, Sight sight, bool worms)
+    private void Adopt(string mapId, bool fullBase, int techLevel, House human, IReadOnlyList<Seat> others, Difficulty difficulty, Sight sight, bool worms, IReadOnlyList<MinorHouse> minor)
     {
         House[] houses = [human, .. others.Select(o => o.House)];
         Teams = [0, .. others.Select(o => o.Team)];
+        Minors = [minor, .. others.Select(o => o.Minor ?? [])];
         if (!houses.SequenceEqual(Houses)) models = null; // its textures have the colours of the old ones
         Houses = houses;
         EntityView.ColourAs(Houses);
@@ -273,7 +289,7 @@ public partial class Main : Node3D
         }
         var (saved, game) = task.Result;
         GameSetup s = saved.Setup;
-        Adopt(s.Map, s.FullBase, s.TechLevel, House.Find(s.House)!, s.Others.Select(o => new Seat(House.Find(o.House)!, o.Team)).ToList(), s.Difficulty, s.Sight, s.Worms);
+        Adopt(s.Map, s.FullBase, s.TechLevel, House.Find(s.House)!, s.Others.Select(o => new Seat(House.Find(o.House)!, o.Team, o.Minor.Select(m => MinorHouse.Find(m)!).ToList())).ToList(), s.Difficulty, s.Sight, s.Worms, s.Minor.Select(m => MinorHouse.Find(m)!).ToList());
         OpponentActive = s.Opponent;
         Begin(s, game, saved.Recording);
         rig.Distance = saved.View[2];
@@ -292,7 +308,7 @@ public partial class Main : Node3D
     /// <summary>The same choices again, but other sandworms.</summary>
     private void Restart()
     {
-        var fresh = new GameSetup(MapId, FullBase, TechLevel, Houses[Scenario.Human].Name, Houses.Zip(Teams).Skip(1).Select(o => new Rival(o.First.Name, o.Second)).ToList(), Difficulty, Sight, Worms, (ulong)System.Random.Shared.NextInt64());
+        var fresh = new GameSetup(MapId, FullBase, TechLevel, Houses[Scenario.Human].Name, Houses.Zip(Teams, Minors).Skip(1).Select(o => new Rival(o.First.Name, o.Second, o.Third.Select(m => m.Name).ToList())).ToList(), Difficulty, Sight, Worms, (ulong)System.Random.Shared.NextInt64(), Minors[0].Select(m => m.Name).ToList());
         Begin(fresh, fresh.Create(), new Recording());
     }
 
@@ -550,6 +566,19 @@ public partial class Main : Node3D
                 if (DrawnWeapons) Hit(landing.Type.Weapon, Spot(landing.Aim) + Vector3.Up * 0.2f);
                 else Explode(Spot(landing.Aim), landing.Type.Weapon.BlastRadius / (float)World.CellSize);
             }
+            else if (e is Mounted { Unit: var rider })
+            {
+                bool chosen = selection.Contains(rider.Id);
+                if (views.Remove(rider.Id, out var before)) before.QueueFree(); // SyncViews shows the other shape
+                if (chosen) selection.Add(rider.Id);
+            }
+            else if (e is Infected infection) Noise("ContaminatorBirth", Heights.OnGround(infection.To.Cell.X + 0.5f, infection.To.Cell.Y + 0.5f));
+            else if (e is Hatched { Unit: var hatched }) Noise("LeechHatchEgg", Heights.OnGround(hatched.Cell.X + 0.5f, hatched.Cell.Y + 0.5f));
+            else if (e is Teleported jump)
+            {
+                Noise("NiabVanish(teleport)", Heights.OnGround(jump.From.X + 0.5f, jump.From.Y + 0.5f));
+                Noise("NiabAppear(teleport)", Heights.OnGround(jump.Unit.Cell.X + 0.5f, jump.Unit.Cell.Y + 0.5f));
+            }
             else if (e is Transformed changed && selection.Remove(changed.From.Id)) selection.Add(changed.To.Id); // SyncViews makes the new view
             else if (e is Destroyed destroyed && views.TryGetValue(destroyed.Entity.Id, out var view))
             {
@@ -614,7 +643,7 @@ public partial class Main : Node3D
         {
             Entity seen = v.Carrier?.Entity ?? v.Entity; // whoever hangs below a carryall is seen with it
             v.Visible = World.Knows(Scenario.Human, seen) && v.Carrier?.Entity is not Unit { Type.Seats: > 0 };
-            v.Dimmed = v.Visible && !World.CanSee(Scenario.Human, seen);
+            v.Dimmed = v.Visible && (!World.CanSee(Scenario.Human, seen) || seen is Unit { IsReplica: true, Owner: Scenario.Human });
         }
         if (Sight != Sight.All) mapView.Ground?.ShowSight(World, Scenario.Human);
     }
@@ -801,6 +830,8 @@ public partial class Main : Node3D
                 MoveCommand m => (m.Unit, "Move"),
                 CarryCommand m => (m.Unit, "Move"),
                 BoardCommand m => (m.Unit, "Move"),
+                TeleportCommand t => (t.Unit, "Move"),
+                ProjectCommand p => (p.Unit, "Attack"),
                 SetDownCommand m => (m.Unit, "Move"),
                 _ => (0, null),
             };
@@ -822,7 +853,7 @@ public partial class Main : Node3D
             views[entity.Id] = new EntityView(entity, Heights, MapId == BuiltIn ? null : models, isNew: World.Tick > 0 && !everythingIsOld && !World.Events.Any(e => e is Captured c && c.Building == entity));
             scene.AddChild(views[entity.Id]);
             views[entity.Id].Selected = selection.Contains(entity.Id);
-            if (World.Tick > 1 && !everythingIsOld && entity is Unit { Owner: Scenario.Human, Activity: not Activity.Falling } && !World.Events.Any(e => e is Transformed t && t.To == entity)) sounds?.Say("UnitReady");
+            if (World.Tick > 1 && !everythingIsOld && entity is Unit { Owner: Scenario.Human, Activity: not Activity.Falling } && !World.Events.Any(e => (e is Transformed t && t.To == entity) || (e is Mounted m && m.Unit == entity) || (e is Infected i && i.To == entity) || (e is Hatched h && h.Unit == entity)) && entity is not Unit { IsReplica: true }) sounds?.Say("UnitReady");
         }
         foreach (EntityView view in views.Values) view.Carrier = null;
         var walls = World.Buildings.Where(b => b.Type.IsWall).Select(b => b.Origin).ToHashSet();
@@ -879,7 +910,9 @@ public partial class Main : Node3D
         if (units.Count == 1)
         {
             Unit u = units[0];
-            text += $"\n{u.Type.Name}" + (u.Level > 0 ? $"  level {u.Level}" : "") + $"  {u.Health}/{u.Type.MaxHealth}" + (u.Type.MaxShield > 0 ? $"  shield {u.Shield}/{u.Type.MaxShield}" : "") + (u.IsDeviated ? $"  deviated, {(u.DeviatedUntil - World.Tick) / OriginalRules.TicksPerSecond + 1} s left" : "") + $"  {u.Activity}" + (u.Type.IsHarvester ? $"  spice {u.Cargo}/{u.Type.SpiceCapacity}" : "") + (u.Type.Ammo > 0 ? $"  shots {u.Ammo}/{u.Type.Ammo}" : "") + (u.Load != null ? $"  carrying {u.Load.Type.Name}" : "") + (u.IsHidden ? "  hidden" : "") + (World.IsPinned(u) ? "  pinned down" : "") + (World.IsPanicked(u) ? "  IN PANIC" : World.IsMad(u) ? "  GONE MAD" : "") + (u.Type.Bomb != null ? "  F: blow up here" : "") +
+            text += $"\n{u.Type.Name}" + (u.Level > 0 ? $"  level {u.Level}" : "") + $"  {u.Health}/{u.Type.MaxHealth}" + (u.Type.MaxShield > 0 ? $"  shield {u.Shield}/{u.Type.MaxShield}" : "") + (u.IsDeviated ? $"  deviated, {(u.DeviatedUntil - World.Tick) / OriginalRules.TicksPerSecond + 1} s left" : "") + $"  {u.Activity}" + (u.Type.IsHarvester ? $"  spice {u.Cargo}/{u.Type.SpiceCapacity}" : "") + (u.Type.Ammo > 0 ? $"  shots {u.Ammo}/{u.Type.Ammo}" : "") + (u.Load != null ? $"  carrying {u.Load.Type.Name}" : "") + (u.IsHidden ? "  hidden" : "") + (u.IsReplica ? $"  LIKENESS, {(u.ReplicaUntil - World.Tick) / OriginalRules.TicksPerSecond + 1} s left" : "") + (u.Larva != null ? "  LARVA INSIDE: needs a repair vehicle" : "") +
+                (u.BaseType.Mount == null ? "" : u.IsRiding ? $"  {u.RideLeft / OriginalRules.TicksPerSecond + 1} s left on the worm, F: get off" : u.Activity == Activity.Deploying ? "  calling a worm, X: stop" : World.CanCallWorm(u) ? "  F: call a worm" : "  can call a worm on sand") +
+                (World.IsAsleep(u) ? "  resting" : u.Type.TeleportSleep > 0 ? "  F: fold space" : u.Type.ReplicaTicks > 0 ? "  F: copy a unit" : "") + (World.IsPinned(u) ? "  pinned down" : "") + (World.IsPanicked(u) ? "  IN PANIC" : World.IsMad(u) ? "  GONE MAD" : "") + (u.Type.Bomb != null ? "  F: blow up here" : "") +
                 (u.Type.Seats == 0 ? "" : $"  {u.Riders.Count} of {u.Type.Seats} seats taken" + (u.Riders.Count > 0 ? ", F: everybody out" : "")) + (World.IsSlowed(u) ? "  slowed down" : "") +
                 (u.Type.Meltdown == null ? "" : u.MeltdownLeft > 0 ? $"  MELTDOWN in {(u.MeltdownLeft + OriginalRules.TicksPerSecond - 1) / OriginalRules.TicksPerSecond} s, X: stop it" : "  F: meltdown") +
                 (u.BaseType.DugIn == null ? "" : u.BaseType.DigsInOn == null ? (u.DigLeft > 0 ? "  busy with the gun" : u.IsDugIn ? "  gun set up, F: pack up" : "  F: set up the gun")
@@ -953,7 +986,8 @@ public partial class Main : Node3D
         }
     }
 
-    private static bool HasAbility(Unit u) => u.Type.Deploys || u.Type.Bomb != null || u.BaseType.DugIn != null || u.Type.Meltdown != null || u.Riders.Count > 0;
+    private static bool HasAbility(Unit u) => u.Type.Deploys || u.Type.Bomb != null || u.BaseType.DugIn != null || u.Type.Meltdown != null || u.Riders.Count > 0 || u.BaseType.Mount != null;
+    private static bool HasAim(Unit u) => u.Type.TeleportSleep > 0 || u.Type.ReplicaTicks > 0;
 
     private void PressKey(Key key)
     {
@@ -973,6 +1007,7 @@ public partial class Main : Node3D
                 if (Selected().All(u => u.BaseType.DugIn != null && !u.IsDugIn && !World.CanDigIn(u))) sounds?.Say("CannotDeployHere");
                 foreach (Unit u in Selected().Where(HasAbility)) commands.Add(new DeployCommand(Scenario.Human, u.Id));
                 break;
+            case Key.F when Selected().Any(HasAim): Toggle(Tool.Ability); break;
             case Key.Escape when Placing == null && Tool == Tool.None: Menu.Open(); break;
             case Key.Escape:
                 placingYard = 0;
@@ -1028,6 +1063,18 @@ public partial class Main : Node3D
             if (CellAt(screen) is { } cell) StrikeAt(cell);
             return;
         }
+        if (Tool == Tool.Ability)
+        {
+            int told = commands.Count;
+            foreach (Unit u in Selected().Where(HasAim))
+            {
+                if (u.Type.TeleportSleep > 0 && CellAt(screen) is { } goal && World.IsExplored(Scenario.Human, goal)) commands.Add(new TeleportCommand(Scenario.Human, u.Id, goal));
+                else if (EntityAt(screen) is Unit model && World.CanProject(u, model)) commands.Add(new ProjectCommand(Scenario.Human, u.Id, model.Id));
+            }
+            if (commands.Count > told) Tool = Tool.None;
+            Answer(commands.Skip(told));
+            return;
+        }
         if (ToolTarget(screen) is not { } b) return;
         commands.Add(Tool == Tool.Sell ? new SellCommand(Scenario.Human, b.Id) : new RepairCommand(Scenario.Human, b.Id, !b.Repairing));
     }
@@ -1036,6 +1083,7 @@ public partial class Main : Node3D
     public (Vector2 At, string Text)? ToolHint()
     {
         if (Tool == Tool.None) return null;
+        if (Tool == Tool.Ability) return (mouse, Selected().Any(u => u.Type.TeleportSleep > 0) ? "Fold space: choose where to" : "Copy: choose a unit");
         if (Tool == Tool.Strike) return (mouse, CellAt(mouse) is { } aim && World.IsExplored(Scenario.Human, aim) ? $"{ToolBar.NameOf(Palace!.Type.Special!)}: choose the target" : "Nobody has been there yet");
         string text = ToolTarget(mouse) is not { } b ? (Tool == Tool.Sell ? "Sell: choose a building" : "Repair: choose a building")
             : Tool == Tool.Sell ? $"Sell {b.Type.Name} for {World.SaleValue(b)}"

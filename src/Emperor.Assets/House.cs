@@ -13,3 +13,16 @@ public sealed record House(string Code, string Name, IReadOnlyList<string> Escor
     /// <summary>By name or code, whatever the case.</summary>
     public static House? Find(string text) => All.FirstOrDefault(h => h.Name.Equals(text, StringComparison.OrdinalIgnoreCase) || h.Code.Equals(text, StringComparison.OrdinalIgnoreCase));
 }
+
+/// <summary>Fights for one of the great houses: its building can be put up by the great house's yard.</summary>
+/// <param name="InRules">What the rules call it.</param>
+public sealed record MinorHouse(string Name, string InRules)
+{
+    /// <summary>How many each player can have, as in the original.</summary>
+    public const int Most = 2;
+    public static IReadOnlyList<MinorHouse> All { get; } = [new("Fremen", "Fremen"), new("Sardaukar", "Imperial"), new("Ix", "Ix"), new("Tleilaxu", "Tleilaxu"), new("Guild", "Guild")];
+    public static MinorHouse? Find(string text) => All.FirstOrDefault(h => h.Name.Equals(text, StringComparison.OrdinalIgnoreCase) || h.InRules.Equals(text, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>Different ones, by chance.</summary>
+    public static IReadOnlyList<MinorHouse> Draw(int count) => All.OrderBy(_ => Random.Shared.Next()).Take(count).ToList();
+}

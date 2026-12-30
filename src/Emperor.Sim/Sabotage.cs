@@ -115,6 +115,9 @@ public sealed partial class World
                 Activity = Activity.Falling, RetryIn = FallTicks, AttackTarget = unit.AttackTarget,
             });
         LayBomb(unit, (unit.Type.Bomb ?? unit.Type.Meltdown)!, target);
+        if (unit.Type.RevealRange > 0)
+            foreach (Unit u in units)
+                if (!AreAllies(u.Owner, unit.Owner) && InRange(unit.Position, u, unit.Type.RevealRange)) Expose(u, unit.Type.RevealTicks);
         hits.Add((unit.Id, int.MaxValue, unit.Id));
     }
 

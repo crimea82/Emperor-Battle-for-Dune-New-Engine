@@ -89,11 +89,14 @@ public sealed partial class World
         return (int)((chance >> 33) % (ulong)below);
     }
 
-    private bool IsPrey(Unit u) => u.Health > 0 && u.Type.TastyToWorms && !u.Type.MoveClass.Flies && Map.TerrainAt(u.Cell) == Terrain.Sand;
+    private bool IsPrey(Unit u) => u.Health > 0 && u.Type.TastyToWorms && !u.Type.MoveClass.Flies && Map.TerrainAt(u.Cell) == Terrain.Sand &&
+        !repellers.Exists(r => InRange(r.Position, u, RepelRadius));
+    private List<Unit> repellers = new(); // looked up once a tick
 
     private void StirWorms()
     {
         if (wormRules is not { } rules) return;
+        repellers = units.Where(u => u.Type.WormAttraction < 0).ToList();
         if (Tick >= rules.FirstTick)
         {
             // Both are always drawn, so that one does not depend on the other.

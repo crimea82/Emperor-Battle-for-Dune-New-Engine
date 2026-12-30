@@ -61,7 +61,7 @@ public class RecordingTests
         Command[] all =
         [
             new MoveCommand(0, 1, new(2, 3)), new AttackCommand(0, 1, 2), new HarvestCommand(0, 1), new StopCommand(0, 1), new DeployCommand(0, 1), new MendCommand(0, 1, 2),
-            new CarryCommand(0, 1, 2), new BoardCommand(0, 1, 2), new BuyCommand(0, 1, 2), new PutBackCommand(0, 1, 2), new SendFrigateCommand(0, 1), new StrikeCommand(0, 1, new(2, 3)), new PlaceWallCommand(0, 1, new(2, 3), new(4, 5)), new SetDownCommand(0, 1, new(2, 3)), new TrainCommand(0, 1, 2), new PlaceCommand(0, 1, new(2, 3)), new PackCommand(0, 1, new(2, 3)),
+            new CarryCommand(0, 1, 2), new BoardCommand(0, 1, 2), new BuyCommand(0, 1, 2), new PutBackCommand(0, 1, 2), new SendFrigateCommand(0, 1), new ProjectCommand(0, 1, 2), new TeleportCommand(0, 1, new(2, 3)), new StrikeCommand(0, 1, new(2, 3)), new PlaceWallCommand(0, 1, new(2, 3), new(4, 5)), new SetDownCommand(0, 1, new(2, 3)), new TrainCommand(0, 1, 2), new PlaceCommand(0, 1, new(2, 3)), new PackCommand(0, 1, new(2, 3)),
             new UpgradeCommand(0, 1, true), new RepairCommand(0, 1, true), new SellCommand(0, 1), new CancelTrainCommand(0, 1, 2), new RallyCommand(0, 1, new(2, 3)), new RallyCommand(0, 1, null),
         ];
         Assert.Equal(typeof(Command).Assembly.GetTypes().Count(t => t.IsSealed && t.IsSubclassOf(typeof(Command))), all.Select(c => c.GetType()).Distinct().Count());

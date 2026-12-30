@@ -10,7 +10,8 @@ public sealed partial class World
     /// <summary>After it has moved or fired. Whoever has no building left cannot hide, or the last units might never be found; our own choice.</summary>
     private void Hide(Unit unit)
     {
-        if (unit.NextCell != null || !unit.Type.HidesWhenStill) unit.Exposed = StealthDelay;
+        if (unit.Type.AlwaysHides) unit.Exposed = Math.Max(0, unit.Exposed - 1);
+        else if (unit.NextCell != null || !unit.Type.HidesWhenStill) unit.Exposed = StealthDelay;
         else if (unit.Exposed > 0) unit.Exposed--;
         SetHidden(unit, unit.Exposed == 0 && buildings.Exists(b => b.Owner == unit.Owner && !b.Type.IsWall));
     }

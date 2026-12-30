@@ -438,10 +438,13 @@ public partial class EntityView : Node3D
                 : unit.IsDugIn ? dives ? "Dive Hold" : "Deploy Gun Hold" : null;
             if (unit.DigLeft > 0) shooting = false;
             Model.SecondGun = unit.IsDugIn;
-            string wanted = posture ?? (unit.NextCell != null ? "Move" : unit.Activity switch
+            Model.ShowLarva(unit.Larva != null);
+            string wanted = unit.IsRiding ? "Move" : posture ?? (unit.NextCell != null ? "Move" : unit.Activity switch
             {
                 Activity.Harvesting => "Harv Eat Hold",
                 Activity.Unloading => "Harv Unload Hold",
+                Activity.Deploying when unit.BaseType.Mount != null && !unit.IsRiding => "Deploy Gun Hold", // the thumper
+                Activity.Projecting when unit.NextCell == null => "Deploy Gun Hold",
                 Activity.Deploying when unit.Type.Bomb != null => "Deploy Gun", // that is what the priming is filed under
                 Activity.Repairing when Model.Has("Fire 0") => "Fire 0",
                 _ => "Stationary",

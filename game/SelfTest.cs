@@ -17,7 +17,7 @@ public partial class SelfTest : Node
     private readonly string[]? parts;
     private int checks;
 
-    /// <param name="parts">Which to run: builtin, original, construction, aircraft, carryalls, mending, damage, shots, sound, houses, shields, deviator, promotions, saboteur, eye, stealth, sight, worms, saving, infantry, digging, abilities, starport, radar, palace, sides, screen. All when left out; separate runs can go side by side.</param>
+    /// <param name="parts">Which to run: builtin, original, construction, aircraft, carryalls, mending, damage, shots, sound, houses, shields, deviator, promotions, saboteur, eye, stealth, sight, worms, saving, infantry, digging, abilities, starport, radar, palace, sides, minor, screen. All when left out; separate runs can go side by side.</param>
     public SelfTest(Main game, string folder, string[]? parts = null) => (this.game, this.folder, this.parts) = (game, folder, parts);
     public SelfTest() : this(null!, "") { }
 
@@ -70,6 +70,7 @@ public partial class SelfTest : Node
         if (Wanted("radar") && Main.HasGameData) await RadarAndWalls();
         if (Wanted("palace") && Main.HasGameData) await Palaces();
         if (Wanted("sides") && Main.HasGameData) await ManySides();
+        if (Wanted("minor") && Main.HasGameData) await MinorHouses();
         GD.Print($"fps {Engine.GetFramesPerSecond()}, tick {game.World.Tick}");
     }
 
@@ -863,6 +864,141 @@ public partial class SelfTest : Node
         await Until(() => !game.IsLoading, 60);
         Check("such a game can be saved and loaded", saved && game.World.Players.Count == 5 && game.Teams.SequenceEqual(new[] { 0, 0, 1, 1, 2 }) && game.World.Tick >= tick && hash != 0);
         SavedGame.Folder = folder;
+        game.OpponentActive = false;
+    }
+
+    private async Task MinorHouses()
+    {
+        game.OpponentActive = false;
+        game.Load("M8");
+        game.Menu.Open();
+        await Seconds(0.3);
+        NewGameMenu menu = game.Menu;
+        menu.Minor[0].Select(1);
+        menu.Minor[0].EmitSignal(OptionButton.SignalName.ItemSelected, 1);
+        Check("a minor house can only be chosen once", menu.Minor[1].IsItemDisabled(1) && !menu.Minor[1].IsItemDisabled(4));
+        menu.Minor[1].Select(4);
+        menu.FullBase.ButtonPressed = true;
+        await Seconds(0.2);
+        Shot("220-menu");
+        Click(MouseButton.Left, menu.Start.GetGlobalRect().GetCenter());
+        await Until(() => !menu.Visible && game.World.Buildings.Count > 0, 20);
+        string[] Offered(int player) => game.World.Buildings.First(b => b.Owner == player && b.Type.Builds != null).Type.Builds!.Where(b => b.IsMinor).Select(b => b.Name).Order().ToArray();
+        game.IssueSelect(game.World.Buildings.First(b => b.Owner == 0 && b.Type.Builds != null).Id);
+        await Seconds(0.3);
+        Check("the longer list leaves room for the tools", !game.Panel.GetGlobalRect().Intersects(game.Tools.GetGlobalRect()));
+        Shot("220-yard");
+        Check("the yard offers their buildings", Offered(0).SequenceEqual(new[] { "FRCamp", "TLFleshVat" }) && Offered(1).Length == 2);
+
+        game.Load("M8", fullBase: true, minor: MinorHouse.All);
+        World world = game.World;
+        Player me = world.Players[0], enemy = world.Players[1];
+        Building yard = world.Buildings.First(b => b.Owner == 0 && b.Type.Builds != null);
+        BuildingType[] kinds = yard.Type.Builds!.Where(b => b.IsMinor).ToArray();
+        var camps = kinds.Select(k => world.AddBuilding(me, k, Placement.Find(world, k, yard.Origin, 2, 40)!.Value)).ToList();
+        await Seconds(0.4);
+        Check("all five have a model", camps.Count == 5 && camps.All(b => ViewOf(b).Model != null));
+        game.IssueSelect(yard.Id);
+        for (int i = 0; i < camps.Count; i++)
+        {
+            game.Rig.Distance = 20;
+            game.Rig.LookAtGround(camps[i].Origin.X + 2, camps[i].Origin.Y + 2);
+            await Seconds(0.3);
+            Shot($"22{i + 1}-{camps[i].Type.Name}");
+        }
+        Check("the yard's list fits on the screen", GetViewport().GetVisibleRect().Encloses(game.Panel.GetGlobalRect()));
+        UnitType Kind(string name) => kinds.SelectMany(k => k.Produces!).First(u => u.Name == name);
+        Check("each trains two kinds of units", kinds.All(k => k.Produces!.Count == 2));
+        Check("the rules give them their abilities", Kind("FRFremen").AlwaysHides && Kind("FRADVFremen").Mount?.Name == "WormRider" && Kind("IMADVSardaukar").Second != null && Kind("IXInfiltrator") is { Bomb: not null, RevealRange: 10 * World.CellSize } &&
+            Kind("IXProjector") is { ReplicaTicks: 6000 } && Kind("TLContaminator").Weapon is { LeechesInfantry: true, LeechPerTick: > 0 } && Kind("TLLeech").Weapon is { LeechesInfantry: false, LeechPerTick: 2 } &&
+            Kind("GUMaker").WormAttraction == -20 && Kind("GUNIABTank") is { TeleportSleep: 93, Weapon.Pierces: true });
+
+        Cell middle = OpenPlace(world, 7);
+        game.Rig.Distance = 17;
+        game.Rig.LookAtGround(middle.X, middle.Y);
+        var ten = kinds.SelectMany(k => k.Produces!).ToList();
+        var parade = ten.Select((t, i) => world.AddUnit(me, t, new(middle.X - 4 + 2 * (i % 5), middle.Y - 2 + 3 * (i / 5)))).ToList();
+        await Seconds(0.4);
+        Shot("226-units");
+        Check("all ten have a model", parade.All(u => ViewOf(u).Model != null));
+        Unit Of(string name) => parade.First(u => u.Type.Name == name);
+
+        // The copy: F, then a click on a unit.
+        Unit projector = Of("IXProjector"), niab = Of("GUNIABTank"), maker = Of("GUMaker");
+        game.IssueSelect(projector.Id);
+        await Seconds(0.2);
+        PressKey(Key.F);
+        await Seconds(0.1);
+        Check("F asks what to copy", game.Tool == Tool.Ability);
+        Click(MouseButton.Left, game.ScreenPosition(ViewOf(maker)));
+        await Until(() => world.Units.Any(u => u.IsReplica), 8);
+        await Seconds(0.3);
+        Check("the projector makes a likeness", world.Units.FirstOrDefault(u => u.IsReplica) is { Type.Name: "GUMaker" } copy && ViewOf(copy) is { Model: not null, Dimmed: true });
+        Shot("227-likeness");
+
+        // Folding space: F, then a click on the ground.
+        Cell from = niab.Cell, to = Placement.Around(new(middle.X, middle.Y + 6), 4).First(c => world.Map.CanPass(c, MoveClass.Vehicle) && world.OccupantAt(c) == 0 && world.Map.BuildingAt(c) == 0);
+        game.IssueSelect(niab.Id);
+        await Seconds(0.2);
+        PressKey(Key.F);
+        Click(MouseButton.Left, ScreenOf(to.X + 0.5f, to.Y + 0.5f));
+        await Until(() => niab.Cell != from, 3);
+        await Seconds(0.4);
+        Shot("228-teleport");
+        Check("the NIAB tank folds space and rests", Math.Abs(niab.Cell.X - to.X) + Math.Abs(niab.Cell.Y - to.Y) <= 1 && world.IsAsleep(niab) && game.Tool == Tool.None);
+
+        // Without all the others, who would shoot first.
+        game.Load("M8", fullBase: true, minor: MinorHouse.All);
+        world = game.World;
+        (me, enemy) = (world.Players[0], world.Players[1]);
+        middle = OpenPlace(world, 7);
+        game.Rig.Distance = 17;
+        game.Rig.LookAtGround(middle.X, middle.Y);
+        Unit toucher = world.AddUnit(me, Kind("TLContaminator"), new(middle.X - 5, middle.Y - 3));
+        Unit man = world.AddUnit(enemy, OriginalTank(world, enemy) with { Name = "HKLightInf", OnFoot = true, CanBeLeeched = true, Weapon = null, Second = null, MoveClass = MoveClass.Infantry }, new(middle.X - 1, middle.Y - 3));
+        game.Issue(new AttackCommand(0, toucher.Id, man.Id));
+        game.Speed = 3;
+        await Until(() => !world.Units.Contains(man), 25);
+        game.Speed = 1;
+        await Seconds(0.3);
+        Check("a contaminator's touch makes another one", world.Units.Count(u => u is { Type.Name: "TLContaminator", IsReplica: false, Owner: 0 }) >= 2);
+        Unit leech = world.AddUnit(me, Kind("TLLeech"), new(middle.X, middle.Y + 3));
+        Unit prey = world.AddUnit(enemy, world.Buildings.Where(b => b.Owner == enemy.Id).SelectMany(b => b.Type.Produces ?? []).First(t => t is { IsFighter: true, OnFoot: false, CanBeLeeched: true, MoveClass.Flies: false }) with { Weapon = null, Second = null, MaxHealth = 100000 }, new(middle.X + 5, middle.Y + 3));
+        game.Issue(new AttackCommand(0, leech.Id, prey.Id));
+        await Until(() => prey.Larva != null, 15);
+        await Seconds(0.3);
+        Shot("229-larva");
+        Check("a leech puts a larva on a vehicle", prey.Larva is { Name: "TLLeech" } && ViewOf(prey).Model!.LarvaShows);
+
+        Cell sand = Placement.Around(middle, 60).First(c => Placement.Around(c, 5).All(n => world.Map.Contains(n) && world.Map.TerrainAt(n) == Terrain.Sand && world.OccupantAt(n) == 0));
+        Unit fedaykin = world.AddUnit(me, Kind("FRADVFremen") with { MinWormWait = 50, MaxWormWait = 60 }, sand);
+        game.Rig.LookAtGround(sand.X, sand.Y);
+        await Seconds(0.4);
+        game.IssueSelect(fedaykin.Id);
+        await Seconds(0.1);
+        PressKey(Key.F);
+        await Seconds(1);
+        Shot("230-thumper");
+        Check("F sets up the thumper", ViewOf(fedaykin).Model is { Playing: "Deploy Gun Hold" });
+        await Until(() => fedaykin.IsRiding, 6);
+        game.Issue(new MoveCommand(0, fedaykin.Id, new(sand.X + 4, sand.Y)));
+        await Seconds(1);
+        Shot("231-worm-rider");
+        Check("a worm comes to be ridden", fedaykin is { IsRiding: true, Type.Name: "WormRider" } && ViewOf(fedaykin).Model != null && game.IsSelected(fedaykin.Id));
+        await Until(() => fedaykin.Activity == Activity.Idle && fedaykin.NextCell == null, 10);
+        PressKey(Key.F);
+        await Until(() => !fedaykin.IsRiding, 3);
+        await Seconds(0.2);
+        Check("and he can get off", !fedaykin.IsRiding && fedaykin.Health <= fedaykin.Type.MaxHealth && ViewOf(fedaykin).Model != null);
+
+        // The computer builds some too.
+        game.Load("M8", fullBase: true, others: [new(House.Harkonnen, 1, [MinorHouse.All[0], MinorHouse.All[1]])]);
+        world = game.World;
+        game.OpponentActive = true;
+        game.Speed = 8;
+        await Until(() => world.Buildings.Any(b => b.Owner == 1 && b.Type.IsMinor), 100);
+        Check("the computer calls on its minor houses", world.Buildings.Any(b => b.Owner == 1 && b.Type.IsMinor));
+        game.Speed = 1;
         game.OpponentActive = false;
     }
 

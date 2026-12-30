@@ -25,7 +25,7 @@ Values come from the original `Rules.txt` wherever it has them. Where it is sile
   like them; the sign shows for 75 ticks; those that burst out from below bite once, after 70 ticks, and swallow everything worms like within 1.5 tiles
   (every fourth is a big one: 3 tiles), whatever its health; only the surface worm can be shot at, it leaves instead of dying,
   and units attack it on their own. The computer gets its units out of the
-  way of worms it can see; only armed ones stay when a surface worm comes. That saves it four units in five and wins it more games (31 to 19 in 68). Worm riders and thumpers are missing, and so are dust and flying sand.
+  way of worms it can see; only armed ones stay when a surface worm comes. That saves it four units in five and wins it more games (31 to 19 in 68). Dust and flying sand are missing.
 - Turrets that turn all the way round in the rules (APC, Mongoose, air defence drones, Gunship, all gun turrets) turn at the original's speed and
   fire once they point at the target. We take `TurretYRotationAngle` for degrees per tick; the tolerance of 5 degrees is ours. The other
   vehicles turn as a whole, at once. Barrels do not go up and down, and second weapons do not turn.
@@ -105,8 +105,20 @@ Values come from the original `Rules.txt` wherever it has them. Where it is sile
   Ours: the Death Hand misses by up to three tiles each way ("accuracy is poor", say the rules' texts, without a number), its path, the time until a strike takes hold, that carryalls are spared,
   and that units in panic run ten tiles away. The rules also give damage for the hawk and the lightning; it is left out, as the descriptions speak only of panic and chaos.
   With two palaces, the one that is ready first is used. The computer builds one late, when nothing else is missing, and waits for a target that is worth it.
+- Minor houses: buildings, units, prices, weapons and times are the rules'. In the menu each player gets up to two, and the computer players as many as the person, by chance. What the units do
+  comes from the original's descriptions where the rules only have a switch for it. Our choices:
+  - Fremen are hidden on the move too, until they shoot or somebody is next to them. A Fedaykin calls a worm on sand (F), which takes 100 to 2000 ticks as the rules say, and rides it for 1000.
+    The worm has its own health; if it is killed, he is too; otherwise he gets off (F, or when the time is up) as healthy as he was before.
+  - The elite Sardaukar uses his knife on whoever is on the next tile, along with his laser.
+  - The infiltrator is a saboteur on wheels. Going off, it also shows hidden enemies within 10 tiles for 100 ticks.
+  - The projector copies any unit on the ground that it can see (F, then a click), one at a time, for 6000 ticks. A copy moves and shoots like the original but does no harm, and is gone at the first scratch.
+    Its owner sees it shimmer. The computer is not fooled, as it judges armies by the damage they can do.
+  - A contaminator's touch turns a soldier at once, whatever his health. A leech's larva takes 2 health per tick; it goes away when shots have done 200 damage to the vehicle or a repair vehicle comes. When the vehicle
+    dies of anything, a leech hatches.
+  - The maker keeps worms from everybody within 6 tiles. The NIAB tank folds space (F, then a click) to any place that has been explored, or the nearest free tile within 4, and rests for 93 ticks; its bolt goes through everybody in line.
+  - The computer puts their buildings up after its second refinery, and uses them like its own, folds space to gather and to retreat, but calls no worms and makes no copies. That won it no more and no fewer games (28 to 28 in 68).
 - Starport: which units it sells (`Starportable`), prices that change every 1500 ticks by up to 40% either way, the chance of 90% every 1000 ticks that one more comes in, at most
-  six per order, and 2500 ticks until the frigate lands are the rules'. Our choices: it sells what belongs to its own house or to none; each kind starts with three and never has more
+  six per order, and 2500 ticks until the frigate lands are the rules'. Our choices: it sells what belongs to its own house, its minor houses or to none; each kind starts with three and never has more
   than nine in stock; a purchase is paid when it goes into the basket, at that moment's price, and refunded at the same; one order at a time, whichever starport it came from; a carryall is
   not included with a harvester here; without a starport the frigate waits 1000 ticks (`FrigateTimeout`) for another one, then the money comes back; it cannot be shot at, and how it flies.
   The computer replaces lost carryalls and harvesters there, and buys tanks below the normal price when it is rich. That changed nothing in 68 games (30 to 30).
@@ -126,7 +138,7 @@ Values come from the original `Rules.txt` wherever it has them. Where it is sile
   advanced ones.
 - The harvesting rate, starting escort and starting credits are ours.
 - Deploying and packing up take as long as the original animations (192 frames). Damage carries over in proportion; that is our guess.
-- The yard only offers buildings that do something here: windtrap, barracks, factory, refinery and turrets, hangar and helipad, starport, outpost and walls. No extra refinery pads. Buildings cannot be turned.
+- The yard only offers buildings that do something here: windtrap, barracks, factory, refinery and turrets, hangar and helipad, starport, outpost, walls and what the minor houses have. No extra refinery pads. Buildings cannot be turned.
 - Low power stops the turrets that the original rules name (`DisableWithLowPower`). That it also halves production speed is our choice.
 - Building and placing: at most 6 tiles from an own building (`MaxBuildingPlacementTileDist`); we measure between footprints.
 - Units occupy one tile whatever their size, so large ones can overlap.
@@ -151,7 +163,6 @@ Values come from the original `Rules.txt` wherever it has them. Where it is sile
   with the prices; upgrades, repairs and sales follow as well. The computer thinks the same way on every level. The original also slows it down
   by tech level (`ai_difficulty.ini`), which is not used here.
   The levels are far apart: computer against computer, on 9 maps, the side with the easy prices won every game, and with equal prices it was 3 to 3, with 3 undecided.
-- Every other player is an enemy; there are no alliances.
 - Sound: volumes, how often the announcer repeats itself and how many sounds play at once are our choice. Nobody has compared it with the original by ear yet.
 - Balance between the houses, computer against computer: over 198 games in three slightly different setups the Ordos won 85 and lost 82 with saboteurs, and won 83
   and lost 80 without. Single sets of 66 games ranged from 21 to 33 wins, so smaller differences than that say little.

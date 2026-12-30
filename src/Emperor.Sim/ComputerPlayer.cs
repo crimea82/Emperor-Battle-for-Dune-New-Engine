@@ -17,12 +17,13 @@ namespace Emperor.Sim;
 /// <param name="FirstWave">Units needed for the first attack.</param>
 /// <param name="WaveGrowth">Extra units for each further attack.</param>
 /// <param name="DefendRadius">Tiles around own buildings in which intruders are attacked.</param>
+/// <param name="UsesMinorHouses">Puts up the buildings of its allies.</param>
 /// <param name="Turrets">How many turrets to keep once the rest of the base stands.</param>
 /// <param name="NoticeRadius">Tiles in which attackers turn on armed enemies before anything else.</param>
 public sealed record ComputerSettings(int ThinkInterval = 25, int Harvesters = 2, int FirstAttackTick = 3000,
     int FirstWave = 6, int WaveGrowth = 2, int MaxWave = 16, int DefendRadius = 10, int NoticeRadius = 7, int Turrets = 2,
     int MaxHarvesters = 5, int Refineries = 2, int Helipads = 2, int RepairVehicles = 1, int Deviators = 3, int RetreatPercent = 35, int Saboteurs = 2, int Bombers = 1, int Engineers = 1,
-    int Scouts = 1, bool AvoidsWorms = true, bool UsesHighGround = true, bool DigsIn = true, bool Trades = true, bool UsesSuperweapons = true);
+    int Scouts = 1, bool AvoidsWorms = true, bool UsesHighGround = true, bool DigsIn = true, bool Trades = true, bool UsesSuperweapons = true, bool UsesMinorHouses = true);
 
 /// <summary>
 /// A computer opponent. It only reads the world and issues ordinary commands, so it plays by the same rules as a person.
@@ -75,6 +76,9 @@ public sealed partial class ComputerPlayer
         }
     }
 
+    private static bool Turns(Weapon? weapon) => weapon is { DeviateTicks: > 0 } or { LeechPerTick: > 0 };
+    /// <summary>Those who can fold space do not walk.</summary>
+    private Command Go(World world, Unit u, Cell goal) => u.Type.TeleportSleep > 0 && !world.IsAsleep(u) ? new TeleportCommand(player, u.Id, goal) : new MoveCommand(player, u.Id, goal);
     private const int RepairReserve = 300;
     private const int SaboteurReserve = 1000;
 
@@ -227,8 +231,9 @@ public sealed partial class ComputerPlayer
 
         int wanted = -1;
         if (!own.Exists(b => b.DockCell != null) && world.Map.TotalSpice() > 0) wanted = Cheapest(t => t.Dock != null);
-        // One of each kind of building that trains units.
-        if (wanted < 0) wanted = Cheapest(t => t.Produces?.Any(u => !u.MoveClass.Flies) == true && !own.Exists(b => b.Type.Name == t.Name));
+        // One of each kind of building that trains units, first the own house's.
+        if (wanted < 0) wanted = Cheapest(t => !t.IsMinor && t.Produces?.Any(u => !u.MoveClass.Flies) == true && !own.Exists(b => b.Type.Name == t.Name));
+        if (wanted < 0 && settings.UsesMinorHouses && own.Count(b => b.DockCell != null) >= settings.Refineries) wanted = Cheapest(t => t.IsMinor && t.Produces != null && !own.Exists(b => b.Type.Name == t.Name));
         if (wanted < 0 && own.Count(b => b.Type.Weapon != null) < settings.Turrets)
         {
             wanted = Cheapest(t => t.Weapon != null);
@@ -318,8 +323,8 @@ public sealed partial class ComputerPlayer
             if (repairer >= 0 && world.LockOn(b, repairer) == OrderLock.None && counts.Where(c => c.Key.Repairs).Sum(c => c.Value) < settings.RepairVehicles &&
                 counts.Where(c => c.Key is { Weapon: not null, CanBeRepaired: true, MoveClass.Flies: false }).Sum(c => c.Value) >= MendableArmy) best = repairer;
             // Their damage says nothing about their use, so a fixed number goes along with the army.
-            int deviator = IndexOf(items, t => t.Weapon is { DeviateTicks: > 0 });
-            if (deviator >= 0 && best != repairer && world.LockOn(b, deviator) == OrderLock.None && counts.Where(c => c.Key.Weapon is { DeviateTicks: > 0 }).Sum(c => c.Value) < settings.Deviators &&
+            int deviator = IndexOf(items, t => Turns(t.Weapon) && counts.GetValueOrDefault(t) < settings.Deviators);
+            if (deviator >= 0 && best != repairer && world.LockOn(b, deviator) == OrderLock.None &&
                 counts.Where(c => c.Key is { Weapon: not null, CanBeRepaired: true, MoveClass.Flies: false }).Sum(c => c.Value) >= MendableArmy) best = deviator;
             // They neither defend anything nor win battles, so only next to an army that can, and with money that it does not need.
             int saboteur = IndexOf(items, t => t is { Bomb: not null, MoveClass.Flies: false });
@@ -435,7 +440,7 @@ public sealed partial class ComputerPlayer
             Entity? target = Nearest(u, close);
             if (target == null && gathering is { } spot)
             {
-                if (u.Activity == Activity.Idle && DistanceSquared(spot, u) > GatherRadius * GatherRadius / 4) orders.Add(new MoveCommand(player, u.Id, spot));
+                if (u.Activity == Activity.Idle && DistanceSquared(spot, u) > GatherRadius * GatherRadius / 4) orders.Add(Go(world, u, spot));
                 continue;
             }
             if (target == null && u.AttackTarget == 0) // what makes new enemies first
@@ -595,7 +600,7 @@ public sealed partial class ComputerPlayer
     {
         if (shelters.MinBy(b => (DistanceSquared(u.Cell, b), b.Id)) is not { } shelter || DistanceSquared(u.Cell, shelter) <= RetreatRadius * RetreatRadius) return;
         if (Placement.Around(shelter.Origin, RetreatRadius).Where(c => world.Map.CanPass(c, u.Type.MoveClass) && world.OccupantAt(c) == 0).Cast<Cell?>().FirstOrDefault() is { } spot)
-            orders.Add(new MoveCommand(player, u.Id, spot));
+            orders.Add(Go(world, u, spot));
     }
 
     /// <summary>The repair vehicle goes to whoever needs it, the army included, but stays away from the fighting.</summary>
@@ -654,6 +659,8 @@ public sealed partial class ComputerPlayer
             bool Worthwhile(Entity e) => World.CanDeviate(gas, e) && e is Unit { Type.Weapon: not null };
             targets = targets.Exists(Worthwhile) ? targets.Where(Worthwhile).ToList() : targets.Where(e => !World.CanDeviate(gas, e)).ToList();
         }
+        else if (unit.Type.Weapon is { LeechPerTick: > 0 } bite && targets.Exists(e => World.CanLeech(bite, e) && e is Unit { Larva: null }))
+            targets = targets.Where(e => World.CanLeech(bite, e) && e is Unit { Larva: null }).ToList();
         Entity? best = null;
         foreach (Entity e in targets)
             if (unit.Type.WeaponFor(e) != null && (best == null ||

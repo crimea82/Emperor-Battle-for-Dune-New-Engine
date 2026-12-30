@@ -8,7 +8,7 @@ public sealed partial class World
     private const int MendGiveUp = 100;
 
     public static bool CanMend(Unit repairer, Unit target) => repairer.Type.Repairs && target.Id != repairer.Id && target.Owner == repairer.Owner &&
-        target.Type.CanBeRepaired && target.Health < target.Type.MaxHealth;
+        target.Type.CanBeRepaired && (target.Health < target.Type.MaxHealth || target.Larva != null);
 
     /// <summary>Whether there is anything left to decide for the repair vehicle this tick.</summary>
     private bool Mend(Unit unit)
@@ -31,6 +31,7 @@ public sealed partial class World
             unit.Path.Clear();
             unit.PathIndex = 0;
             unit.RetryIn = 0;
+            if (IsMending(unit, target)) target.Larva = null; // pulled out at once
             if (IsMending(unit, target) && Tick % RepairInterval == 0) target.Health = Math.Min(target.Type.MaxHealth, target.Health + RepairStep);
             return true;
         }

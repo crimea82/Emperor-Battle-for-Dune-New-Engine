@@ -186,6 +186,7 @@ public sealed partial class World
         Seep();
         ApplyHits();
         TakeOver();
+        Leech();
         Deviate();
         FinishSales();
         if (visions.Count > 0 && Tick % SightInterval == 0) LookAround();
@@ -301,6 +302,23 @@ public sealed partial class World
                 Halt(unit);
                 unit.Activity = Activity.Deploying;
                 break;
+            case ProjectCommand project:
+                if (units.Find(u => u.Id == project.Target) is not { } model || !CanProject(unit, model)) return;
+                Halt(unit);
+                unit.Activity = Activity.Projecting;
+                unit.Patient = model.Id;
+                unit.Reload = ProjectTicks;
+                unit.RetryIn = 0;
+                break;
+            case TeleportCommand jump:
+                Teleport(unit, jump.Goal);
+                break;
+            case DeployCommand when unit.BaseType.Mount != null:
+                if (unit.Activity == Activity.Deploying || (!unit.IsRiding && !CanCallWorm(unit))) return;
+                Halt(unit);
+                unit.Activity = Activity.Deploying;
+                unit.RetryIn = unit.IsRiding ? 0 : unit.BaseType.MinWormWait + Random(unit.BaseType.MaxWormWait - unit.BaseType.MinWormWait + 1); // nobody knows when it comes
+                break;
             case DeployCommand when unit.Type.Bomb != null || unit.Type.Meltdown != null:
                 if (unit.Type.Meltdown != null && unit.Activity == Activity.Deploying) return; // no need to say it twice
                 Halt(unit);
@@ -342,7 +360,12 @@ public sealed partial class World
     {
         if (unit.Reload > 0 && !LosesThisTick(unit)) unit.Reload--;
         if (unit.SecondReload > 0 && !LosesThisTick(unit)) unit.SecondReload--;
-        if (Dig(unit) || LoseControl(unit)) return;
+        if (IsAsleep(unit) || Dig(unit) || LoseControl(unit) || Ride(unit)) return;
+        if (unit.Activity == Activity.Projecting)
+        {
+            Project(unit);
+            return;
+        }
         if (unit is { AttackTarget: 0, NextCell: { } ahead, Type.Weapon.TurnRate: > 0 and var rate })
             unit.Bearing = Bearings.Turn(unit.Bearing, Bearings.Of(ahead.X - unit.Cell.X, ahead.Y - unit.Cell.Y), rate);
         if (unit.Activity == Activity.Attacking)
@@ -518,7 +541,7 @@ public sealed partial class World
 
     private bool TryStartStep(Unit unit)
     {
-        if (!unit.HasPath || IsRooted(unit) || IsHeld(unit)) return false;
+        if (!unit.HasPath || IsAsleep(unit) || IsRooted(unit) || IsHeld(unit)) return false;
         Cell next = unit.Path[unit.PathIndex];
         if (!CanStep(unit, next))
         {
@@ -819,7 +842,7 @@ public sealed partial class World
     {
         foreach (var (id, dealt, attacker) in hits)
         {
-            if (FindEntity(id) is not { Health: > 0 } target) continue;
+            if (dealt <= 0 || FindEntity(id) is not { Health: > 0 } target) continue;
             int damage = target is Unit { Type: var type } ? (int)((long)dealt * type.DamageTaken / 100) : dealt;
             if (target is Unit man && IsOnInfantryRock(man, man.Position)) damage = (int)((long)damage * Ground.RockDamageTaken / 100);
             int absorbed = 0;
@@ -834,12 +857,14 @@ public sealed partial class World
             else if (target is Unit hurt)
             {
                 Pin(hurt, damage);
+                if (attacker != 0) HurtLarva(hurt, damage);
                 if (damage > absorbed) SlowDown(hurt);
             }
             if (target is Unit { Type.IsHarvester: true } harvester) harvester.ThreatenedUntil = Tick + ThreatTicks;
         }
         if (hits.Count == 0) return;
         hits.Clear();
+        foreach (Unit fake in units.Where(u => u.IsReplica && u.Health < u.ReplicaHealth).ToList()) Vanish(fake); // "can be revealed by shooting at it"
         foreach (Unit unit in units)
         {
             if (unit.Health > 0) continue;
@@ -881,6 +906,7 @@ public sealed partial class World
             return best;
         }
         // Turning harvesters again and again would only keep everybody else from shooting them.
+        if (weapon.LeechPerTick > 0 && Closest(units.Where(u => u.Larva == null && CanLeech(weapon, u))) is { } host) return host;
         if (weapon.DeviateTicks > 0) return Closest(units.Where(u => u.Type.Weapon != null && CanDeviate(weapon, u))) ?? Closest(units.Where(u => !CanDeviate(weapon, u))) ?? Closest(buildings);
         return Closest(units) ?? Closest(worms.Where(w => w.CanBeHit)) ?? Closest(buildings);
     }
@@ -1071,7 +1097,7 @@ public sealed partial class World
             for (int i = u.PathIndex; i < u.Path.Count; i++) AddCell(u.Path[i]);
             Add(u.IsHidden ? 1 : 0); Add(u.Exposed); Add(u.Passenger); Add(u.Patient); Add(u.ThreatenedUntil); Add(u.Load != null ? 1 : 0);
             if (u.Load != null) AddUnit(u.Load);
-            Add(u.Vehicle); Add(u.SlowedUntil); Add(u.Riders.Count);
+            Add(u.Vehicle); Add(u.SlowedUntil); Add(u.Larva != null ? u.LarvaOwner : -1); Add(u.LarvaLeft); Add(u.ReplicaUntil); Add(u.Projector); Add(u.AsleepUntil); Add(u.IsRiding ? 1 : 0); Add(u.RideLeft); Add(u.HealthOnFoot); Add(u.Riders.Count);
             foreach (Unit rider in u.Riders) AddUnit(rider);
         }
     }

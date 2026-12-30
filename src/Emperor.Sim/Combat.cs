@@ -19,7 +19,8 @@ public sealed record Weapon(string Name, int Damage, int Range, int ReloadTicks,
     int Speed = 0, bool Homing = false, bool Arcs = false,
     int BlastRadius = 0, int FriendlyPercent = 100, bool Fades = false,
     int TurnRate = 0, int DeviateTicks = 0,
-    PoolType? Pool = null, bool Ignites = true, bool Pierces = false)
+    PoolType? Pool = null, bool Ignites = true, bool Pierces = false,
+    int LeechPerTick = 0, bool LeechesInfantry = false)
 {
     public bool CanHit(Entity target) => target is Unit { Type.MoveClass.Flies: true } u ? HitsAir || (HitsGround && u.IsLow) : HitsGround;
 
