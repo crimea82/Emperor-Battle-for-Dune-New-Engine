@@ -20,6 +20,19 @@ public sealed class MapFile
     public byte[] Spice { get; private set; } = [];
     /// <summary>Ground height per tile corner, (Width + 1) * (Height + 1), in game units of 1/32 tile.</summary>
     public float[] Heights { get; private set; } = [];
+
+    /// <summary>The middle of each tile, for <see cref="Emperor.Sim.GridMap"/>. Empty if the map has no heights.</summary>
+    public int[] TileHeights()
+    {
+        if (Heights.Length == 0) return [];
+        var middle = new int[Width * Height];
+        for (int i = 0; i < middle.Length; i++)
+        {
+            int c = i / Width * (Width + 1) + i % Width;
+            middle[i] = (int)MathF.Round((Heights[c] + Heights[c + 1] + Heights[c + Width + 1] + Heights[c + Width + 2]) / 4 * Emperor.Sim.World.CellSize / 32);
+        }
+        return middle;
+    }
     /// <summary>Named points such as "Resource/Spice", in tiles.</summary>
     public Dictionary<string, List<(int X, int Y)>> Markers { get; } = [];
     public IReadOnlyList<(int X, int Y)> StartPositions =>

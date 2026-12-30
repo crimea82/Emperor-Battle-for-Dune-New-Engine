@@ -60,6 +60,14 @@ public sealed class OriginalRules(RulesFile rules, Difficulty level = Difficulty
             TastyToWorms: rules.Flag(name, "TastyToWorms") == true, WormAttraction: Whole(name, "WormAttraction"));
     }
 
+    /// <summary>
+    /// Every kind of infantry has "Armour = None, 50, InfRock" or the like: only half of the damage gets through there. The rules give it for each,
+    /// but as it never differs, one value will do.
+    /// </summary>
+    public GroundRules Ground() => new(Whole("General", "HeightRangeBonus") * World.CellSize, Whole("General", "InfRockRangeBonus") * World.CellSize,
+        Whole("General", "InfDamageRangeBonus"), rules.Section("UnitTypes").Select(l => rules.List(l.Key, "Armour").ToList())
+            .FirstOrDefault(a => a.Count >= 3 && a[2].Equals("InfRock", StringComparison.OrdinalIgnoreCase)) is { } armour ? (int)RulesFile.Number(armour[1]) : 100);
+
     /// <summary>Null if the rules have none. The surface worm bites with the gun that they give it.</summary>
     public WormRules? Worms() => !rules.Has("SurfaceWorm") || WeaponsOf("SurfaceWorm").FirstOrDefault() is not { } bite ? null : new WormRules(
         Whole("General", "MaximumSurfaceWorms"), Math.Max(1, Whole("General", "ChanceOfSurfaceWorm")), Math.Max(1, Whole("General", "ChanceOfVerticalWorm")),

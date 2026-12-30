@@ -812,6 +812,31 @@ public partial class SelfTest : Node
         await Seconds(0.3);
         Check("a remembered building can be attacked", gunner.AttackTarget == target.Id);
 
+        // Hills: somebody at the foot of a plateau does not see what is on it, but is seen from its edge.
+        game.Load("M8", human: House.Atreides, enemy: House.Harkonnen, sight: Sight.Fog);
+        world = game.World;
+        me = world.Players[Scenario.Human];
+        Check("the rules' values for high ground", world.Ground == new GroundRules(World.CellSize, 2 * World.CellSize, 50, 50));
+        UnitType watcher = scout with { SightRange = 10 };
+        bool Free(Cell c, int level) => world.Map.Contains(c) && world.Map.CanPass(c, MoveClass.Vehicle) && world.OccupantAt(c) == 0 && world.Map.LevelAt(c) == level && !world.IsVisible(me.Id, c);
+        // Four tiles of desert, a cliff of at most three, five tiles of plateau.
+        var (foot, edge, far) = (from y in Enumerable.Range(20, world.Map.Height - 40)
+                                 from x in Enumerable.Range(20, world.Map.Width - 40)
+                                 where Enumerable.Range(0, 4).All(i => Free(new(x - i, y), 0)) && Enumerable.Range(4, 5).All(i => Free(new(x + i, y), 2))
+                                 select (new Cell(x, y), new Cell(x + 4, y), new Cell(x + 8, y))).First();
+        game.Rig.Distance = 28;
+        game.Rig.LookAtGround(edge.X, edge.Y);
+        Unit below = world.AddUnit(me, watcher, foot);
+        await Until(() => world.IsVisible(me.Id, foot), 2);
+        await Seconds(0.5);
+        Shot("144-below");
+        Check("from below the plateau is dark", !world.IsVisible(me.Id, far) && world.IsVisible(me.Id, new(foot.X - 3, foot.Y)) && ground != game.MapView.Ground && game.MapView.Ground!.BrightnessAt(far) == 0);
+        Unit above = world.AddUnit(me, watcher, edge);
+        await Until(() => world.IsVisible(me.Id, far), 2);
+        await Seconds(0.5);
+        Shot("145-above");
+        Check("from its edge both levels are in view", world.IsVisible(me.Id, far) && above.Cell == edge && below.Cell == foot);
+
         game.Load("M8", fullBase: true, human: House.Atreides, enemy: House.Harkonnen, sight: Sight.All);
         await Seconds(0.3);
         Check("with the whole map in view everything shows", game.Views.All(v => v.Visible && !v.Dimmed) && game.MapView.Ground!.BrightnessAt(target.Origin) == 255);

@@ -12,7 +12,7 @@ public enum Sight : byte
 }
 
 /// <summary>
-/// Units and buildings see the tiles in a circle around them; hills do not block the view. Units out of sight cannot be aimed at.
+/// Units and buildings see the tiles in a circle around them, as far as no hill is in the way. Those higher up see further, and aircraft see over everything. Units out of sight cannot be aimed at.
 /// Buildings do not move, so a player who has seen one knows where it is from then on.
 /// </summary>
 public sealed partial class World
@@ -24,6 +24,8 @@ public sealed partial class World
         public readonly Sight Mode = mode;
         public readonly int AllFrom = allFrom;
         public readonly bool[] Explored = new bool[cells], Visible = new bool[cells];
+        /// <summary>Where aircraft are seen: no hill hides them.</summary>
+        public readonly bool[] Sky = new bool[cells];
     }
 
     private readonly SortedDictionary<int, Vision> visions = new(); // players who are not in here see everything
@@ -47,7 +49,7 @@ public sealed partial class World
 
     private bool IsInView(int player, Entity e) => Limits(player) is not { } v || (e switch
     {
-        Unit u => v.Visible[Map.Index(u.Cell)],
+        Unit u => (u.Type.MoveClass.Flies ? v.Sky : v.Visible)[Map.Index(u.Cell)],
         Worm w => v.Visible[Map.Index(w.Cell)],
         Building b => Footprint(b.Type, b.Origin).Any(c => v.Visible[Map.Index(c)]),
         _ => true,
@@ -57,25 +59,77 @@ public sealed partial class World
     {
         foreach (var (player, v) in visions)
         {
-            if (v.Mode == Sight.Fog) Array.Clear(v.Visible);
+            if (v.Mode == Sight.Fog)
+            {
+                Array.Clear(v.Visible);
+                Array.Clear(v.Sky);
+            }
             foreach (Unit u in units)
-                if (u.Owner == player) Reveal(v, u.Cell, u.Type.SightRange);
+                if (u.Owner == player) Reveal(v, u.Cell, u.Type.SightRange, u.Type.MoveClass.Flies ? null : EyeHeight);
             foreach (Building b in buildings)
-                if (b.Owner == player) Reveal(v, new Cell(b.Origin.X + b.Type.Width / 2, b.Origin.Y + b.Type.Height / 2), b.Type.SightRange);
+                if (b.Owner == player) Reveal(v, new Cell(b.Origin.X + b.Type.Width / 2, b.Origin.Y + b.Type.Height / 2), b.Type.SightRange, BuildingEyeHeight);
             foreach (Building b in buildings)
                 if (b.Owner != player && !b.SeenBy.Contains(player) && Footprint(b.Type, b.Origin).Any(c => v.Visible[Map.Index(c)])) b.SeenBy.Add(player);
         }
     }
 
-    private void Reveal(Vision v, Cell centre, int range)
+    // Our own choices. Dunes do not hide anybody, but a plateau, which is two tiles high, does.
+    private const int EyeHeight = CellSize, BuildingEyeHeight = 2 * CellSize;
+    private const int MostViews = 4000;
+    private readonly Dictionary<(Cell, int, int), int[]> views = new(); // worked out once per place, as hills do not move; not part of the state
+
+    /// <param name="eye">Height above the ground, or null for somebody in the air.</param>
+    private void Reveal(Vision v, Cell centre, int range, int? eye)
+    {
+        if (eye != null) range += Map.LevelAt(centre) * Ground.HeightRange / CellSize;
+        if (eye is { } height && !Map.IsFlat)
+        {
+            foreach (int i in ViewFrom(centre, range, height)) v.Visible[i] = v.Explored[i] = true;
+            Circle(centre, range, (start, length) => Array.Fill(v.Sky, true, start, length));
+        }
+        else Circle(centre, range, (start, length) =>
+        {
+            Array.Fill(v.Visible, true, start, length);
+            Array.Fill(v.Explored, true, start, length);
+            Array.Fill(v.Sky, true, start, length);
+        });
+    }
+
+    private void Circle(Cell centre, int range, Action<int, int> row)
     {
         for (int y = Math.Max(0, centre.Y - range); y <= Math.Min(Map.Height - 1, centre.Y + range); y++)
         {
             int dy = y - centre.Y, half = (int)Root(range * range + range - dy * dy); // a little more than the radius looks rounder
             int from = Math.Max(0, centre.X - half), to = Math.Min(Map.Width - 1, centre.X + half);
-            int start = Map.Index(new Cell(from, y));
-            Array.Fill(v.Visible, true, start, to - from + 1);
-            Array.Fill(v.Explored, true, start, to - from + 1);
+            row(Map.Index(new Cell(from, y)), to - from + 1);
         }
+    }
+
+    private int[] ViewFrom(Cell centre, int range, int eye)
+    {
+        if (views.TryGetValue((centre, range, eye), out int[]? known)) return known;
+        if (views.Count >= MostViews) views.Clear();
+        var seen = new List<int>();
+        Circle(centre, range, (start, length) =>
+        {
+            for (int i = start; i < start + length; i++)
+                if (HasView(centre, Map.CellAt(i), eye)) seen.Add(i);
+        });
+        return views[(centre, range, eye)] = seen.ToArray();
+    }
+
+    /// <summary>Whether no ground in between rises above the line from one's eyes to the top of somebody standing there.</summary>
+    private bool HasView(Cell from, Cell to, int eye)
+    {
+        int dx = to.X - from.X, dy = to.Y - from.Y, steps = Math.Max(Math.Abs(dx), Math.Abs(dy));
+        long begin = Map.GroundAt(from) + eye, end = Map.GroundAt(to) + EyeHeight;
+        for (int i = 1; i < steps; i++)
+        {
+            var between = new Cell(from.X + Nearest(dx * i, steps), from.Y + Nearest(dy * i, steps));
+            if (Map.GroundAt(between) * (long)steps > begin * (steps - i) + end * i) return false;
+        }
+        return true;
+
+        static int Nearest(int n, int of) => (2 * Math.Abs(n) + of) / (2 * of) * Math.Sign(n);
     }
 }

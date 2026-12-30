@@ -47,8 +47,8 @@ public sealed class OriginalSkirmish
 
         // Spice bytes are only ever 0 or 255 in the original maps: no spice, or a full tile.
         var grid = new GridMap(file.Width, file.Height, file.Tiles.Select(t => (Terrain)t).ToArray(),
-            (file.Spice.Length > 0 ? file.Spice : new byte[file.Tiles.Length]).Select(s => s * sides[0].SpiceValue / 255).ToArray());
-        var world = new World(grid);
+            (file.Spice.Length > 0 ? file.Spice : new byte[file.Tiles.Length]).Select(s => s * sides[0].SpiceValue / 255).ToArray(), file.TileHeights());
+        var world = new World(grid) { Ground = sides[0].Ground() };
 
         var all = file.StartPositions.Select(p => new Cell(p.X, p.Y)).ToList();
         if (all.Count < 2) throw new InvalidDataException($"Map {mapId} has fewer than two start positions.");

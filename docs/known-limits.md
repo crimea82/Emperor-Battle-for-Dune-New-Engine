@@ -3,6 +3,10 @@
 Values come from the original `Rules.txt` wherever it has them. Where it is silent we had to choose, and this list says so.
 
 - Speed: 25 ticks per second. The original files do not say so, but most of their comments that give a time both ways fit it; two fit 20.
+- High ground: the rules give one tile of range for each height level (`HeightRangeBonus`) and infantry on infantry rock two tiles more range, 50% more damage
+  and half the damage taken. The maps' plateaus lie about two tiles apart, so we take that for a level. That the bonus counts only the levels between shooter
+  and target, and that `Armour = None, 50, InfRock` means half the damage, is our reading. Shots are not stopped by hills: whoever sees a target, or has a friend
+  who does, can hit it. The computer does not look for high ground.
 - Sandworms: how often they come, how long the surface worm stays, how far it feels units, its speed, health and bite and how much worms like each unit are
   the rules' values. Our choices, as nothing explains them: a worm comes only if somebody is on the sand, near one of those units, picked by how much worms
   like them; the sign shows for 75 ticks; those that burst out from below bite once, after 70 ticks, and swallow everything worms like within 1.5 tiles
@@ -93,8 +97,9 @@ Values come from the original `Rules.txt` wherever it has them. Where it is sile
 - Units fire only when standing still.
 - Sight: how far everything sees is the rules' `ViewRange`. Many units have two numbers there, such as `4,8,InfRock`, which nobody explains. We take the
   larger one, as with the smaller one most vehicles would shoot much further than they see. As in the original there is a choice whether explored
-  ground is covered again (fog of war); seeing the whole map is our addition. Our choices: hills and buildings do not block the view and high
-  ground does not widen it, it is updated every 5 ticks, a building that was seen once stays on show and can be attacked, and what happens out of sight is not
+  ground is covered again (fog of war); seeing the whole map is our addition. Our choices: hills block the view of everybody
+  on the ground (eyes are one tile up, those of buildings two; aircraft see and are seen over everything), buildings do not, each height level adds as much to
+  the view as to the range of weapons, it is updated every 5 ticks, a building that was seen once stays on show and can be attacked, and what happens out of sight is not
   heard. A remembered building disappears when it is gone, even if nobody saw that. Spice and the way through unexplored ground are known to
   harvesters and path finding, and spice changes show on explored ground. The built-in map is always in view.
 - The computer opponent has the same sight as the player for the first 3000 ticks and then sees everything except for hidden units: the original's

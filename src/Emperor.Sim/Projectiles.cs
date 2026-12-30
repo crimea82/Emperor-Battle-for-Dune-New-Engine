@@ -12,6 +12,8 @@ public sealed class Projectile
     public (int X, int Y) Position { get; internal set; }
     /// <summary>Where it is heading. Changes only if it is homing.</summary>
     public (int X, int Y) Aim { get; internal set; }
+    /// <summary>Percent of the weapon's damage, for whoever shot from a good place.</summary>
+    public int Power { get; init; } = 100;
     /// <summary>Distance covered so far.</summary>
     public int Travelled { get; internal set; }
 }
@@ -27,10 +29,11 @@ public sealed partial class World
     {
         if (attacker is Unit shooter) Expose(shooter, StealthDelayFiring);
         events.Add(new ShotFired(attacker.Id, target.Id, second));
-        if (weapon.Speed == 0) Land(weapon, attacker.Owner, attacker.Id, AimAt(from, target), target);
+        int power = 100 + (IsOnInfantryRock(attacker, from) ? Ground.RockDamage : 0);
+        if (weapon.Speed == 0) Land(weapon, attacker.Owner, attacker.Id, AimAt(from, target), target, power);
         else projectiles.Add(new Projectile
         {
-            Id = nextId++, Owner = attacker.Owner, Attacker = attacker.Id, Weapon = weapon, Target = target.Id, Position = from, Aim = AimAt(from, target),
+            Id = nextId++, Owner = attacker.Owner, Attacker = attacker.Id, Weapon = weapon, Target = target.Id, Position = from, Aim = AimAt(from, target), Power = power,
         });
     }
 
@@ -59,16 +62,16 @@ public sealed partial class World
                 continue;
             }
             Entity? victim = VictimOf(p);
-            Land(p.Weapon, p.Owner, p.Attacker, p.Aim, victim);
+            Land(p.Weapon, p.Owner, p.Attacker, p.Aim, victim, p.Power);
             events.Add(new Impact(p, victim?.Id ?? 0));
         }
         projectiles.RemoveAll(p => events.Exists(e => e is Impact hit && hit.Projectile == p));
     }
 
     /// <summary>What was hit takes the full damage; the blast reaches the others nearby, except whoever fired.</summary>
-    private void Land(Weapon weapon, int owner, int attacker, (int X, int Y) at, Entity? victim)
+    private void Land(Weapon weapon, int owner, int attacker, (int X, int Y) at, Entity? victim, int power)
     {
-        if (victim != null) hits.Add((victim.Id, weapon.DamageTo(victim.Armour), attacker));
+        if (victim != null) hits.Add((victim.Id, weapon.DamageTo(victim.Armour) * power / 100, attacker));
         if (victim is Unit target && CanDeviate(weapon, target)) gassed.Add((target, owner, weapon.DeviateTicks));
         if (weapon.BlastRadius == 0) return;
         foreach (Entity e in units.Cast<Entity>().Concat(buildings).Concat(worms.Where(w => w.CanBeHit)))
@@ -76,7 +79,7 @@ public sealed partial class World
             if (e == victim || e.Id == attacker || !weapon.CanHit(e)) continue;
             long distance = DistanceSquared(at, e);
             if (distance > (long)weapon.BlastRadius * weapon.BlastRadius) continue;
-            long damage = weapon.DamageTo(e.Armour);
+            long damage = (long)weapon.DamageTo(e.Armour) * power / 100;
             if (weapon.Fades) damage = damage * (weapon.BlastRadius - Root(distance)) / weapon.BlastRadius;
             if (e.Owner == owner) damage = damage * weapon.FriendlyPercent / 100;
             if (damage > 0) hits.Add((e.Id, (int)damage, attacker));

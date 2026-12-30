@@ -339,7 +339,7 @@ public sealed partial class World
                 Rearm(unit);
                 break;
             case Activity.Idle when unit.Type.Weapon != null && (Tick + unit.Id) % GuardInterval == 0:
-                if ((NearestEnemyInRange(unit.Position, unit.Owner, unit.Type.Weapon) ?? (unit.Type.Second is { } second ? NearestEnemyInRange(unit.Position, unit.Owner, second) : null)) is { } enemy) Engage(unit, enemy, pursue: false);
+                if ((NearestEnemyInRange(unit, unit.Position, unit.Type.Weapon) ?? (unit.Type.Second is { } second ? NearestEnemyInRange(unit, unit.Position, second) : null)) is { } enemy) Engage(unit, enemy, pursue: false);
                 break;
             case Activity.SeekingSpice when arrived:
                 unit.Activity = Activity.Harvesting;
@@ -660,10 +660,10 @@ public sealed partial class World
             return;
         }
         (int, int) at = Centre(turret);
-        if (FindEntity(turret.AttackTarget) is not { } target || target.Owner == turret.Owner || !weapon.CanHit(target) || !InRange(at, target, weapon.Range) || !CanSee(turret.Owner, target))
+        if (FindEntity(turret.AttackTarget) is not { } target || target.Owner == turret.Owner || !weapon.CanHit(target) || !Reaches(turret, at, target, weapon) || !CanSee(turret.Owner, target))
         {
             turret.AttackTarget = 0;
-            if ((Tick + turret.Id) % GuardInterval != 0 || NearestEnemyInRange(at, turret.Owner, weapon) is not { } enemy) return;
+            if ((Tick + turret.Id) % GuardInterval != 0 || NearestEnemyInRange(turret, at, weapon) is not { } enemy) return;
             turret.AttackTarget = enemy.Id;
             target = enemy;
         }
@@ -707,7 +707,7 @@ public sealed partial class World
             if (unit.NextCell == null) FlyToHelipad(unit, unit.Pursue ? target.Id : 0);
             return;
         }
-        if (InRange(unit.Position, target, weapon.Range))
+        if (Reaches(unit, unit.Position, target, weapon))
         {
             unit.Path.Clear();
             unit.PathIndex = 0;
@@ -719,7 +719,7 @@ public sealed partial class World
                 if (unit.Type.Ammo > 0) unit.Ammo--;
                 Shoot(unit, unit.Position, target, weapon);
             }
-            if (unit.SecondReload == 0 && unit.Type.Second is { } second && second.CanHit(target) && InRange(unit.Position, target, second.Range))
+            if (unit.SecondReload == 0 && unit.Type.Second is { } second && second.CanHit(target) && Reaches(unit, unit.Position, target, second))
             {
                 unit.SecondReload = second.ReloadTicks;
                 Shoot(unit, unit.Position, target, second, second: true);
@@ -736,7 +736,7 @@ public sealed partial class World
             unit.RetryIn--;
             return;
         }
-        Chase(unit, target, weapon.Range, c => InRange(Centre(c), target, weapon.Range));
+        Chase(unit, target, LongestReach(unit, target, weapon), c => Reaches(unit, Centre(c), target, weapon));
     }
 
     /// <param name="range">No tile further away than this can satisfy <paramref name="reaches"/>.</param>
@@ -762,6 +762,7 @@ public sealed partial class World
         {
             if (FindEntity(id) is not { Health: > 0 } target) continue;
             int damage = target is Unit { Type: var type } ? (int)((long)dealt * type.DamageTaken / 100) : dealt;
+            if (target is Unit man && IsOnInfantryRock(man, man.Position)) damage = (int)((long)damage * Ground.RockDamageTaken / 100);
             int absorbed = 0;
             if (target is Unit { Shield: > 0 } shielded && damage > 0)
             {
@@ -796,17 +797,20 @@ public sealed partial class World
     }
 
     /// <summary>Every other player is an enemy. Units are preferred to buildings, then the closest, then the lowest id.</summary>
-    private Entity? NearestEnemyInRange((int X, int Y) from, int owner, Weapon weapon)
+    private Entity? NearestEnemyInRange(Entity shooter, (int X, int Y) from, Weapon weapon)
     {
+        int owner = shooter.Owner;
         Entity? Closest(IEnumerable<Entity> candidates)
         {
             Entity? best = null;
-            long bestDistance = (long)weapon.Range * weapon.Range;
+            long bestDistance = long.MaxValue;
             foreach (Entity e in candidates)
             {
                 if (e.Owner == owner || !weapon.CanHit(e)) continue;
                 long distance = DistanceSquared(from, e);
-                if (distance > bestDistance || (best != null && distance == bestDistance) || !CanSee(owner, e)) continue;
+                if (distance >= bestDistance) continue;
+                long reach = ReachOf(shooter, from, e, weapon);
+                if (distance > reach * reach || !CanSee(owner, e)) continue;
                 best = e;
                 bestDistance = distance;
             }
@@ -936,7 +940,7 @@ public sealed partial class World
         foreach (var (player, v) in visions)
         {
             Add(player); Add((long)v.Mode); Add(v.AllFrom);
-            for (int i = 0; i < Map.CellCount; i++) hash = unchecked((hash ^ (byte)((v.Explored[i] ? 1 : 0) | (v.Visible[i] ? 2 : 0))) * 1099511628211);
+            for (int i = 0; i < Map.CellCount; i++) hash = unchecked((hash ^ (byte)((v.Explored[i] ? 1 : 0) | (v.Visible[i] ? 2 : 0) | (v.Sky[i] ? 4 : 0))) * 1099511628211);
         }
         for (int i = 0; i < Map.CellCount; i++)
         {

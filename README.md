@@ -19,7 +19,7 @@ What works:
 - Atreides, Harkonnen and Ordos on the original's 34 multiplayer maps, one player against the computer, tech levels 1 to 8
 - Building a base from a construction vehicle, power, spice harvesting, production, upgrades, repairing and selling
 - Combat with the original's units, weapons, armour, blasts, turning turrets, shields, self-repair, the Deviator's gas, saboteurs, the Eye in the Sky, stealth and promotions
-- Unexplored ground and fog of war
+- Unexplored ground, fog of war and hills that block the view; high ground gives range
 - Sandworms
 - Aircraft, helipads, carryalls and repair vehicles
 - The original's animated models, damaged buildings, terrain, light, sound effects, announcer and music
@@ -27,7 +27,7 @@ What works:
 
 What does not, so far:
 - No campaign, no multiplayer, no saved games, no more than two sides
-- No line of sight (hills do not block the view), no minor houses, superweapons or walls
+- No minor houses, superweapons or walls
 - Several special abilities
 - Tested on Linux, and on Windows only a little
 
