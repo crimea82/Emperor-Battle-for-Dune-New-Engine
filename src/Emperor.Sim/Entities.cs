@@ -27,6 +27,7 @@ namespace Emperor.Sim;
 /// <param name="Spared">A player with nothing else left is beaten. Goes for all aircraft anyway.</param>
 /// <param name="WormAttraction">The higher, the sooner a worm goes for it.</param>
 /// <param name="SightRange">How far it sees, in tiles.</param>
+/// <param name="HeightBonus">Shoots further from above, see <see cref="GroundRules"/>.</param>
 /// <param name="SpiceCapacity">Zero for anything that is not a harvester.</param>
 public sealed record UnitType(string Name, MoveClass MoveClass, int Speed,
     int SpiceCapacity = 0, int HarvestPerTick = 0, int UnloadPerTick = 0,
@@ -39,7 +40,7 @@ public sealed record UnitType(string Name, MoveClass MoveClass, int Speed,
     int Score = 0, int DamageTaken = 100, IReadOnlyList<Promotion>? Promotions = null,
     Weapon? Bomb = null, Weapon? DeathBlast = null, UnitType? Pilot = null,
     bool HidesWhenStill = false, int DetectionRange = 0, bool Spared = false, int SightRange = 6,
-    bool TastyToWorms = false, int WormAttraction = 0)
+    bool TastyToWorms = false, int WormAttraction = 0, bool HeightBonus = true)
 {
     /// <summary>This type with everything that its first promotions bring.</summary>
     public UnitType AtLevel(int level)
@@ -92,7 +93,7 @@ public sealed record BuildingType(string Name, int Width, int Height, Cell? Dock
     Weapon? Weapon = null, bool WeaponNeedsPower = false, UnitType? PacksInto = null,
     int TechLevel = 0, bool NeedsUpgrade = false, int UpgradeCost = 0, int UpgradeTicks = 1, int UpgradeTechLevel = 0,
     bool IsHelipad = false,
-    int Score = 0, int DetectionRange = 0, int SightRange = 6)
+    int Score = 0, int DetectionRange = 0, int SightRange = 6, bool HeightBonus = true)
 {
     /// <summary>What can be ordered here: units, or buildings.</summary>
     public int ItemCount => Produces?.Count ?? Builds?.Count ?? 0;

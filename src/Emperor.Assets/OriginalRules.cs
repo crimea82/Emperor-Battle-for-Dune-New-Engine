@@ -57,7 +57,8 @@ public sealed class OriginalRules(RulesFile rules, Difficulty level = Difficulty
             Pilot: eye ? PilotOf(name) : null,
             HidesWhenStill: rules.Flag(name, "StealthedWhenStill") == true, DetectionRange: DetectionOf(name),
             Spared: rules.Flag(name, "ExcludeFromSkirmishLose") == true, SightRange: SightOf(name),
-            TastyToWorms: rules.Flag(name, "TastyToWorms") == true, WormAttraction: Whole(name, "WormAttraction"));
+            TastyToWorms: rules.Flag(name, "TastyToWorms") == true, WormAttraction: Whole(name, "WormAttraction"),
+            HeightBonus: rules.Flag(name, "GetsHeightAdvantage") != false);
     }
 
     /// <summary>
@@ -138,7 +139,8 @@ public sealed class OriginalRules(RulesFile rules, Difficulty level = Difficulty
             UpgradeTicks: Time((int)rules.Number(name, "UpgradeBuildTime", DefaultUpgradeTicks)),
             UpgradeTechLevel: Whole(name, "UpgradeTechLevel"),
             IsHelipad: rules.Flag(name, "Helipad") == true,
-            Score: Whole(name, "Score"), DetectionRange: DetectionOf(name), SightRange: SightOf(name));
+            Score: Whole(name, "Score"), DetectionRange: DetectionOf(name), SightRange: SightOf(name),
+            HeightBonus: rules.Flag(name, "GetsHeightAdvantage") != false);
     }
 
     /// <summary>What a construction yard can build, as far as it does something in the simulation.</summary>

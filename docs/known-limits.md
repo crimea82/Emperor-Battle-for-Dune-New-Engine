@@ -7,7 +7,8 @@ Values come from the original `Rules.txt` wherever it has them. Where it is sile
   a quarter of an hour. So a saved game only works with the version that made it: once the rules, the maps or the way the simulation works have changed, it
   comes out differently, which is noticed, and it is refused. They are files in Godot's folder for user data (`saves`), and there is no button to delete them. In a
   loaded game, units that stand still may face another way until they move.
-- High ground: the rules give one tile of range for each height level (`HeightRangeBonus`) and infantry on infantry rock two tiles more range, 50% more damage
+- High ground: the rules give one tile of range for each height level (`HeightRangeBonus`), except to the 39 types with
+  `GetsHeightAdvantage = FALSE` (light infantry, most turrets, the Assault, Laser and Buzzsaw tanks and others), and infantry on infantry rock two tiles more range, 50% more damage
   and half the damage taken. The maps' plateaus lie about two tiles apart, so we take that for a level. That the bonus counts only the levels between shooter
   and target, and that `Armour = None, 50, InfRock` means half the damage, is our reading. Shots are not stopped by hills: whoever sees a target, or has a friend
   who does, can hit it. The computer does not look for high ground.

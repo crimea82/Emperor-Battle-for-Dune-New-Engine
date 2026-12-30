@@ -679,6 +679,8 @@ public partial class SelfTest : Node
     /// <summary>Our own hidden units shimmer, the enemy's are gone until somebody finds them.</summary>
     private async Task Saving()
     {
+        // Left from an earlier run; the folder is the test's own.
+        foreach (string old in SavedGame.Names) File.Delete(Path.Combine(SavedGame.Folder, old + ".json"));
         game.Load("M8", human: House.Ordos, enemy: House.Atreides, difficulty: Difficulty.Hard, sight: Sight.Fog, worms: true);
         game.OpponentActive = true;
         await Seconds(0.3);
@@ -901,6 +903,8 @@ public partial class SelfTest : Node
         world = game.World;
         me = world.Players[Scenario.Human];
         Check("the rules' values for high ground", world.Ground == new GroundRules(World.CellSize, 2 * World.CellSize, 50, 50));
+        var armed = me.Yard!.Builds!.SelectMany(b => b.Produces ?? []).ToList();
+        Check("the Minotaurus gains from height, the trike does not", armed.First(u => u.Name == "ATMinotaurus").HeightBonus && !armed.First(u => u.Name == "ATTrike").HeightBonus);
         UnitType watcher = scout with { SightRange = 10 };
         bool Free(Cell c, int level) => world.Map.Contains(c) && world.Map.CanPass(c, MoveClass.Vehicle) && world.OccupantAt(c) == 0 && world.Map.LevelAt(c) == level && !world.IsVisible(me.Id, c);
         // Four tiles of desert, a cliff of at most three, five tiles of plateau.

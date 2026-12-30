@@ -25,17 +25,19 @@ public sealed partial class World
         _ => Centre((Building)e),
     }));
 
+    private static bool GainsFromHeight(Entity shooter) => shooter is Unit u ? u.Type.HeightBonus && !u.Type.MoveClass.Flies : ((Building)shooter).Type.HeightBonus;
+
     /// <summary>How far a weapon carries from there to the target.</summary>
     private int ReachOf(Entity shooter, (int X, int Y) from, Entity target, Weapon weapon)
     {
         int range = weapon.Range + (IsOnInfantryRock(shooter, from) ? Ground.RockRange : 0);
-        if (Ground.HeightRange == 0 || shooter is Unit { Type.MoveClass.Flies: true } || LevelOf(target) is not { } low) return range;
+        if (Ground.HeightRange == 0 || !GainsFromHeight(shooter) || LevelOf(target) is not { } low) return range;
         return range + Math.Max(0, Map.LevelAt(CellOf(from)) - low) * Ground.HeightRange;
     }
 
     /// <summary>The most that <see cref="ReachOf"/> can be from anywhere on the map.</summary>
     private int LongestReach(Unit shooter, Entity target, Weapon weapon) => weapon.Range +
-        (shooter.Type.MoveClass.Flies ? 0 : (TerrainRules.CanPass(Terrain.InfantryRock, shooter.Type.MoveClass) ? Ground.RockRange : 0) + (LevelOf(target) is { } low ? Math.Max(0, Map.TopLevel - low) * Ground.HeightRange : 0));
+        (shooter.Type.MoveClass.Flies ? 0 : (TerrainRules.CanPass(Terrain.InfantryRock, shooter.Type.MoveClass) ? Ground.RockRange : 0) + (GainsFromHeight(shooter) && LevelOf(target) is { } low ? Math.Max(0, Map.TopLevel - low) * Ground.HeightRange : 0));
 
     private bool Reaches(Entity shooter, (int X, int Y) from, Entity target, Weapon weapon) => InRange(from, target, ReachOf(shooter, from, target, weapon));
 }

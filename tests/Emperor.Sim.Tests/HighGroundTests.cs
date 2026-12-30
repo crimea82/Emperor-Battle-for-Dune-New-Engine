@@ -82,6 +82,17 @@ public class HighGroundTests
     }
 
     [Fact]
+    public void NotEverybodyGainsFromHeight()
+    {
+        World world = Land("2222220000000", rules: Rules);
+        world.SetSight(world.Players[0], Sight.All);
+        Add(world, 0, Tank with { HeightBonus = false }, 3);
+        Unit foe = Add(world, 1, Truck, 9);
+        world.Run(30);
+        Assert.Equal(500, foe.Health);
+    }
+
+    [Fact]
     public void InfantryIsStrongerOnItsRock()
     {
         World world = Land("0000000000000", 'i', Rules);
