@@ -294,6 +294,27 @@ public sealed class ModelLibrary
         return material;
     }
 
+    private List<Material>? shimmer;
+
+    /// <summary>The frames of the film that covers our own hidden units; the original's textures, if they are there.</summary>
+    public IReadOnlyList<Material> Shimmer
+    {
+        get
+        {
+            if (shimmer != null) return shimmer;
+            shimmer = new();
+            for (int i = 0; textureFiles.ContainsKey($"hackedstealth{i}.tga"); i++) shimmer.Add(SeeThrough(MaterialOf($"hackedstealth{i}.tga", -1, false)));
+            if (shimmer.Count == 0) shimmer.Add(SeeThrough(new StandardMaterial3D { AlbedoColor = new Color(0.6f, 0.8f, 0.8f, 0.4f) }));
+            return shimmer;
+            static StandardMaterial3D SeeThrough(StandardMaterial3D material)
+            {
+                material.Transparency = BaseMaterial3D.TransparencyEnum.Alpha;
+                material.ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded;
+                return material;
+            }
+        }
+    }
+
     private readonly Dictionary<Material, IReadOnlyList<Material>> flipbooks = new();
 
     /// <summary>

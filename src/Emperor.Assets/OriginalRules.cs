@@ -52,19 +52,24 @@ public sealed class OriginalRules(RulesFile rules)
             Score: Whole(name, "Score"), Promotions: rules.Promotions(name).Select(PromotionOf).ToList(),
             Bomb: (saboteur || eye) && rules.Text(name, "Resource") is { } bomb ? BombOf(bomb) : null,
             DeathBlast: saboteur && rules.Text(name, "ExplosionType") is { } blast ? BombOf(blast) : null,
-            Pilot: eye ? PilotOf(name) : null);
+            Pilot: eye ? PilotOf(name) : null,
+            HidesWhenStill: rules.Flag(name, "StealthedWhenStill") == true, DetectionRange: DetectionOf(name),
+            Spared: rules.Flag(name, "ExcludeFromSkirmishLose") == true);
     }
 
     /// <summary>What goes off where it is instead of being fired. It carries the bullet's own name, as there is no gun.</summary>
     private Weapon? BombOf(string bullet) =>
         rules.Has(bullet) && WeaponOf(bullet, 0, bullet, 1, 1) is { } bomb ? bomb with { Speed = 0, Arcs = false } : null;
 
-    /// <summary>Not covered: the sniper's cloak, and "Elite", which the rules do not explain.</summary>
+    private int DetectionOf(string name) => (int)(rules.Number(name, "UnstealthRange") * World.CellSize); // given in tiles
+
+    /// <summary>Not covered: "Elite", which the rules do not explain.</summary>
     private static Promotion PromotionOf(IReadOnlyList<(string Key, string Value)> level)
     {
         decimal Value(string key) => level.LastOrDefault(l => l.Key.Equals(key, StringComparison.OrdinalIgnoreCase)).Value is { } text ? RulesFile.Number(text) : 0;
         return new Promotion((int)Value("VeterancyLevel"), (int)Value("Health"), ToSim(Value("Speed")), (int)Value("CanSelfRepair"),
-            (int)Value("ExtraDamage"), (int)Value("ExtraArmour"), (int)Value("ExtraRange"));
+            (int)Value("ExtraDamage"), (int)Value("ExtraArmour"), (int)Value("ExtraRange"),
+            Hides: level.Any(l => l.Key.Equals("StealthedWhenStill", StringComparison.OrdinalIgnoreCase) && l.Value.StartsWith("TRUE", StringComparison.OrdinalIgnoreCase)));
     }
 
     /// <summary>"Carryalls are provided free with harvesters", says the original's description. Only one kind can be built.</summary>
@@ -110,7 +115,7 @@ public sealed class OriginalRules(RulesFile rules)
             UpgradeTicks: Math.Max(1, (int)rules.Number(name, "UpgradeBuildTime", DefaultUpgradeTicks)),
             UpgradeTechLevel: Whole(name, "UpgradeTechLevel"),
             IsHelipad: rules.Flag(name, "Helipad") == true,
-            Score: Whole(name, "Score"));
+            Score: Whole(name, "Score"), DetectionRange: DetectionOf(name));
     }
 
     /// <summary>What a construction yard can build, as far as it does something in the simulation.</summary>
@@ -146,7 +151,7 @@ public sealed class OriginalRules(RulesFile rules)
             if (!rules.Has(name) || !rules.List(name, "PrimaryBuilding").Contains(building, StringComparer.OrdinalIgnoreCase)) continue;
             UnitType type = Unit(name);
             // Only what the simulation can put to use.
-            if (type.Speed > 0 && (type.IsHarvester || type.IsArmed || type.Deploys || type.Carries != Carries.Nothing || type.Repairs)) products.Add(type);
+            if (type.Speed > 0 && (type.IsHarvester || type.IsArmed || type.Deploys || type.Carries != Carries.Nothing || type.Repairs || type.DetectionRange > 0)) products.Add(type);
         }
         return products.OrderBy(t => t.Cost).ToList();
     }

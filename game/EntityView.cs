@@ -19,6 +19,26 @@ public partial class EntityView : Node3D
         PlayerColours = [Of(human), human == enemy ? new Color(0.62f, 0.30f, 0.80f) : Of(enemy)];
     }
 
+    private const double ShimmerFrame = 0.1; // seconds; our own choice
+    private double shimmerTime;
+    private ModelView? covered; // the model that is drawn as hidden
+    public bool Shimmers => covered != null;
+
+    /// <summary>Our own hidden units stay visible, but only just.</summary>
+    private void ShowStealth(double delta, bool dying = false)
+    {
+        bool hidden = !dying && Entity is Unit { IsHidden: true } && Model != null && models != null;
+        if (!hidden && covered == null) return;
+        shimmerTime += delta;
+        Material? cover = hidden ? models!.Shimmer[(int)(shimmerTime / ShimmerFrame) % models.Shimmer.Count] : null;
+        foreach (MeshInstance3D shape in Model!.FindChildren("*", nameof(MeshInstance3D), owned: false).Cast<MeshInstance3D>())
+        {
+            shape.MaterialOverride = cover;
+            shape.CastShadow = hidden ? GeometryInstance3D.ShadowCastingSetting.Off : GeometryInstance3D.ShadowCastingSetting.On;
+        }
+        covered = hidden ? Model : null;
+    }
+
     private const double ShieldSeconds = 0.5;
     private double shieldGlow; // seconds left
 
@@ -421,6 +441,7 @@ public partial class EntityView : Node3D
     public double Die()
     {
         ShowParachute(false);
+        ShowStealth(0, dying: true);
         if (Model == null) return 0;
         ring.Visible = false;
         string animation = Entity is Unit { Type.Bomb: null } && Model.Has("Shot 1") ? "Shot 1" : "Explode";
@@ -458,6 +479,7 @@ public partial class EntityView : Node3D
         Position = previous.Lerp(current, alpha);
         Animate(delta);
         ShowDamage();
+        ShowStealth(delta);
         ShowParachute(Entity is Unit { Activity: Activity.Falling });
         if (shieldGlow > 0)
         {

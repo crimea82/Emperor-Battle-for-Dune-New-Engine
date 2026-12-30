@@ -27,6 +27,7 @@ public sealed partial class World
     private void ChangeSides(Unit unit, int owner)
     {
         Halt(unit);
+        Expose(unit, StealthDelay);
         unit.Owner = owner;
         // Harvesters go back to work at home, but do not work for the enemy on their own.
         unit.AutoHarvest = unit.Type.IsHarvester && owner == unit.Home;

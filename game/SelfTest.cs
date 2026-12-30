@@ -6,7 +6,7 @@ namespace Emperor.Game;
 
 /// <summary>
 /// Plays a short scripted game through real input events, saves screenshots and exits with 0 or 1.
-/// Run with: ./play.sh --selftest=/some/folder [--parts=builtin,original,construction,aircraft,carryalls,mending,damage,shots,sound,houses,shields,deviator,promotions,saboteur,eye,screen]
+/// Run with: ./play.sh --selftest=/some/folder [--parts=builtin,original,construction,aircraft,carryalls,mending,damage,shots,sound,houses,shields,deviator,promotions,saboteur,eye,stealth,screen]
 /// </summary>
 public partial class SelfTest : Node
 {
@@ -17,7 +17,7 @@ public partial class SelfTest : Node
     private readonly string[]? parts;
     private int checks;
 
-    /// <param name="parts">Which to run: builtin, original, construction, aircraft, carryalls, mending, damage, shots, sound, houses, shields, deviator, promotions, saboteur, eye, screen. All when left out; separate runs can go side by side.</param>
+    /// <param name="parts">Which to run: builtin, original, construction, aircraft, carryalls, mending, damage, shots, sound, houses, shields, deviator, promotions, saboteur, eye, stealth, screen. All when left out; separate runs can go side by side.</param>
     public SelfTest(Main game, string folder, string[]? parts = null) => (this.game, this.folder, this.parts) = (game, folder, parts);
     public SelfTest() : this(null!, "") { }
 
@@ -59,6 +59,7 @@ public partial class SelfTest : Node
         if (Wanted("promotions") && Main.HasGameData) await Promotions();
         if (Wanted("saboteur") && Main.HasGameData) await Saboteurs();
         if (Wanted("eye") && Main.HasGameData) await EyeInTheSky();
+        if (Wanted("stealth") && Main.HasGameData) await Stealth();
         GD.Print($"fps {Engine.GetFramesPerSecond()}, tick {game.World.Tick}");
     }
 
@@ -669,6 +670,73 @@ public partial class SelfTest : Node
         await Until(() => third.Health == 0, 15);
         await Seconds(0.2);
         Check("shot down, it takes its pilot along", third.Health == 0 && !world.AllUnits.Any(u => u.Activity == Activity.Falling));
+    }
+
+    /// <summary>Our own hidden units shimmer, the enemy's are gone until somebody finds them.</summary>
+    private async Task Stealth()
+    {
+        game.OpponentActive = false;
+        game.Load("M8", fullBase: true, human: House.Atreides, enemy: House.Harkonnen);
+        await Seconds(0.5);
+        World world = game.World;
+        Player me = world.Players[Scenario.Human], enemy = world.Players[Scenario.Enemy];
+        UnitType Type(string name) => me.Yard!.Builds!.Concat(enemy.Yard!.Builds!).SelectMany(b => b.Produces ?? []).First(u => u.Name == name);
+        UnitType scout = Type("ATScout"), sniper = Type("ATSniper"), apc = Type("ATAPC"), spy = Type("HKScout");
+        Check("the rules' values", scout is { HidesWhenStill: true, DetectionRange: 5 * World.CellSize, Spared: true, Cost: 30 } && apc.HidesWhenStill && spy.HidesWhenStill &&
+            !sniper.HidesWhenStill && sniper.AtLevel(3).HidesWhenStill && !Type("HKAssault").HidesWhenStill);
+        Building barracks = world.Buildings.First(b => b.Type.Name == "ATBarracks");
+        Vector3 home = ViewOf(barracks).Position;
+        game.Rig.Distance = 18;
+        game.Rig.LookAtGround(home.X, home.Z);
+        await Seconds(0.3);
+        Click(MouseButton.Left, ScreenOf(barracks.Origin.X + barracks.Type.Width / 2f, barracks.Origin.Y + barracks.Type.Height / 2f));
+        await Seconds(0.2);
+        PressKey(Key.Key1 + barracks.Type.Produces!.ToList().IndexOf(scout));
+        game.Speed = 8;
+        await Until(() => world.Units.Any(u => u.Type == scout), 20);
+        game.Speed = 1;
+        Check("scouts can be trained", world.Units.Any(u => u.Type == scout));
+
+        Cell open = Placement.Around(new Cell(world.Map.Width / 2, world.Map.Height / 2), 60).First(c => Placement.Around(c, 8).All(n => world.Map.CanPass(n, MoveClass.Vehicle) && world.OccupantAt(n) == 0));
+        Unit carrier = world.AddUnit(me, apc with { Weapon = null }, open), foe = world.AddUnit(enemy, spy, new Cell(open.X - 4, open.Y - 2));
+        game.Rig.Distance = 15;
+        game.Rig.LookAtGround(open.X - 1, open.Y);
+        await Seconds(0.4);
+        Shot("130-visible");
+        Check("both are seen at first", ViewOf(foe).Visible && !ViewOf(carrier).Shimmers);
+        await Until(() => carrier.IsHidden && foe.IsHidden, 5);
+        await Seconds(0.3);
+        Shot("131-hidden");
+        Check("our own shimmers", ViewOf(carrier).Shimmers && ViewOf(carrier).Visible);
+        Check("the enemy's is gone", !ViewOf(foe).Visible);
+        Click(MouseButton.Left, game.ScreenPosition(ViewOf(carrier)));
+        await Seconds(0.2);
+        Check("ours can be selected and says so", game.IsSelected(carrier.Id) && game.StatusText().Contains("hidden"));
+
+        Unit gunner = world.AddUnit(me, sniper, new Cell(open.X + 2, open.Y - 2));
+        await Seconds(0.5);
+        Vector2 there = game.ScreenPosition(ViewOf(foe));
+        Click(MouseButton.Left, game.ScreenPosition(ViewOf(gunner)));
+        await Seconds(0.1);
+        Click(MouseButton.Right, there);
+        await Seconds(0.3);
+        Check("nobody can be told to attack what is not seen", gunner.AttackTarget == 0 && gunner.Activity == Activity.Moving && foe.Health == spy.MaxHealth);
+        PressKey(Key.X);
+        await Until(() => gunner.Activity == Activity.Idle, 3);
+        Unit finder = world.AddUnit(me, scout, new Cell(open.X, open.Y - 3));
+        await Until(() => ViewOf(foe).Visible, 2);
+        Check("a scout finds it", ViewOf(foe).Visible && foe.IsHidden);
+        Shot("132-found");
+        await Until(() => foe.Health == 0, 15);
+        Check("and then it is shot", foe.Health == 0);
+
+        game.Issue(new MoveCommand(Scenario.Human, carrier.Id, new Cell(open.X + 3, open.Y + 3)));
+        await Until(() => carrier.NextCell != null, 3);
+        await Seconds(0.2);
+        Check("moving gives it away", !carrier.IsHidden && !ViewOf(carrier).Shimmers);
+        Shot("133-moving");
+        if (Sounds.Available(Main.GameData))
+            Check("going into hiding and coming out is heard", game.Sounds!.Played.GetValueOrDefault("Stealth") > 0 && game.Sounds.Played.GetValueOrDefault("UnStealth") > 0);
     }
 
     /// <summary>The Deviator turns a tank, which then takes orders until its time is up.</summary>

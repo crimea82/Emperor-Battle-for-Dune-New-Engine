@@ -35,6 +35,8 @@ public sealed record ChangedSides(Unit Unit) : SimEvent;
 public sealed record Promoted(Unit Unit) : SimEvent;
 /// <summary>A shield took all or part of a hit.</summary>
 public sealed record ShieldHit(Unit Unit, int Absorbed) : SimEvent;
+/// <summary>A unit went into hiding or came out of it.</summary>
+public sealed record StealthChanged(Unit Unit) : SimEvent;
 public sealed record Destroyed(Entity Entity) : SimEvent;
 /// <param name="Refund">Credits paid to the owner.</param>
 public sealed record Sold(Building Building, int Refund) : SimEvent;

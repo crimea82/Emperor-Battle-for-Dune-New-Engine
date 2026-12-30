@@ -25,6 +25,7 @@ public sealed partial class World
 
     private void Shoot(Entity attacker, (int X, int Y) from, Entity target, Weapon weapon, bool second = false)
     {
+        if (attacker is Unit shooter) Expose(shooter, StealthDelayFiring);
         events.Add(new ShotFired(attacker.Id, target.Id, second));
         if (weapon.Speed == 0) Land(weapon, attacker.Owner, attacker.Id, AimAt(from, target), target);
         else projectiles.Add(new Projectile

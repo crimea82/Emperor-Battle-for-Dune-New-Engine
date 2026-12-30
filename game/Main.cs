@@ -322,6 +322,10 @@ public partial class Main : Node3D
             {
                 if (views.TryGetValue(hero.Id, out var honoured)) sounds?.PlayAt("VeteranUpgrade", honoured.Middle);
             }
+            else if (e is StealthChanged { Unit: { Owner: Scenario.Human } sneak })
+            {
+                if (views.TryGetValue(sneak.Id, out var shadow)) sounds?.PlayAt(sneak.IsHidden ? "Stealth" : "UnStealth", shadow.Middle);
+            }
             else if (e is ShieldHit { Unit: var shielded })
             {
                 if (views.TryGetValue(shielded.Id, out var bubble)) bubble.FlashShield();
@@ -350,6 +354,7 @@ public partial class Main : Node3D
                 if (destroyed.Entity is Unit { Detonated: true, Type.Pilot: not null }) sounds?.PlayAt("EyeInTheSkyDeploy", view.Middle);
                 bool intended = World.Events.Any(i => i is Impact { Projectile: { Weapon.Speed: 0 } bomb } && bomb.Attacker == destroyed.Entity.Id);
                 if (!intended && (destroyed.Entity is Unit gone ? gone.Home : destroyed.Entity.Owner) == Scenario.Human) sounds?.Say(destroyed.Entity is Unit ? "UnitLost" : "BuildingLost");
+                view.Visible = true; // even if it died in hiding
                 double dying = view.Die();
                 if (dying > 0)
                 {
@@ -378,6 +383,7 @@ public partial class Main : Node3D
         }
         SyncShots();
         SyncViews();
+        foreach (EntityView v in views.Values) v.Visible = World.CanSee(Scenario.Human, v.Entity);
         Announce();
         if (World.Tick % SpiceInterval == 0) mapView.Refresh();
         if (World.IsBeaten(Scenario.Enemy)) overlay.Banner = "Victory";
@@ -532,7 +538,7 @@ public partial class Main : Node3D
         if (units.Count == 1)
         {
             Unit u = units[0];
-            text += $"\n{u.Type.Name}" + (u.Level > 0 ? $"  level {u.Level}" : "") + $"  {u.Health}/{u.Type.MaxHealth}" + (u.Type.MaxShield > 0 ? $"  shield {u.Shield}/{u.Type.MaxShield}" : "") + (u.IsDeviated ? $"  deviated, {(u.DeviatedUntil - World.Tick) / OriginalRules.TicksPerSecond + 1} s left" : "") + $"  {u.Activity}" + (u.Type.IsHarvester ? $"  spice {u.Cargo}/{u.Type.SpiceCapacity}" : "") + (u.Type.Ammo > 0 ? $"  shots {u.Ammo}/{u.Type.Ammo}" : "") + (u.Load != null ? $"  carrying {u.Load.Type.Name}" : "") + (u.Type.Bomb != null ? "  F: blow up here" : "") +
+            text += $"\n{u.Type.Name}" + (u.Level > 0 ? $"  level {u.Level}" : "") + $"  {u.Health}/{u.Type.MaxHealth}" + (u.Type.MaxShield > 0 ? $"  shield {u.Shield}/{u.Type.MaxShield}" : "") + (u.IsDeviated ? $"  deviated, {(u.DeviatedUntil - World.Tick) / OriginalRules.TicksPerSecond + 1} s left" : "") + $"  {u.Activity}" + (u.Type.IsHarvester ? $"  spice {u.Cargo}/{u.Type.SpiceCapacity}" : "") + (u.Type.Ammo > 0 ? $"  shots {u.Ammo}/{u.Type.Ammo}" : "") + (u.Load != null ? $"  carrying {u.Load.Type.Name}" : "") + (u.IsHidden ? "  hidden" : "") + (u.Type.Bomb != null ? "  F: blow up here" : "") +
                 (Deployable != u ? "" : World.CanDeploy(u) ? "  F: deploy" : "  no room to deploy here");
         }
         else if (SelectedBuilding is { } building)
@@ -813,7 +819,7 @@ public partial class Main : Node3D
         foreach (EntityView view in views.Values)
         {
             // Our own carryalls for harvesters take no orders and must not get in the way.
-            if (view.Entity is not Unit unit || view.Carrier != null || unit.Activity == Activity.Falling || (unit.Owner == Scenario.Human && unit.Type.Carries == Carries.Harvesters) || Camera.IsPositionBehind(view.Position)) continue;
+            if (view.Entity is not Unit unit || view.Carrier != null || !view.Visible || unit.Activity == Activity.Falling || (unit.Owner == Scenario.Human && unit.Type.Carries == Carries.Harvesters) || Camera.IsPositionBehind(view.Position)) continue;
             float distance = ScreenPosition(view).DistanceTo(screen);
             if (distance > Math.Max(14f, 0.5f * unit.Type.Size * tile) || distance > closest) continue;
             best = view.Entity;

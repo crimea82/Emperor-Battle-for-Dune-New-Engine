@@ -22,7 +22,7 @@ public sealed record ComputerSettings(int ThinkInterval = 25, int Harvesters = 2
 
 /// <summary>
 /// A computer opponent. It only reads the world and issues ordinary commands, so it plays by the same rules as a person.
-/// It sees the whole map. Uses no randomness: the same game always gets the same decisions.
+/// It sees the whole map, except for hidden units. Uses no randomness: the same game always gets the same decisions.
 /// </summary>
 public sealed class ComputerPlayer
 {
@@ -45,7 +45,7 @@ public sealed class ComputerPlayer
     {
         var orders = new List<Command>();
         if (world.Tick % settings.ThinkInterval != 0) return orders;
-        var enemies = world.Units.Cast<Entity>().Concat(world.Buildings).Where(e => e.Owner != player).ToList();
+        var enemies = world.Units.Cast<Entity>().Concat(world.Buildings).Where(e => e.Owner != player && world.CanSee(player, e)).ToList();
         long reserved = Construct(world, enemies, orders);
         reserved += Invest(world, enemies, orders, reserved);
         Train(world, enemies, orders, reserved);

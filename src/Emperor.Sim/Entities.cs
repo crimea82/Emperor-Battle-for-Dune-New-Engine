@@ -22,6 +22,9 @@ namespace Emperor.Sim;
 /// <param name="Bomb">What a saboteur carries: it goes off at the target and kills him too.</param>
 /// <param name="DeathBlast">Goes off where the unit is killed.</param>
 /// <param name="Pilot">Jumps out when an aircraft with a bomb blows itself up, and comes down below it.</param>
+/// <param name="HidesWhenStill">Enemies cannot see it while it stands still.</param>
+/// <param name="DetectionRange">How far away it finds hidden enemies.</param>
+/// <param name="Spared">A player with nothing else left is beaten. Goes for all aircraft anyway.</param>
 /// <param name="SpiceCapacity">Zero for anything that is not a harvester.</param>
 public sealed record UnitType(string Name, MoveClass MoveClass, int Speed,
     int SpiceCapacity = 0, int HarvestPerTick = 0, int UnloadPerTick = 0,
@@ -32,7 +35,8 @@ public sealed record UnitType(string Name, MoveClass MoveClass, int Speed,
     bool Repairs = false, bool CanBeRepaired = true, Weapon? Second = null,
     int MaxShield = 0, int ShieldRepair = 0, int SelfRepair = 0, bool CanBeDeviated = true,
     int Score = 0, int DamageTaken = 100, IReadOnlyList<Promotion>? Promotions = null,
-    Weapon? Bomb = null, Weapon? DeathBlast = null, UnitType? Pilot = null)
+    Weapon? Bomb = null, Weapon? DeathBlast = null, UnitType? Pilot = null,
+    bool HidesWhenStill = false, int DetectionRange = 0, bool Spared = false)
 {
     /// <summary>This type with everything that its first promotions bring.</summary>
     public UnitType AtLevel(int level)
@@ -45,7 +49,7 @@ public sealed record UnitType(string Name, MoveClass MoveClass, int Speed,
             (damage, armour, range) = (Math.Max(damage, p.ExtraDamage), Math.Max(armour, p.ExtraArmour), Math.Max(range, p.ExtraRange));
             type = type with
             {
-                MaxHealth = Math.Max(type.MaxHealth, p.MaxHealth), Speed = Math.Max(type.Speed, p.Speed), SelfRepair = Math.Max(type.SelfRepair, p.SelfRepair),
+                MaxHealth = Math.Max(type.MaxHealth, p.MaxHealth), Speed = Math.Max(type.Speed, p.Speed), SelfRepair = Math.Max(type.SelfRepair, p.SelfRepair), HidesWhenStill = type.HidesWhenStill || p.Hides,
             };
         }
         Weapon? Better(Weapon? w) => w == null ? null : w with { Damage = w.Damage * (100 + damage) / 100, Range = w.Range * (100 + range) / 100 };
@@ -74,6 +78,7 @@ public sealed record UnitType(string Name, MoveClass MoveClass, int Speed,
 /// <param name="IsHelipad">Aircraft get new ammunition here, one at a time.</param>
 /// <param name="PacksInto">The vehicle this can turn into when it has to move.</param>
 /// <param name="Score">What destroying it counts towards a promotion.</param>
+/// <param name="DetectionRange">How far away it finds hidden enemies.</param>
 /// <param name="WeaponNeedsPower">The weapon stops when the player is short of power.</param>
 public sealed record BuildingType(string Name, int Width, int Height, Cell? Dock = null,
     int MaxHealth = 1000, string Armour = "Building",
@@ -84,7 +89,7 @@ public sealed record BuildingType(string Name, int Width, int Height, Cell? Dock
     Weapon? Weapon = null, bool WeaponNeedsPower = false, UnitType? PacksInto = null,
     int TechLevel = 0, bool NeedsUpgrade = false, int UpgradeCost = 0, int UpgradeTicks = 1, int UpgradeTechLevel = 0,
     bool IsHelipad = false,
-    int Score = 0)
+    int Score = 0, int DetectionRange = 0)
 {
     /// <summary>What can be ordered here: units, or buildings.</summary>
     public int ItemCount => Produces?.Count ?? Builds?.Count ?? 0;
@@ -237,6 +242,10 @@ public sealed class Unit : Entity
     public int FallLeft => Activity == Activity.Falling ? RetryIn : 0;
     /// <summary>A carryall close to the ground, where any weapon can hit it.</summary>
     public bool IsLow => Activity is Activity.Lifting or Activity.Lowering;
+    /// <summary>Out of sight for enemies that are not close enough, see <see cref="World.CanSee"/>.</summary>
+    public bool IsHidden { get; internal set; }
+    /// <summary>Ticks until it can hide.</summary>
+    internal int Exposed { get; set; } = World.StealthDelay;
     /// <summary>A harvester that was hit wants to be taken away until this tick.</summary>
     internal int ThreatenedUntil { get; set; }
     /// <summary>One whose bomb went off in this tick. It is dead before it ends, so this is not part of the state.</summary>

@@ -129,8 +129,8 @@ public sealed partial class World
         return building;
     }
 
-    /// <summary>Nothing left but aircraft, which do not count in the original either.</summary>
-    public bool IsBeaten(int player) => !buildings.Exists(b => b.Owner == player) && !AllUnits.Any(u => u.Home == player && !u.Type.MoveClass.Flies);
+    /// <summary>Nothing left but aircraft and scouts, which do not count in the original either.</summary>
+    public bool IsBeaten(int player) => !buildings.Exists(b => b.Owner == player) && !AllUnits.Any(u => u.Home == player && !u.Type.MoveClass.Flies && !u.Type.Spared);
 
     public int OccupantAt(Cell c) => occupant[Map.Index(c)];
 
@@ -149,6 +149,7 @@ public sealed partial class World
             unit.Health = Math.Min(unit.Type.MaxHealth, unit.Health + unit.Type.SelfRepair);
             Think(unit);
             Move(unit);
+            Hide(unit);
         }
         LiftAndLand();
         LandPilots();
@@ -253,7 +254,7 @@ public sealed partial class World
                 SetCourse(unit, Activity.Moving, move.Goal, path);
                 break;
             case AttackCommand attack:
-                if (FindEntity(attack.Target) is not { } target || target.Owner == unit.Owner || !unit.Type.CanAttack(target)) return;
+                if (FindEntity(attack.Target) is not { } target || target.Owner == unit.Owner || !unit.Type.CanAttack(target) || !CanSee(unit.Owner, target)) return;
                 Halt(unit);
                 unit.AutoHarvest = false;
                 Engage(unit, target, pursue: true);
@@ -275,7 +276,7 @@ public sealed partial class World
                 if (units.Find(u => u.Id == mend.Target) is { } patient && CanMend(unit, patient)) StartMending(unit, patient, ordered: true);
                 break;
             case CarryCommand carry when unit.Type.Carries == Carries.Anything && unit.Load == null:
-                if (units.Find(u => u.Id == carry.Target) is { } passenger && CanLift(passenger)) Fetch(unit, passenger);
+                if (units.Find(u => u.Id == carry.Target) is { } passenger && CanLift(passenger) && CanSee(unit.Owner, passenger)) Fetch(unit, passenger);
                 break;
             case SetDownCommand down when unit.Load != null && Map.Contains(down.Goal):
                 Deliver(unit, down.Goal);
@@ -657,7 +658,7 @@ public sealed partial class World
             return;
         }
         (int, int) at = Centre(turret);
-        if (FindEntity(turret.AttackTarget) is not { } target || target.Owner == turret.Owner || !weapon.CanHit(target) || !InRange(at, target, weapon.Range))
+        if (FindEntity(turret.AttackTarget) is not { } target || target.Owner == turret.Owner || !weapon.CanHit(target) || !InRange(at, target, weapon.Range) || !CanSee(turret.Owner, target))
         {
             turret.AttackTarget = 0;
             if ((Tick + turret.Id) % GuardInterval != 0 || NearestEnemyInRange(at, turret.Owner, weapon) is not { } enemy) return;
@@ -693,7 +694,7 @@ public sealed partial class World
     /// <summary>Runs in mid-step too, so that a pursuer reacts to its target instead of finishing a stale path.</summary>
     private void Attack(Unit unit)
     {
-        if (FindEntity(unit.AttackTarget) is not { } target || target.Owner == unit.Owner || unit.Type.WeaponFor(target) is not { } weapon)
+        if (FindEntity(unit.AttackTarget) is not { } target || target.Owner == unit.Owner || unit.Type.WeaponFor(target) is not { } weapon || !CanSee(unit.Owner, target))
         {
             Halt(unit);
             return;
@@ -803,7 +804,7 @@ public sealed partial class World
             {
                 if (e.Owner == owner || !weapon.CanHit(e)) continue;
                 long distance = DistanceSquared(from, e);
-                if (distance > bestDistance || (best != null && distance == bestDistance)) continue;
+                if (distance > bestDistance || (best != null && distance == bestDistance) || !CanSee(owner, e)) continue;
                 best = e;
                 bestDistance = distance;
             }
@@ -967,7 +968,7 @@ public sealed partial class World
             AddCell(u.Cell); AddCell(u.NextCell); AddCell(u.Target);
             Add(u.Path.Count - u.PathIndex);
             for (int i = u.PathIndex; i < u.Path.Count; i++) AddCell(u.Path[i]);
-            Add(u.Passenger); Add(u.Patient); Add(u.ThreatenedUntil); Add(u.Load != null ? 1 : 0);
+            Add(u.IsHidden ? 1 : 0); Add(u.Exposed); Add(u.Passenger); Add(u.Patient); Add(u.ThreatenedUntil); Add(u.Load != null ? 1 : 0);
             if (u.Load != null) AddUnit(u.Load);
         }
     }

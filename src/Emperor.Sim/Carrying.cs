@@ -28,7 +28,7 @@ public sealed partial class World
         switch (unit.Activity)
         {
             case Activity.Fetching or Activity.Lifting:
-                if (units.Find(u => u.Id == unit.Passenger) is not { } target || !CanLift(target) || (onItsOwn && !WantsLift(target, HoldDistance)))
+                if (units.Find(u => u.Id == unit.Passenger) is not { } target || !CanLift(target) || !CanSee(unit.Owner, target) || (onItsOwn && !WantsLift(target, HoldDistance)))
                 {
                     Halt(unit);
                     return true;
@@ -132,6 +132,7 @@ public sealed partial class World
                 Vacate(target, target.Cell);
                 units.Remove(target);
                 unit.Load = target;
+                Expose(target, StealthDelay);
                 bool flee = IsThreatened(target);
                 if (unit.Type.Carries == Carries.Harvesters)
                 {

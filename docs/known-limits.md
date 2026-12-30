@@ -32,7 +32,7 @@ Values come from the original `Rules.txt` wherever it has them. Where it is sile
 - Promotions: whoever deals the last blow to an enemy gets its `Score`, and rises at the original's `VeterancyLevel`s with the original's gains, sound
   and chevrons. As the comments there say, damage, armour and range are percentages. We let a later level replace an earlier one's
   percentage, except where that would be a loss (the Sonic Tank's third). More health is added on the spot. A turned unit keeps
-  what it earns. The sniper's cloak at the third level is missing, and we do not know what `Elite` means.
+  what it earns. We do not know what the sniper's `Elite` means.
 - The Deviator: a vehicle that is hit changes sides for `DeviateDuration`. The rules give that twice, 400 and 500 ticks; we take the later one.
   Infantry is immune, as listed there. Our choices: the gas works through shields, Deviators on
   their own only pick armed vehicles, a turned harvester stands still until told to work, a turned
@@ -55,6 +55,11 @@ Values come from the original `Rules.txt` wherever it has them. Where it is sile
   The parachute is drawn by us, as the original files have none.
   The computer keeps at most one, and only with 1000 credits left over, so that it is a rare sight: 5 drops in 66 self-play games. Buying it
   sooner, or never, changed the winner of none of them.
+- Stealth: who hides while standing still (the scouts, the Atreides APC, the sniper from his third promotion), the delay after moving (30 ticks) and after
+  a shot (10), and from how far scouts and turrets find hidden units come from the rules. Hidden units cannot be aimed at, but blasts hurt them. The
+  descriptions add that hidden units stay so while "moving short distances"; here any step gives them away. Our choices: everybody on the
+  ground sees what is on the next tile, whoever has no building left cannot hide, and how fast the shimmer moves; its textures are the original's.
+  The computer does not see hidden units either, but does nothing to look for them and trains no scouts. The Dust Scout does not dive into dustbowls yet.
 - Repairing units: as in the original rules only Atreides can, with a repair vehicle; the Harkonnen repair pad is commented out there. It
   takes on vehicles and aircraft within 10 tiles by itself (`RepairTileRange`), but no infantry. Found no speed or price of its own,
   so it works as fast as repairing buildings and costs nothing.
@@ -79,8 +84,8 @@ Values come from the original `Rules.txt` wherever it has them. Where it is sile
 - Prices are paid gradually during production; whether Emperor does the same is not checked.
 - The built-in map's numbers are invented.
 - Two units meeting in a corridor one tile wide block each other until a move order gives up.
-- There is no line of sight. Units fire only when standing still.
-- The computer opponent sees the whole map, and has one difficulty (`ComputerSettings`).
+- There is no line of sight: except for hidden units everybody sees everything. Units fire only when standing still.
+- The computer opponent sees the whole map except for hidden units, and has one difficulty (`ComputerSettings`).
 - Every other player is an enemy; there are no alliances.
 - Sound: volumes, how often the announcer repeats itself and how many sounds play at once are our choice. Nobody has compared it with the original by ear yet.
 - Balance between the houses, computer against computer: over 198 games in three slightly different setups the Ordos won 85 and lost 82 with saboteurs, and won 83

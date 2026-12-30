@@ -250,6 +250,45 @@ public class RulesTests
     }
 
     [Fact]
+    public void ConvertsStealth()
+    {
+        var invented = new OriginalRules(RulesFile.Parse("""
+            [ArmourTypes]
+            None
+            [UnitTypes]
+            Spy
+            Clerk
+            Veteran
+            [Spy]
+            PrimaryBuilding = Hut
+            Terrain = Rock
+            Speed = 5
+            StealthedWhenStill = TRUE   // stealth
+            UnstealthRange = 5
+            ExcludeFromSkirmishLose = TRUE
+            [Clerk]
+            PrimaryBuilding = Hut
+            Terrain = Rock
+            Speed = 5
+            [Veteran]
+            Terrain = Rock
+            VeterancyLevel = 4
+            ExtraArmour = 50
+            VeterancyLevel = 9
+            StealthedWhenStill = TRUE   // stealth
+            [Hut]
+            Occupy = b
+            DeployTile = 0,1
+            UnstealthRange = 3
+            """));
+        BuildingType hut = invented.Building("Hut");
+        UnitType spy = Assert.Single(hut.Produces!), veteran = invented.Unit("Veteran"); // a spy is of use without a weapon
+        Assert.Equal((true, 5 * World.CellSize, true), (spy.HidesWhenStill, spy.DetectionRange, spy.Spared));
+        Assert.Equal(3 * World.CellSize, hut.DetectionRange);
+        Assert.Equal((false, false, true), (veteran.HidesWhenStill, veteran.AtLevel(1).HidesWhenStill, veteran.AtLevel(2).HidesWhenStill));
+    }
+
+    [Fact]
     public void ConvertsSaboteurs()
     {
         var invented = new OriginalRules(RulesFile.Parse("""

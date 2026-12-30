@@ -5,7 +5,8 @@ namespace Emperor.Sim;
 /// <param name="ExtraDamage">Percent more damage than an untried unit deals.</param>
 /// <param name="ExtraArmour">Percent less damage than an untried unit takes.</param>
 /// <param name="ExtraRange">Percent more range than an untried unit has.</param>
-public sealed record Promotion(int Score, int MaxHealth = 0, int Speed = 0, int SelfRepair = 0, int ExtraDamage = 0, int ExtraArmour = 0, int ExtraRange = 0);
+/// <param name="Hides">From now on it cannot be seen while it stands still.</param>
+public sealed record Promotion(int Score, int MaxHealth = 0, int Speed = 0, int SelfRepair = 0, int ExtraDamage = 0, int ExtraArmour = 0, int ExtraRange = 0, bool Hides = false);
 
 /// <summary>Promotions: whoever destroys enemies collects their score and rises in level.</summary>
 public sealed partial class World

@@ -12,7 +12,7 @@ public sealed partial class World
 
     private void Sabotage(Unit unit)
     {
-        if (FindEntity(unit.AttackTarget) is not { } target || target.Owner == unit.Owner || !unit.Type.CanAttack(target))
+        if (FindEntity(unit.AttackTarget) is not { } target || target.Owner == unit.Owner || !unit.Type.CanAttack(target) || !CanSee(unit.Owner, target))
         {
             Halt(unit);
             return;
@@ -48,7 +48,7 @@ public sealed partial class World
     /// <summary>An aircraft with a bomb goes off right above its target, so that its pilot comes down there too.</summary>
     private void FlyOver(Unit unit)
     {
-        if (FindEntity(unit.AttackTarget) is not { } target || target.Owner == unit.Owner || !unit.Type.CanAttack(target))
+        if (FindEntity(unit.AttackTarget) is not { } target || target.Owner == unit.Owner || !unit.Type.CanAttack(target) || !CanSee(unit.Owner, target))
         {
             Halt(unit);
             return;
