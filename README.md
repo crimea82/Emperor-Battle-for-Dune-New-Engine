@@ -138,6 +138,8 @@ What we found out about the files is in [docs/file-formats.md](docs/file-formats
 - `game`: display and controls in Godot; it draws the simulation's state and changes it only through commands
 - `tests`: unit tests with made-up data only. The game also tests itself with `./play.sh --selftest=/some/folder`.
 
+To go on with the development on another machine, see [docs/handover.md](docs/handover.md).
+
 Contributions are welcome. Please run `dotnet test` first, and never add original game files.
 
 ## Licence and thanks
