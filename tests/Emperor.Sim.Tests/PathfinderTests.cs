@@ -35,6 +35,33 @@ public class PathfinderTests
     [Fact]
     public void EmptyPathWhenAlreadyThere() => Assert.Empty(Find(TestMaps.Parse("..."), new(1, 0), new(1, 0))!);
 
+    /// <summary>Giving up early on goals that are shut in must not miss a way that a full search finds.</summary>
+    [Fact]
+    public void ObstaclesNeverHideAWay()
+    {
+        var random = new Random(2);
+        const int size = 30;
+        int found = 0, none = 0;
+        for (int round = 0; round < 300; round++)
+        {
+            var map = new GridMap(size, size, Enumerable.Range(0, size * size).Select(_ => random.Next(8) == 0 ? Terrain.Cliff : Terrain.Sand).ToArray(), new int[size * size]);
+            var obstacles = Enumerable.Range(0, size * size).Where(_ => random.Next(100) < 38).Select(map.CellAt).ToHashSet();
+            Cell start = new(random.Next(size), random.Next(size)), goal = new(random.Next(size), random.Next(size));
+            obstacles.Remove(start);
+            var finder = new Pathfinder(map);
+            var path = finder.FindPath(start, goal, MoveClass.Vehicle, obstacles.Contains);
+            var full = finder.FindNearest(start, c => c == goal, MoveClass.Vehicle, obstacles.Contains);
+            Assert.Equal(full == null, path == null);
+            if (path == null) none++; else found++;
+        }
+        Assert.True(found > 30 && none > 30);
+    }
+
+    /// <summary>Godot's export would otherwise leave this out unnoticed, and the game would run several times slower.</summary>
+    [Fact]
+    public void TheSimulationIsAlwaysOptimised() => Assert.DoesNotContain(typeof(World).Assembly
+        .GetCustomAttributes(typeof(System.Diagnostics.DebuggableAttribute), false).Cast<System.Diagnostics.DebuggableAttribute>(), a => a.IsJITOptimizerDisabled);
+
     /// <summary>A* must find the same cost as an exhaustive relaxation, on many random maps.</summary>
     [Fact]
     public void PathsAreOptimalAndValid()

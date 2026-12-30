@@ -336,12 +336,27 @@ public sealed class ComputerPlayer
         }
     }
 
+    /// <summary>All tiles at most two away from any of them.</summary>
+    private static bool[] CloseTo(World world, IEnumerable<Entity> entities)
+    {
+        var close = new bool[world.Map.CellCount];
+        foreach (Entity e in entities)
+        {
+            var (at, width, height) = e is Building b ? (b.Origin, b.Type.Width, b.Type.Height) : (((Unit)e).Cell, 1, 1);
+            for (int y = at.Y - 2; y < at.Y + height + 2; y++)
+                for (int x = at.X - 2; x < at.X + width + 2; x++)
+                    if (new Cell(x, y) is var c && world.Map.Contains(c) && DistanceSquared(c, e) <= 4) close[world.Map.Index(c)] = true;
+        }
+        return close;
+    }
+
     /// <summary>A little way along the road to the nearest enemy.</summary>
     private Cell? RallyPoint(World world, Building b, List<Entity> enemies)
     {
         if (enemies.Count == 0) return null;
         pathfinder ??= new Pathfinder(world.Map);
-        var road = pathfinder.FindNearest(b.ExitCell!.Value, c => enemies.Exists(e => DistanceSquared(c, e) <= 4), MoveClass.Vehicle);
+        bool[] near = CloseTo(world, enemies);
+        var road = pathfinder.FindNearest(b.ExitCell!.Value, c => near[world.Map.Index(c)], MoveClass.Vehicle);
         return road is { Count: > 0 } ? road[Math.Min(6, road.Count / 4)] : null;
     }
 
@@ -593,7 +608,8 @@ public sealed class ComputerPlayer
         gathering = null;
         if (world.Buildings.FirstOrDefault(b => b.Owner == player && b.ExitCell != null) is not { } from) return;
         pathfinder ??= new Pathfinder(world.Map);
-        var road = pathfinder.FindNearest(from.ExitCell!.Value, c => enemies.Exists(e => e is Building && DistanceSquared(c, e) <= 4), MoveClass.Vehicle);
+        bool[] near = CloseTo(world, enemies.Where(e => e is Building));
+        var road = pathfinder.FindNearest(from.ExitCell!.Value, c => near[world.Map.Index(c)], MoveClass.Vehicle);
         if (road == null || road.Count < 2 * GatherDistance) return;
         gathering = road[^GatherDistance];
         gatherUntil = world.Tick + 4 * 20 * road.Count / 10; // plenty for the slowest, but not for ever

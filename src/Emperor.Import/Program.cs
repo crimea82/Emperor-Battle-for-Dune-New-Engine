@@ -94,7 +94,7 @@ if (args is ["sounds", var gameFiles])
 if (args is ["skirmish", var game, ..])
 {
     // Lets the computer play itself on every multiplayer map, or on the one given.
-    int limit = 20 * 60 * OriginalRules.TicksPerSecond;
+    int limit = 24000; // 16 minutes
     int trouble = 0;
     // An optional number after the map, or "all", is the tech level.
     int tech = args.Length > 3 ? int.Parse(args[3]) : World.MaxTechLevel;

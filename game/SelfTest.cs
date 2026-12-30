@@ -367,7 +367,7 @@ public partial class SelfTest : Node
             Building? built = world.Buildings.Count > before ? world.Buildings[^1] : null;
             Check("a click puts it where the outline was", built?.Type == builds[item] && built.Origin == site && game.Placing == null);
             if (built == null) return null;
-            await Seconds(1.5);
+            await Seconds(0.8);
             Shot(shot + "-rising");
             if (Main.HasGameData) Check("it is seen going up", ViewOf(built).Rising != null);
             await Until(() => ViewOf(built).Rising == null, 10);

@@ -20,7 +20,8 @@ starts at `metaEnd + 8`. Tile types: 0 sand, 1 rock (the only one to build on), 
 - All 1,519 XBF files round-trip through xanlib byte for byte.
 - All 82 maps parse and use only tile types 0-5 and 7; the two compared with their thumbnails match. Record 01 is the height of every
   tile corner, 05 holds named points in game units (the `Base` ones are the start positions). Some maps have unexplained data after 05.
-- `MODEL0001/Rules.txt` holds the original rules. The game runs at 20 ticks per second (6600 ticks = 5.5 minutes).
+- `MODEL0001/Rules.txt` holds the original rules. The game runs at 25 ticks per second: so say eleven comments, most of them in
+  `AI0001`, such as `875 // 35 seconds`; two in `Rules.txt` (6600 ticks = 5.5 minutes) fit 20 instead.
 - One tile is 32 game units; ranges are in tiles, speeds in game units per tick. Passable terrain is listed per unit, and almost no
   ground unit may enter a dustbowl.
 - Our own model reader gives the same part, vertex, face, key and shape totals as xanlib for the 1,271 models of `3DDATA0001`, and

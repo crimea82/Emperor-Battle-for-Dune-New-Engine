@@ -2,6 +2,7 @@
 
 Values come from the original `Rules.txt` wherever it has them. Where it is silent we had to choose, and this list says so.
 
+- Speed: 25 ticks per second. The original files do not say so, but most of their comments that give a time both ways fit it; two fit 20.
 - Turrets that turn all the way round in the rules (APC, Mongoose, air defence drones, Gunship, all gun turrets) turn at the original's speed and
   fire once they point at the target. We take `TurretYRotationAngle` for degrees per tick; the tolerance of 5 degrees is ours. The other
   vehicles turn as a whole, at once. Barrels do not go up and down, and second weapons do not turn.
@@ -24,7 +25,7 @@ Values come from the original `Rules.txt` wherever it has them. Where it is sile
 - Movement costs per terrain come from CorrinoEngine and are not checked against the game.
 - Not used from the original rules yet: abilities, and weapons that need infantry to dig in (the Kindjal's big gun).
 - Repair speed (12 health every 10 ticks) is the original `RepairRate`. Found no prices in the rules, so these are ours: a full repair costs
-  half the building's price, and selling returns half of it in proportion to health, after 3 seconds. Few original models have a `Sell`
+  half the building's price, and selling returns half of it in proportion to health, after 60 ticks. Few original models have a `Sell`
   animation; the others show their construction backwards.
 - Shields and self-repair: the Ordos vehicles regain 1 point of each per tick, as the rules say. We let that go on under fire, and let a
   shield take damage as the unit's armour would; the rules do not say. The shape around the vehicle is the original's, lighting it up only
@@ -50,7 +51,7 @@ Values come from the original `Rules.txt` wherever it has them. Where it is sile
 - The Eye in the Sky: price, speed, health and the bomb (400 damage within 2 tiles, fading) are the rules'. That it can go off at any time, and that its
   pilot, "a trained saboteur", then parachutes down, comes from the original's description; that he can come down inside an enemy building is told by
   players. The description also calls it stealthy, but its rules have no such setting, so everybody sees it. Our choices: ordered to attack, it goes off right above
-  the target; the bomb hits at once instead of falling; the pilot hangs on his parachute for 3 seconds, where nobody can hit him; on an enemy building he falls
+  the target; the bomb hits at once instead of falling; the pilot hangs on his parachute for 60 ticks, where nobody can hit him; on an enemy building he falls
   into it and blows it up from inside, elsewhere he lands on the nearest free tile and goes on to the target; shot down, it takes him and the bomb along.
   The parachute is drawn by us, as the original files have none.
   The computer keeps at most one, and only with 1000 credits left over, so that it is a rare sight: 5 drops in 66 self-play games. Buying it
@@ -111,5 +112,5 @@ up with the enemy's it saves for more harvesters, a second refinery, upgrades an
 gathers its units on the way and goes for production buildings first. Badly damaged units go home if they can recover there: by themselves, or at a
 repair vehicle. Aircraft raid where the least can shoot back.
 
-`Emperor.Import skirmish` lets it play itself. Of 33 matches Atreides against Harkonnen, 27 have a winner within 20 minutes; small changes move such
+`Emperor.Import skirmish` lets it play itself. Of 33 matches Atreides against Harkonnen, 27 have a winner within 24000 ticks; small changes move such
 numbers by a few games by chance. The maps M45, M46, M47, M48, M50 and M51 have no spice, so nobody earns anything there.

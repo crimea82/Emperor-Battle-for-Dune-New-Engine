@@ -8,7 +8,8 @@ namespace Emperor.Assets;
 /// <param name="level">Changes every price and building time, as the rules say for this level.</param>
 public sealed class OriginalRules(RulesFile rules, Difficulty level = Difficulty.Normal)
 {
-    public const int TicksPerSecond = 20; // Rules.txt: 6600 ticks = 5.5 minutes
+    /// <summary>By most comments in the original files, such as "875 // 35 seconds" in ai_difficulty.ini; two in Rules.txt fit 20 instead.</summary>
+    public const int TicksPerSecond = 25;
     public const int UnitsPerTile = 32;   // Rules.txt: "Tile is equal to 32"
     private const int HarvestPerTick = 2; // not found in the rules; same as the harvester's UnloadRate
 

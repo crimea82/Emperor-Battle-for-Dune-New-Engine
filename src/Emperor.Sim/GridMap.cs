@@ -43,6 +43,9 @@ public sealed class GridMap
     public bool CanPass(Cell c, MoveClass m) =>
         Contains(c) && TerrainRules.CanPass(TerrainAt(c), m) && (m.Flies || !solid[Index(c)]);
 
+    internal Terrain TerrainOf(int index) => terrain[index];
+    internal bool CanPassAt(int index, MoveClass m) => TerrainRules.CanPass(terrain[index], m) && (m.Flies || !solid[index]);
+
     public long TotalSpice()
     {
         long total = 0;
@@ -57,8 +60,12 @@ public sealed class GridMap
         return taken;
     }
 
+    /// <summary>Changes whenever a building comes or goes.</summary>
+    internal int Version { get; private set; }
+
     internal void SetBuilding(Cell c, int id, bool blocks)
     {
+        Version++;
         building[Index(c)] = id;
         solid[Index(c)] = blocks;
     }

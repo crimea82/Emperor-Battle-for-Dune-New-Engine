@@ -411,7 +411,7 @@ public sealed partial class World
     {
         if (unit.Cargo < unit.Type.SpiceCapacity)
         {
-            var toSpice = pathfinder.FindNearest(unit.Cell, c => Map.SpiceAt(c) > 0 && !IsTaken(unit, c), unit.Type.MoveClass);
+            var toSpice = Map.TotalSpice() == 0 ? null : pathfinder.FindNearest(unit.Cell, c => Map.SpiceAt(c) > 0 && !IsTaken(unit, c), unit.Type.MoveClass);
             if (toSpice != null)
             {
                 SetCourse(unit, Activity.SeekingSpice, toSpice.Count > 0 ? toSpice[^1] : unit.Cell, toSpice);

@@ -121,7 +121,7 @@ What we found out about the files is in [docs/file-formats.md](docs/file-formats
 
 ## How it is built
 
-- `src/Emperor.Sim`: the simulation. Integers only, 20 fixed ticks per second and commands as its only input, so the same commands always give the same game. It does not know Godot.
+- `src/Emperor.Sim`: the simulation. Integers only, 25 fixed ticks per second and commands as its only input, so the same commands always give the same game. It does not know Godot.
 - `src/Emperor.Assets`: readers for the original's archives, maps, models, sounds and rules
 - `src/Emperor.Import`: command line tool that extracts archives, checks files and lets the computer play itself
 - `game`: display and controls in Godot; it draws the simulation's state and changes it only through commands

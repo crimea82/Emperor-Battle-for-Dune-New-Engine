@@ -18,7 +18,7 @@ public sealed class OriginalSkirmish
 
     /// <summary>Slower and with wider eyes than the built-in game's, to suit larger maps.</summary>
     public static ComputerSettings Computer { get; } =
-        new(ThinkInterval: 20, FirstAttackTick: 240 * OriginalRules.TicksPerSecond, FirstWave: 8, WaveGrowth: 3, MaxWave: 24, DefendRadius: 24, NoticeRadius: 14);
+        new(ThinkInterval: 20, FirstAttackTick: 4800, FirstWave: 8, WaveGrowth: 3, MaxWave: 24, DefendRadius: 24, NoticeRadius: 14);
 
     /// <summary>The computer sees no more than a person at first, then everything: TicksUntilAISeesIntoShroud in the original's ai.ini.</summary>
     public const int ComputerSeesAllFrom = 3000;
