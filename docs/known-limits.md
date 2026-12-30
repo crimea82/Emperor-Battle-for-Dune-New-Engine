@@ -3,6 +3,10 @@
 Values come from the original `Rules.txt` wherever it has them. Where it is silent we had to choose, and this list says so.
 
 - Speed: 25 ticks per second. The original files do not say so, but most of their comments that give a time both ways fit it; two fit 20.
+- Saved games hold the choices at the start and every order given, not the state of the game. Loading plays all of it again, which takes a second or two for
+  a quarter of an hour. So a saved game only works with the version that made it: once the rules, the maps or the way the simulation works have changed, it
+  comes out differently, which is noticed, and it is refused. They are files in Godot's folder for user data (`saves`), and there is no button to delete them. In a
+  loaded game, units that stand still may face another way until they move.
 - High ground: the rules give one tile of range for each height level (`HeightRangeBonus`) and infantry on infantry rock two tiles more range, 50% more damage
   and half the damage taken. The maps' plateaus lie about two tiles apart, so we take that for a level. That the bonus counts only the levels between shooter
   and target, and that `Armour = None, 50, InfRock` means half the damage, is our reading. Shots are not stopped by hills: whoever sees a target, or has a friend

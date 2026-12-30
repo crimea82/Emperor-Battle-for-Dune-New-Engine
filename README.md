@@ -21,12 +21,13 @@ What works:
 - Combat with the original's units, weapons, armour, blasts, turning turrets, shields, self-repair, the Deviator's gas, saboteurs, the Eye in the Sky, stealth and promotions
 - Unexplored ground, fog of war and hills that block the view; high ground gives range
 - Sandworms
+- Saved games
 - Aircraft, helipads, carryalls and repair vehicles
 - The original's animated models, damaged buildings, terrain, light, sound effects, announcer and music
 - A computer opponent that expands, attacks, retreats, repairs and raids, and three difficulty levels
 
 What does not, so far:
-- No campaign, no multiplayer, no saved games, no more than two sides
+- No campaign, no multiplayer, no more than two sides
 - No minor houses, superweapons or walls
 - Several special abilities
 - Tested on Linux, and on Windows only a little
@@ -48,7 +49,7 @@ official godotengine/godot releases), unpacked into `tools/` or named by `$GODOT
     ./play.sh --no-worms               # leaves the sandworms out (original maps)
     ./play.sh --map=M14                # any multiplayer map, or --map=builtin
     ./play.sh --selftest=/some/folder  # play a scripted game through input events and save screenshots
-                                       # (add --parts=builtin, original, construction, aircraft, carryalls, mending, damage, shots, sound, houses, shields, deviator, promotions, saboteur, eye, stealth, sight, worms or screen for some of it)
+                                       # (add --parts=builtin, original, construction, aircraft, carryalls, mending, damage, shots, sound, houses, shields, deviator, promotions, saboteur, eye, stealth, sight, worms, saving or screen for some of it)
     dotnet test                        # simulation tests
 
 ## Windows

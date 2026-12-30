@@ -110,6 +110,7 @@ public partial class Main : Node3D
         AddChild(outline);
         string[] options = OS.GetCmdlineUserArgs();
         bool testing = options.Any(a => a.StartsWith("--selftest="));
+        if (testing) SavedGame.Folder = Path.Combine(options.First(a => a.StartsWith("--selftest="))["--selftest=".Length..], "saves");
         Screen = new ScreenMode { Remember = !testing, Wanted = options.Contains("--fullscreen") ? true : testing || options.Contains("--window") ? false : null };
         AddChild(Screen);
         var layer = new CanvasLayer();
@@ -168,7 +169,13 @@ public partial class Main : Node3D
 
     public void Load(string mapId, bool fullBase = false, int techLevel = World.MaxTechLevel, House? human = null, House? enemy = null, Difficulty difficulty = Difficulty.Normal, Sight sight = Sight.All, bool worms = false)
     {
-        House[] houses = [human ?? House.Atreides, enemy ?? House.Harkonnen];
+        Adopt(mapId, fullBase, techLevel, human ?? House.Atreides, enemy ?? House.Harkonnen, difficulty, sight, worms);
+        Restart();
+    }
+
+    private void Adopt(string mapId, bool fullBase, int techLevel, House human, House enemy, Difficulty difficulty, Sight sight, bool worms)
+    {
+        House[] houses = [human, enemy];
         if (!houses.SequenceEqual(Houses)) models = null; // its textures have the colours of the old ones
         Houses = houses;
         EntityView.ColourAs(Houses[Scenario.Human], Houses[Scenario.Enemy]);
@@ -178,7 +185,90 @@ public partial class Main : Node3D
         Worms = worms;
         FullBase = fullBase;
         MapId = mapId;
-        Restart();
+    }
+
+    // ---- Saved games ----
+
+    private GameSetup setup = null!;
+    private Recording recording = new();
+    private Task<(SavedGame Saved, GameSetup.Game Game)>? loading;
+    private float loaded; // 0 to 1, set by the task
+    private string notice = "";
+    private double noticeLeft;
+    public bool IsLoading => loading != null;
+    /// <summary>What the player was last told about saving and loading, while it shows.</summary>
+    public string Notice => noticeLeft > 0 ? notice : "";
+
+    private void Tell(string text) => (notice, noticeLeft) = (text, 5);
+
+    /// <summary>A name for a further saved game, such as "M8 Atreides against Ordos, 12 min 5 s, 2026-05-01 18-30-05".</summary>
+    private string NewName()
+    {
+        int seconds = World.Tick / OriginalRules.TicksPerSecond;
+        string what = MapId == BuiltIn ? "Built-in map" : $"{MapId} {Houses[Scenario.Human].Name} against {Houses[Scenario.Enemy].Name}";
+        return $"{what}, {seconds / 60} min {seconds % 60} s, {DateTime.Now:yyyy-MM-dd HH-mm-ss}";
+    }
+
+    /// <param name="name">Takes the place of an older one with this name. A new one when left out.</param>
+    public bool Save(string? name = null)
+    {
+        if (loading != null) return false;
+        try
+        {
+            // What was ordered since the last tick has not happened yet and is not part of it.
+            new SavedGame(SavedGame.CurrentFormat, setup with { Opponent = OpponentActive }, World.Tick, World.StateHash(), [rig.Position.X, rig.Position.Z, rig.Distance], recording).Write(name ?? NewName());
+            Tell("Game saved");
+            return true;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            Tell($"The game could not be saved: {e.Message}");
+            return false;
+        }
+    }
+
+    /// <summary>Replays a saved game beside the running one, which stands still and goes on if this fails.</summary>
+    public void LoadSaved(string name)
+    {
+        if (loading != null) return;
+        if (!SavedGame.Names.Contains(name))
+        {
+            Tell("There is no such saved game");
+            return;
+        }
+        loaded = 0;
+        loading = Task.Run(() =>
+        {
+            SavedGame saved = SavedGame.Read(name);
+            return (saved, saved.Replay(part => Volatile.Write(ref loaded, part)));
+        });
+    }
+
+    private void FinishLoading()
+    {
+        if (loading is not { } task) return;
+        if (!task.IsCompleted)
+        {
+            overlay.Banner = $"Loading {Volatile.Read(ref loaded):P0}";
+            return;
+        }
+        loading = null;
+        overlay.Banner = "";
+        if (task.IsFaulted)
+        {
+            Exception why = task.Exception!.InnerException!;
+            GD.PushWarning(why.ToString());
+            Tell($"This game cannot be loaded. {why.Message}");
+            return;
+        }
+        var (saved, game) = task.Result;
+        GameSetup s = saved.Setup;
+        Adopt(s.Map, s.FullBase, s.TechLevel, House.Find(s.House)!, House.Find(s.Enemy)!, s.Difficulty, s.Sight, s.Worms);
+        OpponentActive = s.Opponent;
+        Begin(s, game, saved.Recording);
+        rig.Distance = saved.View[2];
+        rig.LookAtGround(saved.View[0], saved.View[1]);
+        Tell("Game loaded");
     }
 
     private Sounds? sounds;
@@ -186,8 +276,18 @@ public partial class Main : Node3D
     private bool ended, lowPower;
     private readonly HashSet<int> readyYards = new(), upgraded = new();
 
+    /// <summary>The same choices again, but other sandworms.</summary>
     private void Restart()
     {
+        var fresh = new GameSetup(MapId, FullBase, TechLevel, Houses[Scenario.Human].Name, Houses[Scenario.Enemy].Name, Difficulty, Sight, Worms, (ulong)System.Random.Shared.NextInt64());
+        Begin(fresh, fresh.Create(), new Recording());
+    }
+
+    private void Begin(GameSetup setup, GameSetup.Game begun, Recording recording)
+    {
+        (this.setup, this.recording) = (setup, recording);
+        World = begun.World;
+        Opponent = begun.Computer;
         sounds?.Quiet();
         ended = lowPower = false;
         readyYards.Clear();
@@ -208,9 +308,7 @@ public partial class Main : Node3D
         MapLight? light = null;
         if (MapId == BuiltIn)
         {
-            World = Scenario.Create();
             Heights = new HeightField(World.Map.Width, World.Map.Height);
-            Opponent = new ComputerPlayer(Scenario.Enemy);
             start = new Cell(14, 32);
             rig.Distance = 22;
         }
@@ -223,14 +321,9 @@ public partial class Main : Node3D
             }
             sounds?.PlayFor(Houses[Scenario.Human]);
             if (models != null && sounds != null) models.Cued = (at, name) => Noise(name, at);
-            var game = OriginalSkirmish.Create(GameData, MapId, FullBase, TechLevel, Houses[Scenario.Human], Houses[Scenario.Enemy], Difficulty);
-            World = game.World;
-            World.SetSight(World.Players[Scenario.Human], Sight);
-            World.SetSight(World.Players[Scenario.Enemy], Sight, OriginalSkirmish.ComputerSeesAllFrom);
-            if (Worms && game.Worms is { } rules) World.SetWorms(rules, (ulong)System.Random.Shared.NextInt64());
+            OriginalSkirmish game = begun.Match!;
             WormRules = game.Worms;
             Heights = new HeightField(World.Map.Width, World.Map.Height, game.Map.Heights);
-            Opponent = new ComputerPlayer(Scenario.Enemy, OriginalSkirmish.Computer);
             start = game.Starts[Scenario.Human];
             try
             {
@@ -249,8 +342,16 @@ public partial class Main : Node3D
         SetLight(light);
         mapView = new MapView(World.Map, Heights, ground);
         scene.AddChild(mapView);
-        SyncViews();
+        SyncViews(everythingIsOld: true);
+        SyncWorms();
         ShowWhatIsSeen();
+        // In a loaded game: what has been announced already is not announced again.
+        foreach (Building b in World.Buildings.Where(b => b.Owner == Scenario.Human))
+        {
+            if (b.Ready != null) readyYards.Add(b.Id);
+            if (b.Upgraded) upgraded.Add(b.Id);
+        }
+        lowPower = World.Players[Scenario.Human].LowPower && World.Tick > 0;
         rig.MapSize = new Vector2(World.Map.Width, World.Map.Height);
         rig.Heights = Heights;
         rig.LookAtGround(start.X, start.Y);
@@ -277,7 +378,9 @@ public partial class Main : Node3D
 
     public override void _Process(double delta)
     {
-        bool halted = Paused || Menu.Visible;
+        FinishLoading();
+        noticeLeft -= delta;
+        bool halted = Paused || Menu.Visible || IsLoading;
         if (!halted)
         {
             pending = Math.Min(pending + delta * Speed, MaxTicksPerFrame * TickSeconds);
@@ -305,6 +408,7 @@ public partial class Main : Node3D
 
     private void Tick()
     {
+        recording.Add(World, commands);
         if (OpponentActive) commands.AddRange(Opponent.Think(World));
         World.Step(commands);
         commands.Clear();
@@ -569,17 +673,18 @@ public partial class Main : Node3D
         if (what != null) sounds.Reply(told, what);
     }
 
-    private void SyncViews()
+    /// <param name="everythingIsOld">Nothing has just been built, so nothing is seen going up and nobody reports.</param>
+    private void SyncViews(bool everythingIsOld = false)
     {
         var alive = new HashSet<int>();
         foreach (Entity entity in World.AllUnits.Cast<Entity>().Concat(World.Buildings))
         {
             alive.Add(entity.Id);
             if (views.ContainsKey(entity.Id)) continue;
-            views[entity.Id] = new EntityView(entity, Heights, MapId == BuiltIn ? null : models, isNew: World.Tick > 0);
+            views[entity.Id] = new EntityView(entity, Heights, MapId == BuiltIn ? null : models, isNew: World.Tick > 0 && !everythingIsOld);
             scene.AddChild(views[entity.Id]);
             views[entity.Id].Selected = selection.Contains(entity.Id);
-            if (World.Tick > 1 && entity is Unit { Owner: Scenario.Human, Activity: not Activity.Falling } && !World.Events.Any(e => e is Transformed t && t.To == entity)) sounds?.Say("UnitReady");
+            if (World.Tick > 1 && !everythingIsOld && entity is Unit { Owner: Scenario.Human, Activity: not Activity.Falling } && !World.Events.Any(e => e is Transformed t && t.To == entity)) sounds?.Say("UnitReady");
         }
         foreach (EntityView view in views.Values) view.Carrier = null;
         foreach (Unit u in World.Units)
@@ -617,6 +722,7 @@ public partial class Main : Node3D
     public string StatusText()
     {
         string text = $"Credits: {World.Players[Scenario.Human].Credits}    Speed: {(Paused ? "paused" : $"x{Speed}")}    {Engine.GetFramesPerSecond()} fps";
+        if (Notice != "") text += $"    {Notice}";
         Player me = World.Players[Scenario.Human];
         text += $"\nPower: {me.PowerUsed} of {me.PowerGenerated} used" + (me.LowPower ? "    LOW POWER - build windtraps" : "");
         if (Placing is { } waiting) return text + $"\nPlace the {waiting.Name}: left click, right click or Esc to wait";
@@ -661,6 +767,7 @@ public partial class Main : Node3D
             Screen.Toggle();
             return;
         }
+        if (IsLoading) return;
         if (Menu.Visible)
         {
             if (e is InputEventKey { Pressed: true, Keycode: Key.Escape or Key.G }) Menu.Hide();
@@ -730,6 +837,8 @@ public partial class Main : Node3D
             case Key.Minus or Key.KpSubtract: Speed = Math.Max(0.5, Speed / 2); break;
             case Key.R: Restart(); break;
             case Key.G: Menu.Open(); break;
+            case Key.F5: Save(SavedGame.Quick); break;
+            case Key.F9: LoadSaved(SavedGame.Quick); break;
             case >= Key.Key1 and <= Key.Key9: Train((int)(key - Key.Key1)); break;
         }
     }

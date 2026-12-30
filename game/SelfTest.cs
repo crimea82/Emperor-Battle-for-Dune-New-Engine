@@ -17,7 +17,7 @@ public partial class SelfTest : Node
     private readonly string[]? parts;
     private int checks;
 
-    /// <param name="parts">Which to run: builtin, original, construction, aircraft, carryalls, mending, damage, shots, sound, houses, shields, deviator, promotions, saboteur, eye, stealth, sight, worms, screen. All when left out; separate runs can go side by side.</param>
+    /// <param name="parts">Which to run: builtin, original, construction, aircraft, carryalls, mending, damage, shots, sound, houses, shields, deviator, promotions, saboteur, eye, stealth, sight, worms, saving, screen. All when left out; separate runs can go side by side.</param>
     public SelfTest(Main game, string folder, string[]? parts = null) => (this.game, this.folder, this.parts) = (game, folder, parts);
     public SelfTest() : this(null!, "") { }
 
@@ -62,6 +62,7 @@ public partial class SelfTest : Node
         if (Wanted("stealth") && Main.HasGameData) await Stealth();
         if (Wanted("sight") && Main.HasGameData) await Sights();
         if (Wanted("worms") && Main.HasGameData) await Sandworms();
+        if (Wanted("saving") && Main.HasGameData) await Saving();
         GD.Print($"fps {Engine.GetFramesPerSecond()}, tick {game.World.Tick}");
     }
 
@@ -676,6 +677,89 @@ public partial class SelfTest : Node
     }
 
     /// <summary>Our own hidden units shimmer, the enemy's are gone until somebody finds them.</summary>
+    private async Task Saving()
+    {
+        game.Load("M8", human: House.Ordos, enemy: House.Atreides, difficulty: Difficulty.Hard, sight: Sight.Fog, worms: true);
+        game.OpponentActive = true;
+        await Seconds(0.3);
+        PressKey(Key.F9);
+        await Seconds(0.2);
+        Check("nothing to load yet", !game.IsLoading && game.Notice != "");
+        // Some orders, given like a player does.
+        PressKey(Key.B);
+        await Seconds(0.2);
+        PressKey(Key.F);
+        await Until(() => game.World.Buildings.Any(b => b.Owner == Scenario.Human), 5);
+        PressKey(Key.B);
+        await Seconds(0.2);
+        PressKey(Key.Key1);
+        await Seconds(0.2);
+        Unit walker = game.World.Units.First(u => u.Owner == Scenario.Human && !u.Type.Deploys);
+        game.Issue(new MoveCommand(Scenario.Human, walker.Id, new(walker.Cell.X + 3, walker.Cell.Y + 2)));
+        game.Speed = 8;
+        await Until(() => game.World.Tick > 4000, 90);
+        game.Speed = 1;
+        game.Rig.Distance = 33;
+        await Seconds(0.3);
+        PressKey(Key.Space);
+        await Seconds(0.2);
+        int tick = game.World.Tick, buildings = game.World.Buildings.Count, units = game.World.AllUnits.Count();
+        ulong hash = game.World.StateHash();
+        Vector3 place = game.Rig.Position;
+        Shot("160-before");
+        PressKey(Key.F5);
+        await Seconds(0.2);
+        Check("F5 saves", SavedGame.Names.SequenceEqual(new[] { SavedGame.Quick }));
+
+        game.Load("M11", human: House.Harkonnen, enemy: House.Ordos);
+        World other = game.World;
+        await Seconds(0.3);
+        PressKey(Key.F9);
+        await Until(() => game.IsLoading, 1);
+        Check("the running game stands still meanwhile", game.World == other);
+        await Until(() => !game.IsLoading, 60);
+        await Seconds(0.3);
+        Shot("161-after");
+        Check("F9 brings back the very same game", game.World.Tick == tick && game.World.StateHash() == hash && game.World.Buildings.Count == buildings && game.World.AllUnits.Count() == units && buildings > 2);
+        Check("with its choices", game.MapId == "M8" && game.Houses.SequenceEqual(new[] { House.Ordos, House.Atreides }) && game.Difficulty == Difficulty.Hard && game.Sight == Sight.Fog && game.Worms);
+        Check("and the view", game.Rig.Position.DistanceTo(place) < 1 && Math.Abs(game.Rig.Distance - 33) < 0.5f);
+        Check("nothing seems to be just going up", game.Views.All(v => v.Rising == null));
+        PressKey(Key.Space);
+        await Until(() => game.World.Tick > tick + 600, 40);
+        Check("it goes on", game.World.Tick > tick + 600);
+
+        // Saving a loaded game, this time from the menu.
+        PressKey(Key.Escape);
+        await Seconds(0.3);
+        Shot("162-menu");
+        Check("the menu fits", GetViewport().GetVisibleRect().Encloses(game.Menu.Leave.GetGlobalRect()) && game.Menu.Saved.ItemCount == 1);
+        tick = game.World.Tick;
+        hash = game.World.StateHash();
+        Click(MouseButton.Left, game.Menu.Keep.GetGlobalRect().GetCenter());
+        await Seconds(0.3);
+        Check("the menu saves under a new name", !game.Menu.Visible && SavedGame.Names.Count == 2 && SavedGame.Names[0].StartsWith("M8 Ordos against Atreides, "));
+        PressKey(Key.Escape);
+        await Seconds(0.3);
+        Click(MouseButton.Left, game.Menu.LoadIt.GetGlobalRect().GetCenter());
+        await Until(() => game.IsLoading, 1);
+        await Until(() => !game.IsLoading, 60);
+        Check("and loads the newest", game.World.Tick >= tick && game.World.Tick < tick + 25 && game.MapId == "M8");
+
+        // As if another version had made it.
+        string file = Path.Combine(SavedGame.Folder, SavedGame.Quick + ".json"), text = File.ReadAllText(file);
+        File.WriteAllText(file, text.Replace("\"Difficulty\":\"Hard\"", "\"Difficulty\":\"Easy\""));
+        World before = game.World;
+        PressKey(Key.F9);
+        await Until(() => game.IsLoading, 1);
+        await Until(() => !game.IsLoading, 60);
+        await Seconds(0.2);
+        Check("a game that turns out differently is refused, and the running one goes on", game.World == before && game.Notice.Contains("another version"));
+        File.WriteAllText(file, "{ broken");
+        PressKey(Key.F9);
+        await Seconds(0.5);
+        Check("so is a broken file", game.World == before && !game.IsLoading && game.Notice.Contains("cannot be loaded"));
+    }
+
     private async Task Sandworms()
     {
         game.OpponentActive = false;

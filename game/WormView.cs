@@ -63,6 +63,7 @@ public partial class WormView : Node3D
             surfacing = Worm.Kind == WormKind.Surface && shown == WormPhase.Up;
             // The two kinds that stay in one place have everything from the first tremor to the last in one animation.
             model.Play(Worm.Kind != WormKind.Surface ? "Stationary" : surfacing ? "Move Start" : "Move Stop", once: true, restart: true);
+            model.Advance(Worm.PhaseTicks / ModelView.FrameRate); // more than none only in a loaded game
         }
         else if (surfacing && model.Finished)
         {

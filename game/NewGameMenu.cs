@@ -16,9 +16,13 @@ public partial class NewGameMenu : CenterContainer
     public CheckBox Worms { get; } = new() { Text = "Sandworms" };
     public CheckBox FullBase { get; } = new() { Text = "Start with a whole base" };
     public SpinBox Tech { get; } = new() { MinValue = 1, MaxValue = World.MaxTechLevel, Value = World.MaxTechLevel };
+    public OptionButton Saved { get; } = new() { CustomMinimumSize = new Vector2(420, 40), ClipText = true };
+    public Button LoadIt { get; } = new() { Text = "Load", CustomMinimumSize = new Vector2(90, 40) };
+    public Button Keep { get; } = new() { Text = "Save this game", CustomMinimumSize = new Vector2(0, 40) };
     public Button Start { get; } = new() { Text = "Start", CustomMinimumSize = new Vector2(0, 40) };
     public CheckBox FullScreen { get; } = new() { Text = "Full screen (F11)", FocusMode = FocusModeEnum.None };
     public Button Leave { get; } = new() { Text = "Quit", CustomMinimumSize = new Vector2(0, 40) };
+    private HBoxContainer extras = null!;
     private readonly GridContainer choices = new() { Columns = 2 };
     private readonly Label title = new() { HorizontalAlignment = HorizontalAlignment.Center };
     private readonly List<string> maps = new();
@@ -51,17 +55,42 @@ public partial class NewGameMenu : CenterContainer
         Row("In view", Sight);
         Row("Map", Map);
         Row("Tech level", Tech);
-        Row("", FullBase);
-        Row("", Worms);
         var cancel = new Button { Text = "Back (Esc)", CustomMinimumSize = new Vector2(0, 40) };
         Start.Pressed += Begin;
         cancel.Pressed += Hide;
+        Keep.Pressed += () =>
+        {
+            if (Game!.Save()) Hide();
+            else title.Text = Game.Notice;
+        };
+        LoadIt.Pressed += () =>
+        {
+            if (Saved.Selected < 0) return;
+            Hide();
+            Game!.LoadSaved(Saved.GetItemText(Saved.Selected));
+        };
+        var old = new HBoxContainer();
+        Saved.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        old.AddChild(Saved);
+        old.AddChild(LoadIt);
         FullScreen.Pressed += () => Game!.Screen.Toggle();
         Leave.Pressed += () => GetTree().Quit();
         title.AddThemeFontSizeOverride("font_size", 26);
         var column = new VBoxContainer();
         column.AddThemeConstantOverride("separation", 14);
-        foreach (Control c in new Control[] { title, grid, Start, cancel, FullScreen, Leave }) column.AddChild(c);
+        HBoxContainer Beside(params Control[] parts)
+        {
+            var row = new HBoxContainer();
+            row.AddThemeConstantOverride("separation", 10);
+            foreach (Control c in parts)
+            {
+                c.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+                row.AddChild(c);
+            }
+            return row;
+        }
+        extras = Beside(Worms, FullBase);
+        foreach (Control c in new Control[] { title, grid, extras, Start, Keep, old, FullScreen, Beside(cancel, Leave) }) column.AddChild(c);
         var margin = new MarginContainer();
         foreach (string side in new[] { "left", "right", "top", "bottom" }) margin.AddThemeConstantOverride("margin_" + side, 20);
         margin.AddChild(column);
@@ -80,8 +109,11 @@ public partial class NewGameMenu : CenterContainer
     /// <summary>Opens with the choices of the running game. Without original files there is nothing to choose.</summary>
     public void Open()
     {
-        choices.Visible = Start.Visible = Main.HasGameData;
+        choices.Visible = extras.Visible = Start.Visible = Main.HasGameData;
         title.Text = Main.HasGameData ? "New game" : "Emperor engine";
+        Saved.Clear();
+        foreach (string name in SavedGame.Names) Saved.AddItem(name);
+        Saved.Disabled = LoadIt.Disabled = Saved.ItemCount == 0;
         if (!Main.HasGameData)
         {
             Show();
