@@ -12,7 +12,7 @@ public sealed partial class World
     {
         if (unit.NextCell != null || !unit.Type.HidesWhenStill) unit.Exposed = StealthDelay;
         else if (unit.Exposed > 0) unit.Exposed--;
-        SetHidden(unit, unit.Exposed == 0 && buildings.Exists(b => b.Owner == unit.Owner));
+        SetHidden(unit, unit.Exposed == 0 && buildings.Exists(b => b.Owner == unit.Owner && !b.Type.IsWall));
     }
 
     private void Expose(Unit unit, int ticks)

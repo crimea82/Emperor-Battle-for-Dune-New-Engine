@@ -22,6 +22,24 @@ public partial class PlacementView : MeshInstance3D
         };
     }
 
+    /// <summary>Red where nothing will be built.</summary>
+    public void ShowWall(World world, HeightField heights, int player, BuildingType type, IReadOnlyList<Cell> cells)
+    {
+        Visible = true;
+        tiles.ClearSurfaces();
+        tiles.SurfaceBegin(Mesh.PrimitiveType.Triangles);
+        foreach (Cell cell in cells) Tile(heights, cell, world.CanPlace(type, cell) && world.IsNearBase(player, type, cell) ? new Color(0.3f, 1f, 0.4f, 0.55f) : new Color(1f, 0.15f, 0.1f, 0.55f));
+        tiles.SurfaceEnd();
+    }
+
+    private void Tile(HeightField heights, Cell cell, Color colour)
+    {
+        tiles.SurfaceSetColor(colour);
+        Vector3 At(float dx, float dz) => heights.OnGround(cell.X + dx, cell.Y + dz) + Vector3.Up * 0.06f;
+        const float a = 0.04f, b = 0.96f;
+        foreach (Vector3 corner in new[] { At(a, a), At(b, a), At(b, b), At(a, a), At(b, b), At(a, b) }) tiles.SurfaceAddVertex(corner);
+    }
+
     /// <param name="vehicle">Id of the vehicle that would turn into the building; it needs no base nearby.</param>
     public void Show(World world, HeightField heights, int player, BuildingType type, Cell origin, int vehicle = 0)
     {
@@ -36,10 +54,7 @@ public partial class PlacementView : MeshInstance3D
                 bool door = type.Dock == new Cell(x, y) || type.Exit == new Cell(x, y);
                 Color colour = !near || !world.IsFree(type, origin, cell, vehicle) ? new Color(1f, 0.15f, 0.1f) : door ? new Color(1f, 0.9f, 0.3f) : new Color(0.3f, 1f, 0.4f);
                 colour.A = type.Blocks(x, y) || door ? 0.55f : 0.22f;
-                tiles.SurfaceSetColor(colour);
-                Vector3 At(float dx, float dz) => heights.OnGround(cell.X + dx, cell.Y + dz) + Vector3.Up * 0.06f;
-                const float a = 0.04f, b = 0.96f;
-                foreach (Vector3 corner in new[] { At(a, a), At(b, a), At(b, b), At(a, a), At(b, b), At(a, b) }) tiles.SurfaceAddVertex(corner);
+                Tile(heights, cell, colour);
             }
         tiles.SurfaceEnd();
     }

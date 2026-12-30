@@ -96,4 +96,15 @@ public sealed partial class ComputerPlayer
         }
         return busy;
     }
+
+    /// <summary>What to break down first if the target is walled in. Null if there is a way.</summary>
+    private Building? WallInTheWay(World world, Unit unit, Entity target)
+    {
+        var walls = world.Buildings.Where(b => b.Type.IsWall && b.Owner == target.Owner && world.CanSee(player, b) && unit.Type.WeaponFor(b) != null).ToList();
+        if (walls.Count == 0 || unit.Type.MoveClass.Flies) return null;
+        pathfinder ??= new Pathfinder(world.Map);
+        int range = Math.Max(1, unit.Type.WeaponFor(target)!.Range / World.CellSize);
+        if (pathfinder.FindNearest(unit.PathStart, c => DistanceSquared(c, target) <= range * range, unit.Type.MoveClass) != null) return null;
+        return walls.MinBy(b => (DistanceSquared(unit.Cell, b), b.Id));
+    }
 }

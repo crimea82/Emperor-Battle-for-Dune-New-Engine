@@ -97,6 +97,8 @@ public sealed record UnitType(string Name, MoveClass MoveClass, int Speed,
 /// <param name="PacksInto">The vehicle this can turn into when it has to move.</param>
 /// <param name="Score">What destroying it counts towards a promotion.</param>
 /// <param name="DetectionRange">How far away it finds hidden enemies.</param>
+/// <param name="IsRadar">Shows its owner the map, see <see cref="World.HasRadar"/>.</param>
+/// <param name="IsWall">Built in stretches. Nobody shoots at it without an order, and it keeps nobody in the game.</param>
 /// <param name="Sells">For starports, see <see cref="Trade"/>. Requires an exit.</param>
 /// <param name="WeaponNeedsPower">The weapon stops when the player is short of power.</param>
 public sealed record BuildingType(string Name, int Width, int Height, Cell? Dock = null,
@@ -109,7 +111,7 @@ public sealed record BuildingType(string Name, int Width, int Height, Cell? Dock
     int TechLevel = 0, bool NeedsUpgrade = false, int UpgradeCost = 0, int UpgradeTicks = 1, int UpgradeTechLevel = 0,
     bool IsHelipad = false,
     int Score = 0, int DetectionRange = 0, int SightRange = 6, bool HeightBonus = true, bool CanBeCaptured = false,
-    IReadOnlyList<UnitType>? Sells = null)
+    IReadOnlyList<UnitType>? Sells = null, bool IsRadar = false, bool IsWall = false)
 {
     /// <summary>What can be ordered here: units, or buildings.</summary>
     public int ItemCount => Produces?.Count ?? Builds?.Count ?? 0;

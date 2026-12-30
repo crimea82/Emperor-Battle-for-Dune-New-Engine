@@ -49,7 +49,7 @@ public sealed partial class ComputerPlayer
     {
         var orders = new List<Command>();
         if (world.Tick % settings.ThinkInterval != 0) return orders;
-        var enemies = world.Units.Cast<Entity>().Concat(world.Buildings).Where(e => e.Owner != player && world.CanSee(player, e)).ToList();
+        var enemies = world.Units.Cast<Entity>().Concat(world.Buildings).Where(e => e.Owner != player && e is not Building { Type.IsWall: true } && world.CanSee(player, e)).ToList();
         long reserved = Construct(world, enemies, orders);
         reserved += Invest(world, enemies, orders, reserved);
         Train(world, enemies, orders, reserved);
@@ -437,7 +437,7 @@ public sealed partial class ComputerPlayer
             if (target == null && u.AttackTarget == 0) // what makes new enemies first
                 target = Nearest(u, enemies.Where(e => e is Building { Type: var t } && (t.Produces != null || t.Builds != null)).ToList()) ??
                     Nearest(u, enemies.Where(e => e is Building).ToList()) ?? Nearest(u, enemies);
-            if (target != null) orders.Add(new AttackCommand(player, u.Id, target.Id));
+            if (target != null) orders.Add(new AttackCommand(player, u.Id, (WallInTheWay(world, u, target) ?? target).Id));
         }
     }
 

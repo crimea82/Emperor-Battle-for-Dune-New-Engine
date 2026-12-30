@@ -28,7 +28,7 @@ public partial class MapView : Node3D
         _ => 0f,
     };
 
-    private static Color ColourOf(Terrain t) => t switch
+    public static Color ColourOf(Terrain t) => t switch
     {
         Terrain.Sand => new Color(0.80f, 0.62f, 0.38f),
         Terrain.Rock => new Color(0.47f, 0.40f, 0.36f),

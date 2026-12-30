@@ -17,6 +17,9 @@ public sealed record CarryCommand(int Player, int Unit, int Target) : UnitComman
 /// <summary>Has a carryall take what it holds to the goal and put it down there.</summary>
 public sealed record SetDownCommand(int Player, int Unit, Cell Goal) : UnitCommand(Player, Unit);
 
+/// <summary>Like <see cref="PlaceCommand"/>, for a stretch of wall from one tile to another.</summary>
+public sealed record PlaceWallCommand(int Player, int Building, Cell From, Cell To) : BuildingCommand(Player, Building);
+
 /// <summary>To a starport.</summary>
 public abstract record TradeCommand(int Player, int Building) : BuildingCommand(Player, Building);
 /// <summary>Puts one of the starport's goods into the basket and pays for it.</summary>

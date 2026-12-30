@@ -159,7 +159,8 @@ public sealed class OriginalRules(RulesFile rules, Difficulty level = Difficulty
             IsHelipad: rules.Flag(name, "Helipad") == true,
             Score: Whole(name, "Score"), DetectionRange: DetectionOf(name), SightRange: SightOf(name),
             HeightBonus: rules.Flag(name, "GetsHeightAdvantage") != false, CanBeCaptured: rules.Flag(name, "CanBeEngineered") == true,
-            Sells: goods is { Count: > 0 } && door != null ? goods : null);
+            Sells: goods is { Count: > 0 } && door != null ? goods : null,
+            IsRadar: rules.Flag(name, "Outpost") == true, IsWall: rules.Flag(name, "Wall") == true);
     }
 
     /// <summary>What a construction yard can build, as far as it does something in the simulation.</summary>
@@ -174,7 +175,7 @@ public sealed class OriginalRules(RulesFile rules, Difficulty level = Difficulty
             string? house = rules.Text(name, "House");
             if (house != null && !house.Equals(rules.Text(yard, "House"), StringComparison.OrdinalIgnoreCase)) continue;
             BuildingType type = Building(name);
-            if (type.PowerGenerated > 0 || type.Dock != null || type.Produces != null || type.Weapon != null || type.IsHelipad || type.Sells != null) buildings.Add(type);
+            if (type.PowerGenerated > 0 || type.Dock != null || type.Produces != null || type.Weapon != null || type.IsHelipad || type.Sells != null || type.IsRadar || type.IsWall) buildings.Add(type);
             else idle.Add(type);
         }
         var needed = buildings.SelectMany(b => (b.Requires ?? []).Concat(b.Produces?.SelectMany(u => u.Requires ?? []) ?? [])).ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -184,7 +185,7 @@ public sealed class OriginalRules(RulesFile rules, Difficulty level = Difficulty
             buildings.Add(step);
             needed.UnionWith(step.Requires ?? []);
         }
-        return buildings.OrderBy(t => t.Weapon != null).ThenBy(t => t.Cost).ToList();
+        return buildings.OrderBy(t => t.Weapon != null || t.IsWall).ThenBy(t => t.Cost).ToList();
     }
 
     private List<UnitType> ProductsOf(string building)

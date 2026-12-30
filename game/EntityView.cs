@@ -8,6 +8,7 @@ namespace Emperor.Game;
 public partial class EntityView : Node3D
 {
     /// <summary>Colour of each player. Models already made keep theirs.</summary>
+    public static Color ColourOf(int player) => PlayerColours[player % PlayerColours.Length];
     public static Color[] PlayerColours { get; private set; } = { Blue, Red };
     private static Color Blue => new(0.20f, 0.45f, 0.90f);
     private static Color Red => new(0.85f, 0.18f, 0.15f);
@@ -284,13 +285,32 @@ public partial class EntityView : Node3D
         if (standing && now != Damage)
         {
             Damage = now;
-            if (Entity is Building b) Replace(models!.For(b.Type.Name, b.Owner, $"H{now}") ?? modelData!);
+            if (Entity is Building b) Replace(ModelOf(b, now) ?? modelData!);
             effectsShown = false;
         }
         if (standing == effectsShown) return;
         ClearEffects();
         effectsShown = standing;
         if (standing) AddEffects();
+    }
+
+    private ModelData? ModelOf(Building b, int damage) => !b.Type.IsWall ? models!.For(b.Type.Name, b.Owner, $"H{damage}")
+        : models!.For(b.Type.Name, b.Owner, $"{WallShape.Of(joins).Piece}_H{damage}".TrimStart('_')) ?? models.For(b.Type.Name, b.Owner, $"{WallShape.Of(joins).Piece}_H0".TrimStart('_'));
+
+    private int joins;
+    /// <summary>The neighbours a wall is joined to, see <see cref="WallShape"/>.</summary>
+    public int Joins
+    {
+        get => joins;
+        set
+        {
+            if (joins == value) return;
+            joins = value;
+            if (Model == null || ModelOf((Building)Entity, Damage) is not { } piece) return;
+            modelData = piece;
+            Replace(piece);
+            body.Rotation = new Vector3(0, WallShape.Of(joins).Turns * Mathf.Pi / 2, 0);
+        }
     }
 
     /// <summary>The unit now fights for somebody else and takes on their colour.</summary>

@@ -100,7 +100,7 @@ public sealed partial class World
     public bool CanDeploy(Unit unit) => unit.Type.Deploys && !unit.IsDeviated && players[unit.Owner].Yard is { } yard && CanPlace(yard, DeployOrigin(yard, unit.Cell), unit.Id);
 
     /// <summary>Players may only build close to what they already have.</summary>
-    public bool IsNearBase(int player, BuildingType type, Cell origin) => buildings.Exists(b => b.Owner == player &&
+    public bool IsNearBase(int player, BuildingType type, Cell origin) => buildings.Exists(b => b.Owner == player && !b.Type.IsWall &&
         Math.Max(Gap(b.Origin.X, b.Type.Width, origin.X, type.Width), Gap(b.Origin.Y, b.Type.Height, origin.Y, type.Height)) <= MaxPlacementDistance);
 
     private static int Gap(int a, int aSize, int b, int bSize) => Math.Max(0, Math.Max(b - (a + aSize), a - (b + bSize)));
@@ -132,7 +132,7 @@ public sealed partial class World
     }
 
     /// <summary>Nothing left but aircraft and scouts, which do not count in the original either.</summary>
-    public bool IsBeaten(int player) => !buildings.Exists(b => b.Owner == player) && !AllUnits.Any(u => u.Home == player && !u.Type.MoveClass.Flies && !u.Type.Spared);
+    public bool IsBeaten(int player) => !buildings.Exists(b => b.Owner == player && !b.Type.IsWall) && !AllUnits.Any(u => u.Home == player && !u.Type.MoveClass.Flies && !u.Type.Spared);
 
     public int OccupantAt(Cell c) => occupant[Map.Index(c)];
 
@@ -236,6 +236,9 @@ public sealed partial class World
                 building.Items.RemoveAt(0);
                 building.Progress = building.Paid = 0;
                 AddBuilding(players[command.Player], type, place.Origin).OwesUnit = type.FreeUnit != null;
+                break;
+            case PlaceWallCommand wall when building.Ready is { IsWall: true } type && Map.Contains(wall.From) && Map.Contains(wall.To):
+                BuildWall(building, type, wall.From, wall.To);
                 break;
             case PackCommand pack when building.Type.PacksInto != null && building.SetupLeft == 0 && Map.Contains(pack.Goal):
                 ClearProduction(building);
@@ -855,7 +858,7 @@ public sealed partial class World
             long bestDistance = long.MaxValue;
             foreach (Entity e in candidates)
             {
-                if (e.Owner == owner || !weapon.CanHit(e) || (e is Building && shooter is Unit { Type.Captures: true })) continue;
+                if (e.Owner == owner || !weapon.CanHit(e) || e is Building { Type.IsWall: true } || (e is Building && shooter is Unit { Type.Captures: true })) continue;
                 long distance = DistanceSquared(from, e);
                 if (distance >= bestDistance) continue;
                 long reach = ReachOf(shooter, from, e, weapon);

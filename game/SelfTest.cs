@@ -17,7 +17,7 @@ public partial class SelfTest : Node
     private readonly string[]? parts;
     private int checks;
 
-    /// <param name="parts">Which to run: builtin, original, construction, aircraft, carryalls, mending, damage, shots, sound, houses, shields, deviator, promotions, saboteur, eye, stealth, sight, worms, saving, infantry, digging, abilities, starport, screen. All when left out; separate runs can go side by side.</param>
+    /// <param name="parts">Which to run: builtin, original, construction, aircraft, carryalls, mending, damage, shots, sound, houses, shields, deviator, promotions, saboteur, eye, stealth, sight, worms, saving, infantry, digging, abilities, starport, radar, screen. All when left out; separate runs can go side by side.</param>
     public SelfTest(Main game, string folder, string[]? parts = null) => (this.game, this.folder, this.parts) = (game, folder, parts);
     public SelfTest() : this(null!, "") { }
 
@@ -67,6 +67,7 @@ public partial class SelfTest : Node
         if (Wanted("digging") && Main.HasGameData) await Digging();
         if (Wanted("abilities") && Main.HasGameData) await Abilities();
         if (Wanted("starport") && Main.HasGameData) await Trading();
+        if (Wanted("radar") && Main.HasGameData) await RadarAndWalls();
         GD.Print($"fps {Engine.GetFramesPerSecond()}, tick {game.World.Tick}");
     }
 
@@ -739,6 +740,69 @@ public partial class SelfTest : Node
         await Until(() => world.Units.Count(u => u.Owner == me.Id && u.Type.Name == "ATInfantry") > army, 20);
         game.Speed = 1;
         Check("they now train for us", world.Units.Count(u => u.Owner == me.Id && u.Type.Name == "ATInfantry") > army);
+    }
+
+    private async Task RadarAndWalls()
+    {
+        game.OpponentActive = false;
+        game.Load("M8", fullBase: true, human: House.Atreides, enemy: House.Harkonnen, sight: Sight.Fog);
+        World world = game.World;
+        Player me = world.Players[Scenario.Human], enemy = world.Players[Scenario.Enemy];
+        Building yard = world.Buildings.First(b => b.Owner == me.Id && b.Type.Builds != null);
+        BuildingType Kind(string name) => yard.Type.Builds!.First(b => b.Name == name);
+        await Seconds(0.3);
+        Check("no map without an outpost", !game.Map.Visible);
+        foreach (string name in new[] { "ATOutpost", "ATSmWindtrap", "ATSmWindtrap" }) world.AddBuilding(me, Kind(name), Placement.Find(world, Kind(name), yard.Origin, 1, 40)!.Value);
+        await Until(() => game.Map.Visible, 2);
+        await Seconds(0.5);
+        Rect2 area = game.Map.GetGlobalRect();
+        Check("the outpost shows the map", game.Map.Visible && GetViewport().GetVisibleRect().Encloses(area) && !area.Intersects(game.Overlay.HelpArea));
+        Building theirs = world.Buildings.First(b => b.Owner == enemy.Id);
+        Cell Solid(Building b) => Enumerable.Range(0, b.Type.Width * b.Type.Height).Select(i => (X: i % b.Type.Width, Y: i / b.Type.Width)).Where(c => b.Type.Blocks(c.X, c.Y)).Select(c => new Cell(b.Origin.X + c.X, b.Origin.Y + c.Y)).First();
+        Check("our own base is on it, the enemy's is not", game.Map.ColourAt(Solid(yard)).B > 0.5f && game.Map.ColourAt(Solid(theirs)) is { R: < 0.1f });
+        Vector2 to = area.Position + new Vector2(area.Size.X * 0.3f, area.Size.Y * 0.6f);
+        Click(MouseButton.Left, to);
+        await Seconds(0.2);
+        Check("a click moves the view", new Vector2(game.Rig.Position.X, game.Rig.Position.Z).DistanceTo(new Vector2(world.Map.Width * 0.3f, world.Map.Height * 0.6f)) < 2);
+        Shot("195-map");
+
+        // A corner and a T of wall.
+        BuildingType wall = Kind("ATWall");
+        Check("walls are the rules'", wall is { IsWall: true, Cost: 20, MaxHealth: 1000 });
+        Cell spot = Placement.Around(yard.Origin, 14).First(c => Enumerable.Range(-1, 7).All(x => Enumerable.Range(-1, 6).All(y => world.CanPlace(wall, new(c.X + x, c.Y + y)) && world.IsNearBase(me.Id, wall, new(c.X + x, c.Y + y)))));
+        game.Rig.Distance = 14;
+        game.Rig.LookAtGround(spot.X + 2, spot.Y + 2);
+        int item = yard.Type.Builds!.ToList().IndexOf(wall);
+        async Task Stretch(Cell from, Cell end)
+        {
+            game.IssueSelect(yard.Id);
+            game.Speed = 8;
+            game.Train(item);
+            await Until(() => yard.Ready == wall, 10);
+            game.Speed = 1;
+            game.Train(item);
+            await Seconds(0.2);
+            foreach (Cell c in new[] { from, end })
+            {
+                Vector2 at = game.Camera.UnprojectPosition(game.Heights.OnGround(c.X + 0.5f, c.Y + 0.5f));
+                Push(new InputEventMouseMotion { Position = at, GlobalPosition = at });
+                await Seconds(0.2);
+                if (c == end) Shot("196-wall-outline");
+                Click(MouseButton.Left, at);
+                await Seconds(0.2);
+            }
+        }
+        await Stretch(spot, new(spot.X + 5, spot.Y));
+        Check("two clicks build a stretch", world.Buildings.Count(b => b.Type.IsWall) == 6);
+        await Stretch(new(spot.X, spot.Y + 1), new(spot.X, spot.Y + 4));
+        await Stretch(new(spot.X + 3, spot.Y + 1), new(spot.X + 3, spot.Y + 3));
+        await Seconds(0.3);
+        Shot("197-walls");
+        EntityView At(int x, int y) => ViewOf(world.Buildings.First(b => b.Type.IsWall && b.Origin == new Cell(spot.X + x, spot.Y + y)));
+        Check("the pieces fit together", At(0, 0).Joins == (WallShape.East | WallShape.South) && At(3, 0).Joins == (WallShape.East | WallShape.South | WallShape.West) && At(5, 0).Joins == WallShape.West);
+        for (int i = 0; i < 2; i++) world.AddBuilding(me, Kind("ATStarport"), Placement.Find(world, Kind("ATStarport"), yard.Origin, 1, 40)!.Value);
+        await Seconds(0.4);
+        Check("without power the map goes dark", me.LowPower && !game.Map.Visible);
     }
 
     private async Task Trading()

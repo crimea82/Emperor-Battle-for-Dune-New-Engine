@@ -36,6 +36,7 @@ public partial class Main : Node3D
     private double pending;
     private Vector2? dragStart;
     private Vector2 mouse;
+    private Cell? wallFrom; // the first end of a stretch of wall
     private int placingYard; // id of the yard whose finished building follows the mouse, 0 = none
     private readonly PlacementView outline = new();
 
@@ -83,6 +84,7 @@ public partial class Main : Node3D
     public int ShotCount { get; private set; }
 
     public BuildPanel Panel { get; } = new();
+    public MiniMap Map { get; } = new();
     public ToolBar Tools { get; } = new();
     public Tool Tool { get; private set; }
     public Building? SelectedBuilding => World.Buildings.FirstOrDefault(b => selection.Contains(b.Id));
@@ -121,6 +123,8 @@ public partial class Main : Node3D
         layer.AddChild(Panel);
         Tools.Game = this;
         layer.AddChild(Tools);
+        Map.Game = this;
+        layer.AddChild(Map);
         Menu.Game = this;
         layer.AddChild(Menu);
 
@@ -391,7 +395,8 @@ public partial class Main : Node3D
             pending = Math.Min(pending + delta * Speed, MaxTicksPerFrame * TickSeconds);
             for (; pending >= TickSeconds; pending -= TickSeconds) Tick();
         }
-        if (Placing is { } type && CellAt(mouse) is { } cell) outline.Show(World, Heights, Scenario.Human, type, OriginAt(type, cell));
+        if (Placing is { IsWall: true } wall && CellAt(mouse) is { } end) outline.ShowWall(World, Heights, Scenario.Human, wall, World.Stretch(wallFrom ?? end, end));
+        else if (Placing is { } type && CellAt(mouse) is { } cell) outline.Show(World, Heights, Scenario.Human, type, OriginAt(type, cell));
         else if (Deployable is { } vehicle)
         {
             BuildingType yard = World.Players[vehicle.Owner].Yard!;
@@ -437,7 +442,11 @@ public partial class Main : Node3D
                     if (from.Model != null && !shot.Second) from.Model.QuietFire = true;
                     Noise(bang, muzzle);
                 }
-                if (to?.Entity is Building { Owner: Scenario.Human }) sounds?.Say("BaseUnderAttack", warning: true);
+                if (to?.Entity is Building { Owner: Scenario.Human })
+                {
+                    Map.ShowAlert(to.Position);
+                    sounds?.Say("BaseUnderAttack", warning: true);
+                }
                 else if (to?.Entity is Unit { Owner: Scenario.Human, Type.IsHarvester: true }) sounds?.Say("HarvesterUnderAttack", warning: true);
                 if (DrawnWeapons && models!.MuzzleFlash(weapon.Name) is { } flash) Flash(flash, muzzle, towards - muzzle, Math.Min(1, MaxFlash / flash.LargestSize(models)));
                 if (weapon.Speed > 0 && DrawnWeapons)
@@ -756,6 +765,10 @@ public partial class Main : Node3D
             if (World.Tick > 1 && !everythingIsOld && entity is Unit { Owner: Scenario.Human, Activity: not Activity.Falling } && !World.Events.Any(e => e is Transformed t && t.To == entity)) sounds?.Say("UnitReady");
         }
         foreach (EntityView view in views.Values) view.Carrier = null;
+        var walls = World.Buildings.Where(b => b.Type.IsWall).Select(b => b.Origin).ToHashSet();
+        foreach (Building b in World.Buildings.Where(b => b.Type.IsWall))
+            views[b.Id].Joins = (walls.Contains(new(b.Origin.X - 1, b.Origin.Y)) ? WallShape.West : 0) | (walls.Contains(new(b.Origin.X, b.Origin.Y + 1)) ? WallShape.South : 0) |
+                (walls.Contains(new(b.Origin.X + 1, b.Origin.Y)) ? WallShape.East : 0) | (walls.Contains(new(b.Origin.X, b.Origin.Y - 1)) ? WallShape.North : 0);
         foreach (Unit u in World.Units)
         {
             foreach (Unit rider in u.Riders)
@@ -800,6 +813,7 @@ public partial class Main : Node3D
         if (Notice != "") text += $"    {Notice}";
         Player me = World.Players[Scenario.Human];
         text += $"\nPower: {me.PowerUsed} of {me.PowerGenerated} used" + (me.LowPower ? "    LOW POWER - build windtraps" : "");
+        if (Placing is { IsWall: true }) return text + (wallFrom == null ? "\nWall: left click where it starts, right click or Esc to wait" : $"\nWall: left click where it ends, {World.Stretch(wallFrom.Value, CellAt(mouse) ?? wallFrom.Value).Count} pieces, right click to start elsewhere");
         if (Placing is { } waiting) return text + $"\nPlace the {waiting.Name}: left click, right click or Esc to wait";
         var units = Selected().ToList();
         if (units.Count == 1)
@@ -858,7 +872,8 @@ public partial class Main : Node3D
                 Place(button.Position);
                 break;
             case InputEventMouseButton { ButtonIndex: MouseButton.Right, Pressed: true } when Placing != null:
-                placingYard = 0; // it stays ready
+                if (wallFrom != null) wallFrom = null;
+                else placingYard = 0; // it stays ready
                 break;
             case InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: true } button when Tool != Tool.None:
                 UseTool(button.Position);
@@ -890,6 +905,7 @@ public partial class Main : Node3D
                 Answer(commands.Skip(told));
                 break;
             case Key.O: SendFrigate(); break;
+            case Key.J when Map.Alert is { } alert: rig.LookAtGround(alert.X, alert.Y); break;
             case Key.X:
                 foreach (Unit u in Selected()) commands.Add(new StopCommand(Scenario.Human, u.Id));
                 break;
@@ -976,6 +992,7 @@ public partial class Main : Node3D
         if (b.Ready != null && b.Queue[0] == item)
         {
             placingYard = b.Id;
+            wallFrom = null;
             Tool = Tool.None;
         }
         else
@@ -992,6 +1009,19 @@ public partial class Main : Node3D
     private void Place(Vector2 screen)
     {
         if (Placing is not { } type || CellAt(screen) is not { } cell) return;
+        if (type.IsWall)
+        {
+            if (wallFrom is not { } start)
+            {
+                if (World.CanPlace(type, cell) && World.IsNearBase(Scenario.Human, type, cell)) wallFrom = cell;
+                else sounds?.Say("CannotBuildHere");
+                return;
+            }
+            commands.Add(new PlaceWallCommand(Scenario.Human, placingYard, start, cell));
+            placingYard = 0;
+            wallFrom = null;
+            return;
+        }
         Cell origin = OriginAt(type, cell);
         if (!World.CanPlace(type, origin) || !World.IsNearBase(Scenario.Human, type, origin))
         {
@@ -1005,6 +1035,13 @@ public partial class Main : Node3D
     public void Upgrade(bool on)
     {
         if (SelectedBuilding is { } b) commands.Add(new UpgradeCommand(Scenario.Human, b.Id, on));
+    }
+
+    /// <summary>For the self-test: as if it had been clicked.</summary>
+    public void IssueSelect(int id)
+    {
+        selection.Clear();
+        selection.Add(id);
     }
 
     public void SendFrigate()
@@ -1041,7 +1078,7 @@ public partial class Main : Node3D
                     box.HasPoint(ScreenPosition(view)))
                     selection.Add(view.Entity.Id);
         }
-        else if (EntityAt(to) is { Owner: Scenario.Human } entity)
+        else if (EntityAt(to) is { Owner: Scenario.Human } entity and not Building { Type.IsWall: true })
         {
             // Buildings are only ever selected alone.
             if (entity is Building || SelectedBuilding != null) selection.Clear();
@@ -1130,6 +1167,30 @@ public partial class Main : Node3D
         if (best != null || CellAt(screen) is not { } cell) return best;
         int id = World.Map.BuildingAt(cell);
         return World.Buildings.FirstOrDefault(b => b.Id == id && World.Knows(Scenario.Human, b));
+    }
+
+    /// <summary>Where a point on the screen meets level ground at about the height of what is in view, in tiles. For drawing only.</summary>
+    public Vector2 GroundAt(Vector2 screen)
+    {
+        Vector3 origin = Camera.ProjectRayOrigin(screen), ray = Camera.ProjectRayNormal(screen);
+        float far = ray.Y < -0.05f ? (rig.Position.Y - origin.Y) / ray.Y : 200;
+        return new Vector2(origin.X + ray.X * far, origin.Z + ray.Z * far);
+    }
+
+    /// <summary>A right click on the small map.</summary>
+    public void SendTo(Cell cell)
+    {
+        if (!World.Map.Contains(cell)) return;
+        int told = commands.Count;
+        var units = Selected().ToList();
+        foreach (var (unit, goal) in Formation.Spread(World.Map, units, cell, units.Select(u => u.Type.Size).DefaultIfEmpty(1).Max()))
+            commands.Add(unit.Load != null ? new SetDownCommand(Scenario.Human, unit.Id, goal) : new MoveCommand(Scenario.Human, unit.Id, goal));
+        Answer(commands.Skip(told));
+    }
+
+    public void RadarChanged(bool on)
+    {
+        if (on && World.Tick > 0) sounds?.PlayAt("RadarOnline", rig.Position);
     }
 
     private Cell? CellAt(Vector2 screen)
