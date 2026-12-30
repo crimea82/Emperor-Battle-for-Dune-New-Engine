@@ -10,6 +10,10 @@ public class RulesTests
         [General]
         SpiceValue = 100
         SpiceValue = 150 // the last one counts
+        EasyBuildCost = 40
+        EasyBuildTime = 70
+        HardBuildCost = 130
+        HardBuildTime = 150
         [ArmourTypes]
         None
         Heavy
@@ -335,6 +339,23 @@ public class RulesTests
         Assert.Equal(("Pin", 700, 512, true), (pin.Name, pin.Damage, pin.BlastRadius, pin.Fades));
         Assert.True(fanatic.IsArmed && fanatic.Weapon == null && !bomb.HitsAir);
         Assert.Null(invented.Unit("Clerk").Bomb ?? invented.Unit("Clerk").DeathBlast);
+    }
+
+    [Theory]
+    [InlineData(Difficulty.Easy, Difficulty.Hard, 200, 63, 280, 504)]
+    [InlineData(Difficulty.Normal, Difficulty.Normal, 500, 90, 700, 720)] // not in the file: unchanged
+    [InlineData(Difficulty.Hard, Difficulty.Easy, 650, 135, 910, 1080)]
+    public void DifficultyChangesPricesAndTimes(Difficulty level, Difficulty computer, int cost, int ticks, int upgrade, int upgradeTicks)
+    {
+        var changed = new OriginalRules(RulesFile.Parse(Text), level);
+        UnitType tank = changed.Unit("Tank");
+        Assert.Equal((cost, ticks), (tank.Cost, tank.BuildTicks));
+        BuildingType plant = changed.Building("Plant");
+        Assert.Equal((upgrade, upgradeTicks), (plant.UpgradeCost, plant.UpgradeTicks));
+        Assert.Equal(cost, plant.Produces!.Single(u => u.Name == "Tank").Cost);
+        Assert.Equal(rules.Unit("Tank").MaxHealth, tank.MaxHealth); // and nothing else
+        Assert.Equal(1, changed.Unit("Clerk").BuildTicks);
+        Assert.Equal(computer, level.ForComputer());
     }
 
     [Fact]

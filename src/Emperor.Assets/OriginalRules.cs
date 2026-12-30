@@ -5,7 +5,8 @@ namespace Emperor.Assets;
 /// <summary>
 /// Turns the original Rules.txt into simulation types. Not covered yet: special abilities.
 /// </summary>
-public sealed class OriginalRules(RulesFile rules)
+/// <param name="level">Changes every price and building time, as the rules say for this level.</param>
+public sealed class OriginalRules(RulesFile rules, Difficulty level = Difficulty.Normal)
 {
     public const int TicksPerSecond = 20; // Rules.txt: 6600 ticks = 5.5 minutes
     public const int UnitsPerTile = 32;   // Rules.txt: "Tile is equal to 32"
@@ -35,8 +36,8 @@ public sealed class OriginalRules(RulesFile rules)
             MaxHealth: Whole(name, "Health"),
             Armour: rules.List(name, "Armour").FirstOrDefault() ?? "None",
             Weapon: weapons.FirstOrDefault(), Second: weapons.Skip(1).FirstOrDefault(),
-            Cost: Whole(name, "Cost"),
-            BuildTicks: Math.Max(1, Whole(name, "BuildTime")),
+            Cost: Price(name, "Cost"),
+            BuildTicks: Time(Whole(name, "BuildTime")),
             Size: Math.Max(1, Whole(name, "Size")),
             Deploys: rules.Flag(name, "MCV") == true,
             TechLevel: Whole(name, "TechLevel"),
@@ -99,8 +100,8 @@ public sealed class OriginalRules(RulesFile rules)
             Produces: products.Count > 0 && door != null ? products : null,
             Exit: products.Count > 0 ? door : null,
             Layout: layout,
-            Cost: Whole(name, "Cost"),
-            BuildTicks: Math.Max(1, Whole(name, "BuildTime")),
+            Cost: Price(name, "Cost"),
+            BuildTicks: Time(Whole(name, "BuildTime")),
             PowerGenerated: Whole(name, "PowerGenerated"),
             PowerUsed: Whole(name, "PowerUsed"),
             Builds: rules.Flag(name, "ConYard") == true ? BuildingsOf(name) : null,
@@ -111,8 +112,8 @@ public sealed class OriginalRules(RulesFile rules)
             PacksInto: rules.Flag(name, "ConYard") == true && rules.Text(name, "Resource") is { } vehicle ? Unit(vehicle) : null,
             TechLevel: Whole(name, "TechLevel"),
             NeedsUpgrade: rules.Flag(name, "UpgradedPrimaryRequired") == true,
-            UpgradeCost: products.Count > 0 || rules.Flag(name, "ConYard") == true ? Whole(name, "UpgradeCost") : 0, // the others would gain nothing here
-            UpgradeTicks: Math.Max(1, (int)rules.Number(name, "UpgradeBuildTime", DefaultUpgradeTicks)),
+            UpgradeCost: products.Count > 0 || rules.Flag(name, "ConYard") == true ? Price(name, "UpgradeCost") : 0, // the others would gain nothing here
+            UpgradeTicks: Time((int)rules.Number(name, "UpgradeBuildTime", DefaultUpgradeTicks)),
             UpgradeTechLevel: Whole(name, "UpgradeTechLevel"),
             IsHelipad: rules.Flag(name, "Helipad") == true,
             Score: Whole(name, "Score"), DetectionRange: DetectionOf(name));
@@ -201,6 +202,10 @@ public sealed class OriginalRules(RulesFile rules)
     }
 
     private int Whole(string section, string key) => (int)rules.Number(section, key);
+    private int Price(string section, string key) => Whole(section, key) * Percent("BuildCost") / 100;
+    private int Time(int ticks) => Math.Max(1, ticks * Percent("BuildTime") / 100);
+    /// <summary>Such as "HardBuildCost".</summary>
+    private int Percent(string key) => rules.Has("General") ? (int)rules.Number("General", level + key, 100) : 100;
     private static int ToSim(decimal gameUnits) => (int)(gameUnits * World.CellSize / UnitsPerTile);
 
     private static Cell ParseLastCell(string value)

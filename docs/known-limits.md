@@ -85,7 +85,12 @@ Values come from the original `Rules.txt` wherever it has them. Where it is sile
 - The built-in map's numbers are invented.
 - Two units meeting in a corridor one tile wide block each other until a move order gives up.
 - There is no line of sight: except for hidden units everybody sees everything. Units fire only when standing still.
-- The computer opponent sees the whole map except for hidden units, and has one difficulty (`ComputerSettings`).
+- The computer opponent sees the whole map except for hidden units.
+- Difficulty: the rules give each level a percentage for prices and building times (easy 50% and 75%, hard 125% both). Comments there say that the computer
+  gets the easy prices when the player chooses hard, and the other way round. We take it that the player gets those of the chosen level, and that the times go
+  with the prices; upgrades, repairs and sales follow as well. The computer thinks the same way on every level. The original also slows it down
+  by tech level (`ai_difficulty.ini`), which is not used here.
+  The levels are far apart: computer against computer, on 9 maps, the side with the easy prices won every game, and with equal prices it was 3 to 3, with 3 undecided.
 - Every other player is an enemy; there are no alliances.
 - Sound: volumes, how often the announcer repeats itself and how many sounds play at once are our choice. Nobody has compared it with the original by ear yet.
 - Balance between the houses, computer against computer: over 198 games in three slightly different setups the Ordos won 85 and lost 82 with saboteurs, and won 83

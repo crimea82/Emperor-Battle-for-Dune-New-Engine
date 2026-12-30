@@ -45,6 +45,8 @@ public partial class Main : Node3D
     public bool FullBase { get; private set; }
     /// <summary>Original maps: limits what both sides can build, 1 to 8.</summary>
     public int TechLevel { get; private set; } = World.MaxTechLevel;
+    /// <summary>Original maps: the person's level; the computer gets the opposite.</summary>
+    public Difficulty Difficulty { get; private set; } = Difficulty.Normal;
     /// <summary>Original maps: who plays, by player number.</summary>
     public IReadOnlyList<House> Houses { get; private set; } = [House.Atreides, House.Harkonnen];
     public NewGameMenu Menu { get; } = new();
@@ -139,19 +141,26 @@ public partial class Main : Node3D
             GetTree().Quit(1);
             return otherwise;
         }
+        Difficulty difficulty = Difficulty.Normal;
+        if (Option("--difficulty=") is { } chosen && (!Enum.GetNames<Difficulty>().Contains(chosen, StringComparer.OrdinalIgnoreCase) || !Enum.TryParse(chosen, true, out difficulty)))
+        {
+            GD.PrintErr($"There is no difficulty \"{chosen}\". Available: {string.Join(", ", Enum.GetNames<Difficulty>())}");
+            GetTree().Quit(1);
+        }
         House mine = Side("--house=", House.Atreides);
-        Load(wanted, OS.GetCmdlineUserArgs().Contains("--base"), tech, mine, Side("--enemy=", mine == House.Harkonnen ? House.Atreides : House.Harkonnen));
+        Load(wanted, OS.GetCmdlineUserArgs().Contains("--base"), tech, mine, Side("--enemy=", mine == House.Harkonnen ? House.Atreides : House.Harkonnen), difficulty);
         if (wanted != BuiltIn && options.All(a => a is "--window" or "--fullscreen")) Menu.Open();
         if (test != null) AddChild(new SelfTest(this, test, Option("--parts=")?.Split(',')));
     }
 
-    public void Load(string mapId, bool fullBase = false, int techLevel = World.MaxTechLevel, House? human = null, House? enemy = null)
+    public void Load(string mapId, bool fullBase = false, int techLevel = World.MaxTechLevel, House? human = null, House? enemy = null, Difficulty difficulty = Difficulty.Normal)
     {
         House[] houses = [human ?? House.Atreides, enemy ?? House.Harkonnen];
         if (!houses.SequenceEqual(Houses)) models = null; // its textures have the colours of the old ones
         Houses = houses;
         EntityView.ColourAs(Houses[Scenario.Human], Houses[Scenario.Enemy]);
         TechLevel = techLevel;
+        Difficulty = difficulty;
         FullBase = fullBase;
         MapId = mapId;
         Restart();
@@ -198,7 +207,7 @@ public partial class Main : Node3D
             }
             sounds?.PlayFor(Houses[Scenario.Human]);
             if (models != null && sounds != null) models.Cued = (at, name) => sounds.PlayAt(name, at);
-            var game = OriginalSkirmish.Create(GameData, MapId, FullBase, TechLevel, Houses[Scenario.Human], Houses[Scenario.Enemy]);
+            var game = OriginalSkirmish.Create(GameData, MapId, FullBase, TechLevel, Houses[Scenario.Human], Houses[Scenario.Enemy], Difficulty);
             World = game.World;
             Heights = new HeightField(World.Map.Width, World.Map.Height, game.Map.Heights);
             Opponent = new ComputerPlayer(Scenario.Enemy, OriginalSkirmish.Computer);

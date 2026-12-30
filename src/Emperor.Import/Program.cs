@@ -102,11 +102,13 @@ if (args is ["skirmish", var game, ..])
     House[] houses = [House.Atreides, House.Harkonnen];
     for (int i = 0; i < 2 && args.Length > 4 + i; i++)
         houses[i] = House.Find(args[4 + i]) ?? throw new ArgumentException($"There is no house {args[4 + i]}.");
+    // Then the first player's difficulty; the second gets the opposite.
+    Difficulty difficulty = args.Length > 6 ? Enum.Parse<Difficulty>(args[6], ignoreCase: true) : Difficulty.Normal;
     foreach (string id in args.Length > 2 && args[2] != "all" ? [args[2]] : OriginalSkirmish.Maps(game).Keys.ToArray())
     {
         try
         {
-            var match = OriginalSkirmish.Create(game, id, techLevel: tech, first: houses[0], second: houses[1]);
+            var match = OriginalSkirmish.Create(game, id, techLevel: tech, first: houses[0], second: houses[1], difficulty: difficulty);
             World world = match.World;
             var players = new[] { new ComputerPlayer(0, OriginalSkirmish.Computer), new ComputerPlayer(1, OriginalSkirmish.Computer) };
             bool Alive(int p) => !world.IsBeaten(p);
@@ -207,7 +209,7 @@ if (args is ["rules", var folder])
 
 if (args is not ["extract", var index, var data, var target])
 {
-    Console.Error.WriteLine("Usage: Emperor.Import extract <index.RFH> <data.RFD> <target folder>\n       Emperor.Import maps <folder> [picture folder]\n       Emperor.Import models <folder>\n       Emperor.Import rules <extracted folder>\n       Emperor.Import skirmish <extracted folder> [map id or all] [tech level] [house] [house]\n       Emperor.Import sounds <extracted folder>");
+    Console.Error.WriteLine("Usage: Emperor.Import extract <index.RFH> <data.RFD> <target folder>\n       Emperor.Import maps <folder> [picture folder]\n       Emperor.Import models <folder>\n       Emperor.Import rules <extracted folder>\n       Emperor.Import skirmish <extracted folder> [map id or all] [tech level] [house] [house] [easy, normal or hard for the first]\n       Emperor.Import sounds <extracted folder>");
     return 2;
 }
 

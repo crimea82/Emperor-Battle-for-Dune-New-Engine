@@ -875,7 +875,7 @@ public partial class SelfTest : Node
         Push(new InputEventKey { Keycode = Key.G, Pressed = true });
         await Seconds(0.3);
         tick = game.World.Tick;
-        Check("G opens the menu with the current choices", game.Menu.Visible && House.All[game.Menu.Mine.Selected] == House.Ordos && game.Menu.FullBase.ButtonPressed);
+        Check("G opens the menu with the current choices", game.Menu.Visible && House.All[game.Menu.Mine.Selected] == House.Ordos && game.Menu.FullBase.ButtonPressed && game.Menu.Level.Selected == (int)Difficulty.Normal);
         Shot("82-menu");
         await Seconds(0.3);
         Check("the game waits meanwhile", game.World.Tick == tick);
@@ -884,11 +884,19 @@ public partial class SelfTest : Node
         game.Menu.Map.Select(2);
         game.Menu.FullBase.ButtonPressed = false;
         game.Menu.Tech.Value = 3;
+        game.Menu.Level.Select((int)Difficulty.Hard);
         Click(MouseButton.Left, game.Menu.Start.GetGlobalRect().GetCenter());
         await Seconds(1);
         Check("the menu starts what was chosen", !game.Menu.Visible && game.Houses.SequenceEqual(new[] { House.Harkonnen, House.Ordos }) && game.TechLevel == 3 &&
             game.MapId != "M8" && !game.World.Buildings.Any() && game.World.Units.Any(u => u.Type.Name == "ORDustScout"));
         Check("and it runs", game.World.Tick > 0);
+        // The original's numbers: on hard a person pays 125% and waits 125%, the computer 50% and 75%.
+        BuildingType[] traps = [.. game.World.Players.Select(p => p.Yard!.Builds!.First(b => b.PowerGenerated > 0))];
+        game.Load("M8", enemy: House.Atreides);
+        BuildingType normal = game.World.Players[0].Yard!.Builds!.First(b => b.PowerGenerated > 0);
+        Check("hard makes building dear for the player and cheap for the computer", game.Difficulty == Difficulty.Normal &&
+            traps[0].Cost == normal.Cost * 125 / 100 && traps[1].Cost == normal.Cost / 2 && traps[0].BuildTicks == normal.BuildTicks * 125 / 100 && traps[1].BuildTicks == normal.BuildTicks * 75 / 100);
+        Check("on normal both pay the same", game.World.Players[1].Yard!.Builds!.First(b => b.PowerGenerated > 0).Cost == normal.Cost);
     }
 
     /// <summary>Plays a small fight and records what is heard.</summary>

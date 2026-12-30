@@ -11,6 +11,7 @@ public partial class NewGameMenu : CenterContainer
     public OptionButton Mine { get; } = new();
     public OptionButton Theirs { get; } = new();
     public OptionButton Map { get; } = new();
+    public OptionButton Level { get; } = new();
     public CheckBox FullBase { get; } = new() { Text = "Start with a whole base" };
     public SpinBox Tech { get; } = new() { MinValue = 1, MaxValue = World.MaxTechLevel, Value = World.MaxTechLevel };
     public Button Start { get; } = new() { Text = "Start", CustomMinimumSize = new Vector2(0, 40) };
@@ -41,6 +42,8 @@ public partial class NewGameMenu : CenterContainer
         }
         Row("Your house", Mine);
         Row("Opponent", Theirs);
+        foreach (Difficulty d in Enum.GetValues<Difficulty>()) Level.AddItem(d.ToString());
+        Row("Difficulty", Level);
         Row("Map", Map);
         Row("Tech level", Tech);
         Row("", FullBase);
@@ -87,6 +90,7 @@ public partial class NewGameMenu : CenterContainer
         Mine.Select(IndexOf(Game!.Houses[Scenario.Human]));
         Theirs.Select(IndexOf(Game.Houses[Scenario.Enemy]));
         Map.Select(Math.Max(0, maps.IndexOf(Game.MapId)));
+        Level.Select((int)Game.Difficulty);
         FullBase.ButtonPressed = Game.FullBase;
         Tech.Value = Game.TechLevel;
         Show();
@@ -105,6 +109,6 @@ public partial class NewGameMenu : CenterContainer
     private void Begin()
     {
         Hide();
-        Game!.Load(maps[Map.Selected], FullBase.ButtonPressed, (int)Tech.Value, House.All[Mine.Selected], House.All[Theirs.Selected]);
+        Game!.Load(maps[Map.Selected], FullBase.ButtonPressed, (int)Tech.Value, House.All[Mine.Selected], House.All[Theirs.Selected], (Difficulty)Level.Selected);
     }
 }

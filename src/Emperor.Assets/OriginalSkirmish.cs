@@ -31,15 +31,18 @@ public sealed class OriginalSkirmish
 
     /// <param name="data">Folder with the extracted archives.</param>
     /// <param name="fullBase">Start with a working base and harvesters instead of a construction vehicle.</param>
-    public static OriginalSkirmish Create(string data, string mapId, bool fullBase = false, int techLevel = World.MaxTechLevel, House? first = null, House? second = null)
+    /// <param name="difficulty">For the first player; the second gets the opposite.</param>
+    public static OriginalSkirmish Create(string data, string mapId, bool fullBase = false, int techLevel = World.MaxTechLevel, House? first = null, House? second = null, Difficulty difficulty = Difficulty.Normal)
     {
         if (!Maps(data).TryGetValue(mapId, out string? folder)) throw new ArgumentException($"There is no map {mapId}.");
         MapFile file = MapFile.Parse(File.ReadAllBytes(Path.Combine(folder, "test.xbf")));
-        var rules = new OriginalRules(RulesFile.Parse(File.ReadAllText(Path.Combine(data, "MODEL0001", "Rules.txt"), Encoding.Latin1)));
+        RulesFile values = RulesFile.Parse(File.ReadAllText(Path.Combine(data, "MODEL0001", "Rules.txt"), Encoding.Latin1));
+        // Each side has its own prices and building times.
+        OriginalRules[] sides = [new(values, difficulty), new(values, difficulty.ForComputer())];
 
         // Spice bytes are only ever 0 or 255 in the original maps: no spice, or a full tile.
         var grid = new GridMap(file.Width, file.Height, file.Tiles.Select(t => (Terrain)t).ToArray(),
-            (file.Spice.Length > 0 ? file.Spice : new byte[file.Tiles.Length]).Select(s => s * rules.SpiceValue / 255).ToArray());
+            (file.Spice.Length > 0 ? file.Spice : new byte[file.Tiles.Length]).Select(s => s * sides[0].SpiceValue / 255).ToArray());
         var world = new World(grid);
 
         var all = file.StartPositions.Select(p => new Cell(p.X, p.Y)).ToList();
@@ -49,6 +52,7 @@ public sealed class OriginalSkirmish
         House[] houses = [first ?? House.Atreides, second ?? House.Harkonnen];
         for (int i = 0; i < 2; i++)
         {
+            OriginalRules rules = sides[i];
             BuildingType yard = rules.Building(houses[i].Code + "ConYard");
             Player player = world.AddPlayer(5000, yard, techLevel);
             Cell? keepFree = null;

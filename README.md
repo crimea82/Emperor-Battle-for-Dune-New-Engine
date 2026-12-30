@@ -21,12 +21,12 @@ What works:
 - Combat with the original's units, weapons, armour, blasts, turning turrets, shields, self-repair, the Deviator's gas, saboteurs, the Eye in the Sky, stealth and promotions
 - Aircraft, helipads, carryalls and repair vehicles
 - The original's animated models, damaged buildings, terrain, light, sound effects, announcer and music
-- A computer opponent that expands, attacks, retreats, repairs and raids
+- A computer opponent that expands, attacks, retreats, repairs and raids, and three difficulty levels
 
 What does not, so far:
 - No campaign, no multiplayer, no saved games, no more than two sides
 - No fog of war or line of sight, no sandworms, no minor houses, superweapons or walls
-- Several special abilities, and one difficulty for the computer
+- Several special abilities
 - Tested on Linux, and on Windows only a little
 
 [docs/known-limits.md](docs/known-limits.md) has the details, and says which behaviour is the original's and which is our guess.
@@ -41,6 +41,7 @@ official godotengine/godot releases), unpacked into `tools/` or named by `$GODOT
     ./play.sh --fullscreen             # or --window; F11 switches while playing, and the choice is remembered
     ./play.sh --base                   # start with a whole base instead of just a construction vehicle
     ./play.sh --tech=3                 # limit both sides to a tech level, 1 to 8 (original maps)
+    ./play.sh --difficulty=hard        # easy, normal or hard (original maps)
     ./play.sh --map=M14                # any multiplayer map, or --map=builtin
     ./play.sh --selftest=/some/folder  # play a scripted game through input events and save screenshots
                                        # (add --parts=builtin, original, construction, aircraft, carryalls, mending, damage, shots, sound, houses, shields, deviator, promotions, saboteur, eye, stealth or screen for some of it)
