@@ -103,7 +103,35 @@ public partial class EntityView : Node3D
         var unit = (Unit)entity;
         var (x, y) = unit.Position;
         return heights.OnGround(x / (float)World.CellSize, y / (float)World.CellSize) +
-            Vector3.Up * (!unit.Type.MoveClass.Flies ? 0f : unit.Activity == Activity.Rearming ? PadHeight : FlightHeight);
+            Vector3.Up * (unit.Activity == Activity.Falling ? FlightHeight * unit.FallLeft / World.FallTicks : !unit.Type.MoveClass.Flies ? 0f : unit.Activity == Activity.Rearming ? PadHeight : FlightHeight);
+    }
+
+    /// <summary>The original files have no parachute, so this one is ours.</summary>
+    private MeshInstance3D? parachute;
+    public bool HasParachute => parachute != null;
+
+    private void ShowParachute(bool falling)
+    {
+        if (falling == HasParachute) return;
+        if (!falling)
+        {
+            parachute!.QueueFree();
+            parachute = null;
+            return;
+        }
+        var cloth = new StandardMaterial3D { AlbedoColor = PlayerColours[Entity.Owner % PlayerColours.Length].Lightened(0.3f), CullMode = BaseMaterial3D.CullModeEnum.Disabled };
+        parachute = new MeshInstance3D { Mesh = new SphereMesh { Radius = 0.7f, Height = 0.7f, IsHemisphere = true, RadialSegments = 16, Rings = 6, Material = cloth }, Position = Vector3.Up * (Top + 0.7f) };
+        var cord = new StandardMaterial3D { AlbedoColor = new Color(0.85f, 0.85f, 0.8f), ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded };
+        for (int i = 0; i < 6; i++)
+        {
+            Vector3 rim = new Vector3(0.68f, 0, 0).Rotated(Vector3.Up, i * Mathf.Tau / 6), hands = Vector3.Down * 0.9f, way = rim - hands;
+            parachute.AddChild(new MeshInstance3D
+            {
+                Mesh = new CylinderMesh { TopRadius = 0.012f, BottomRadius = 0.012f, Height = way.Length(), RadialSegments = 4, Rings = 1, Material = cord },
+                Position = (rim + hands) / 2, Quaternion = new Quaternion(Vector3.Up, way.Normalized()),
+            });
+        }
+        AddChild(parachute);
     }
 
     public override void _Ready()
@@ -392,6 +420,7 @@ public partial class EntityView : Node3D
     /// <summary>Starts the death animation, if there is one, and says how long it takes.</summary>
     public double Die()
     {
+        ShowParachute(false);
         if (Model == null) return 0;
         ring.Visible = false;
         string animation = Entity is Unit { Type.Bomb: null } && Model.Has("Shot 1") ? "Shot 1" : "Explode";
@@ -429,6 +458,7 @@ public partial class EntityView : Node3D
         Position = previous.Lerp(current, alpha);
         Animate(delta);
         ShowDamage();
+        ShowParachute(Entity is Unit { Activity: Activity.Falling });
         if (shieldGlow > 0)
         {
             shieldGlow = Math.Max(0, shieldGlow - delta);

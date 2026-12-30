@@ -347,6 +347,7 @@ public partial class Main : Node3D
             else if (e is Destroyed destroyed && views.TryGetValue(destroyed.Entity.Id, out var view))
             {
                 // A saboteur who did what he was told to is no loss worth mentioning.
+                if (destroyed.Entity is Unit { Detonated: true, Type.Pilot: not null }) sounds?.PlayAt("EyeInTheSkyDeploy", view.Middle);
                 bool intended = World.Events.Any(i => i is Impact { Projectile: { Weapon.Speed: 0 } bomb } && bomb.Attacker == destroyed.Entity.Id);
                 if (!intended && (destroyed.Entity is Unit gone ? gone.Home : destroyed.Entity.Owner) == Scenario.Human) sounds?.Say(destroyed.Entity is Unit ? "UnitLost" : "BuildingLost");
                 double dying = view.Die();
@@ -487,7 +488,7 @@ public partial class Main : Node3D
             views[entity.Id] = new EntityView(entity, Heights, MapId == BuiltIn ? null : models, isNew: World.Tick > 0);
             scene.AddChild(views[entity.Id]);
             views[entity.Id].Selected = selection.Contains(entity.Id);
-            if (World.Tick > 1 && entity is Unit { Owner: Scenario.Human } && !World.Events.Any(e => e is Transformed t && t.To == entity)) sounds?.Say("UnitReady");
+            if (World.Tick > 1 && entity is Unit { Owner: Scenario.Human, Activity: not Activity.Falling } && !World.Events.Any(e => e is Transformed t && t.To == entity)) sounds?.Say("UnitReady");
         }
         foreach (EntityView view in views.Values) view.Carrier = null;
         foreach (Unit u in World.Units)
@@ -735,7 +736,7 @@ public partial class Main : Node3D
         {
             Rect2 box = BoxBetween(from, to);
             foreach (EntityView view in views.Values)
-                if (view.Entity is Unit { Owner: Scenario.Human } u && u.Type.Carries != Carries.Harvesters && view.Carrier == null && !Camera.IsPositionBehind(view.Position) &&
+                if (view.Entity is Unit { Owner: Scenario.Human } u && u.Type.Carries != Carries.Harvesters && u.Activity != Activity.Falling && view.Carrier == null && !Camera.IsPositionBehind(view.Position) &&
                     box.HasPoint(ScreenPosition(view)))
                     selection.Add(view.Entity.Id);
         }
@@ -812,7 +813,7 @@ public partial class Main : Node3D
         foreach (EntityView view in views.Values)
         {
             // Our own carryalls for harvesters take no orders and must not get in the way.
-            if (view.Entity is not Unit unit || view.Carrier != null || (unit.Owner == Scenario.Human && unit.Type.Carries == Carries.Harvesters) || Camera.IsPositionBehind(view.Position)) continue;
+            if (view.Entity is not Unit unit || view.Carrier != null || unit.Activity == Activity.Falling || (unit.Owner == Scenario.Human && unit.Type.Carries == Carries.Harvesters) || Camera.IsPositionBehind(view.Position)) continue;
             float distance = ScreenPosition(view).DistanceTo(screen);
             if (distance > Math.Max(14f, 0.5f * unit.Type.Size * tile) || distance > closest) continue;
             best = view.Entity;

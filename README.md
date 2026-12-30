@@ -18,7 +18,7 @@ An early work in progress. Skirmishes against the computer are playable from the
 What works:
 - Atreides, Harkonnen and Ordos on the original's 34 multiplayer maps, one player against the computer, tech levels 1 to 8
 - Building a base from a construction vehicle, power, spice harvesting, production, upgrades, repairing and selling
-- Combat with the original's units, weapons, armour, blasts, turning turrets, shields, self-repair, the Deviator's gas, saboteurs and promotions
+- Combat with the original's units, weapons, armour, blasts, turning turrets, shields, self-repair, the Deviator's gas, saboteurs, the Eye in the Sky and promotions
 - Aircraft, helipads, carryalls and repair vehicles
 - The original's animated models, damaged buildings, terrain, light, sound effects, announcer and music
 - A computer opponent that expands, attacks, retreats, repairs and raids
@@ -43,7 +43,7 @@ official godotengine/godot releases), unpacked into `tools/` or named by `$GODOT
     ./play.sh --tech=3                 # limit both sides to a tech level, 1 to 8 (original maps)
     ./play.sh --map=M14                # any multiplayer map, or --map=builtin
     ./play.sh --selftest=/some/folder  # play a scripted game through input events and save screenshots
-                                       # (add --parts=builtin, original, construction, aircraft, carryalls, mending, damage, shots, sound, houses, shields, deviator, promotions, saboteur or screen for some of it)
+                                       # (add --parts=builtin, original, construction, aircraft, carryalls, mending, damage, shots, sound, houses, shields, deviator, promotions, saboteur, eye or screen for some of it)
     dotnet test                        # simulation tests
 
 ## Windows

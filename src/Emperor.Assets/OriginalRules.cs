@@ -24,6 +24,7 @@ public sealed class OriginalRules(RulesFile rules)
         if (units.TryGetValue(name, out var known)) return known;
         bool harvester = rules.Flag(name, "Harvester") == true;
         bool saboteur = rules.Flag(name, "Saboteur") == true;
+        bool eye = rules.Flag(name, "EyeInTheSky") == true;
         List<Weapon> weapons = WeaponsOf(name);
         return units[name] = new UnitType(name,
             rules.Flag(name, "CanFly") == true ? MoveClass.Air : MoveClass.Over(rules.List(name, "Terrain").Select(ParseTerrain).ToArray()),
@@ -49,8 +50,9 @@ public sealed class OriginalRules(RulesFile rules)
             MaxShield: Whole(name, "ShieldHealth"), ShieldRepair: Whole(name, "CanSelfRepairShield"), SelfRepair: Whole(name, "CanSelfRepair"),
             CanBeDeviated: rules.Flag(name, "CanBeDeviated") != false,
             Score: Whole(name, "Score"), Promotions: rules.Promotions(name).Select(PromotionOf).ToList(),
-            Bomb: saboteur && rules.Text(name, "Resource") is { } bomb ? BombOf(bomb) : null,
-            DeathBlast: saboteur && rules.Text(name, "ExplosionType") is { } blast ? BombOf(blast) : null);
+            Bomb: (saboteur || eye) && rules.Text(name, "Resource") is { } bomb ? BombOf(bomb) : null,
+            DeathBlast: saboteur && rules.Text(name, "ExplosionType") is { } blast ? BombOf(blast) : null,
+            Pilot: eye ? PilotOf(name) : null);
     }
 
     /// <summary>What goes off where it is instead of being fired. It carries the bullet's own name, as there is no gun.</summary>
@@ -68,6 +70,10 @@ public sealed class OriginalRules(RulesFile rules)
     /// <summary>"Carryalls are provided free with harvesters", says the original's description. Only one kind can be built.</summary>
     private UnitType? HarvesterCarryall() => rules.Section("UnitTypes").Select(l => l.Key)
         .FirstOrDefault(n => rules.Has(n) && rules.Flag(n, "Carryall") == true && rules.List(n, "PrimaryBuilding").Any()) is { } name ? Unit(name) : null;
+
+    /// <summary>"The pilot, a trained saboteur", says the original's description, but the rules do not name him.</summary>
+    private UnitType? PilotOf(string aircraft) => rules.Section("UnitTypes").Select(l => l.Key)
+        .FirstOrDefault(n => rules.Has(n) && rules.Flag(n, "Saboteur") == true && rules.Text(n, "House") == rules.Text(aircraft, "House")) is { } name ? Unit(name) : null;
 
     /// <summary>How many shots an aircraft carries, from its gun.</summary>
     private int ShotsOf(string unit) => rules.List(unit, "TurretAttach").Select(GunOf).FirstOrDefault(g => g != null) is { } gun ? Whole(gun, "TurretBulletCount") : 0;

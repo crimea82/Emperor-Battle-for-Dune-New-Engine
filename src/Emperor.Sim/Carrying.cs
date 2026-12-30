@@ -10,8 +10,8 @@ public sealed partial class World
     private const int ThreatTicks = 200;      // how long a harvester that was hit wants to get away
     private const int CarryInterval = 10;
 
-    /// <summary>Everything a player has, including what is being carried.</summary>
-    public IEnumerable<Unit> AllUnits => units.Concat(units.Where(u => u.Load != null).Select(u => u.Load!));
+    /// <summary>Everything a player has, including what is being carried and who hangs on a parachute.</summary>
+    public IEnumerable<Unit> AllUnits => units.Concat(units.Where(u => u.Load != null).Select(u => u.Load!)).Concat(falling);
 
     private static int Tiles(Cell a, Cell b) => Math.Max(Math.Abs(a.X - b.X), Math.Abs(a.Y - b.Y));
 

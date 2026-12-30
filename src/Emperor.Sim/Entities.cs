@@ -21,6 +21,7 @@ namespace Emperor.Sim;
 /// <param name="Promotions">What it gains with experience, lowest level first.</param>
 /// <param name="Bomb">What a saboteur carries: it goes off at the target and kills him too.</param>
 /// <param name="DeathBlast">Goes off where the unit is killed.</param>
+/// <param name="Pilot">Jumps out when an aircraft with a bomb blows itself up, and comes down below it.</param>
 /// <param name="SpiceCapacity">Zero for anything that is not a harvester.</param>
 public sealed record UnitType(string Name, MoveClass MoveClass, int Speed,
     int SpiceCapacity = 0, int HarvestPerTick = 0, int UnloadPerTick = 0,
@@ -31,7 +32,7 @@ public sealed record UnitType(string Name, MoveClass MoveClass, int Speed,
     bool Repairs = false, bool CanBeRepaired = true, Weapon? Second = null,
     int MaxShield = 0, int ShieldRepair = 0, int SelfRepair = 0, bool CanBeDeviated = true,
     int Score = 0, int DamageTaken = 100, IReadOnlyList<Promotion>? Promotions = null,
-    Weapon? Bomb = null, Weapon? DeathBlast = null)
+    Weapon? Bomb = null, Weapon? DeathBlast = null, UnitType? Pilot = null)
 {
     /// <summary>This type with everything that its first promotions bring.</summary>
     public UnitType AtLevel(int level)
@@ -101,7 +102,7 @@ public sealed record BuildingType(string Name, int Width, int Height, Cell? Dock
         x >= 0 && y >= 0 && x < Width && y < Height && (Layout == null || Layout[y][x] == 'b');
 }
 
-public enum Activity : byte { Idle, Moving, SeekingSpice, Harvesting, Returning, Unloading, Attacking, Deploying, ToHelipad, Rearming, Fetching, Lifting, Carrying, Lowering, Repairing }
+public enum Activity : byte { Idle, Moving, SeekingSpice, Harvesting, Returning, Unloading, Attacking, Deploying, ToHelipad, Rearming, Fetching, Lifting, Carrying, Lowering, Repairing, Falling }
 
 /// <summary>Those that carry harvesters do so on their own and take no orders.</summary>
 public enum Carries : byte { Nothing, Harvesters, Anything }
@@ -232,12 +233,14 @@ public sealed class Unit : Entity
     public Unit? Load { get; internal set; }
     /// <summary>Ticks until a carryall has picked up or set down its load.</summary>
     public int LiftLeft => IsLow ? RetryIn : 0;
+    /// <summary>Ticks until somebody on a parachute touches the ground.</summary>
+    public int FallLeft => Activity == Activity.Falling ? RetryIn : 0;
     /// <summary>A carryall close to the ground, where any weapon can hit it.</summary>
     public bool IsLow => Activity is Activity.Lifting or Activity.Lowering;
     /// <summary>A harvester that was hit wants to be taken away until this tick.</summary>
     internal int ThreatenedUntil { get; set; }
-    /// <summary>A saboteur whose bomb went off in this tick. He is dead before it ends, so this is not part of the state.</summary>
-    internal bool Detonated { get; set; }
+    /// <summary>One whose bomb went off in this tick. It is dead before it ends, so this is not part of the state.</summary>
+    public bool Detonated { get; internal set; }
     /// <summary>What to attack again once rearmed, 0 = nothing.</summary>
     internal int ResumeTarget { get; set; }
 

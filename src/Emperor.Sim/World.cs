@@ -151,6 +151,7 @@ public sealed partial class World
             Move(unit);
         }
         LiftAndLand();
+        LandPilots();
         DeployVehicles();
         foreach (Building building in buildings)
         {
@@ -264,7 +265,7 @@ public sealed partial class World
             case DeployCommand when unit.Type.Bomb != null:
                 Halt(unit);
                 unit.Activity = Activity.Deploying;
-                unit.RetryIn = PrimeTicks;
+                unit.RetryIn = unit.Type.MoveClass.Flies ? 0 : PrimeTicks; // "may be detonated at any time"
                 break;
             case HarvestCommand when unit.Type.IsHarvester:
                 Halt(unit);
@@ -294,12 +295,18 @@ public sealed partial class World
             unit.Bearing = Bearings.Turn(unit.Bearing, Bearings.Of(ahead.X - unit.Cell.X, ahead.Y - unit.Cell.Y), rate);
         if (unit.Activity == Activity.Attacking)
         {
-            if (unit.Type.Bomb != null) Sabotage(unit);
+            if (unit.Type is { Bomb: not null, MoveClass.Flies: true }) FlyOver(unit);
+            else if (unit.Type.Bomb != null) Sabotage(unit);
             else Attack(unit);
             return;
         }
         if (unit.Type.Carries != Carries.Nothing && Carry(unit)) return;
         if (unit.Type.Repairs && Mend(unit)) return;
+        if (unit is { Activity: Activity.Deploying, Type: { Bomb: not null, MoveClass.Flies: true } })
+        {
+            Detonate(unit, null); // wherever it is
+            return;
+        }
         if (unit.NextCell != null) return; // other decisions are made on tile centres
         bool arrived = unit.Cell == unit.Target;
         switch (unit.Activity)
@@ -941,6 +948,8 @@ public sealed partial class World
             foreach (int item in b.Items) Add(item);
         }
         foreach (Unit u in units) AddUnit(u);
+        Add(falling.Count);
+        foreach (Unit u in falling) AddUnit(u);
         foreach (Projectile p in projectiles)
         {
             Add(p.Id); Add(p.Owner); Add(p.Attacker); Add(p.Target); Add(p.Travelled);

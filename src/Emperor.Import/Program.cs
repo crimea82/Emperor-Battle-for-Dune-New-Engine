@@ -113,6 +113,7 @@ if (args is ["skirmish", var game, ..])
             var earned = new long[2];
             int most = 0, slow = 0, shots = 0, turned = 0;
             var ranks = new int[2, 4];
+            var drops = new int[2];
             HashSet<string>[] built = [[], []], upgraded = [[], []];
             double worst = 0;
             var clock = System.Diagnostics.Stopwatch.StartNew();
@@ -128,6 +129,7 @@ if (args is ["skirmish", var game, ..])
                 shots += world.Events.OfType<ShotFired>().Count();
                 turned += world.Events.OfType<ChangedSides>().Count(c => c.Unit.IsDeviated);
                 foreach (Promoted p in world.Events.OfType<Promoted>()) ranks[p.Unit.Home, p.Unit.Level]++;
+                foreach (Destroyed d in world.Events.OfType<Destroyed>()) if (d.Entity is Unit { Detonated: true, Type.Pilot: not null }) drops[d.Entity.Owner]++;
                 most = Math.Max(most, world.Units.Count);
                 if (world.Tick % 100 == 0) foreach (Building b in world.Buildings) 
                 {
@@ -138,7 +140,7 @@ if (args is ["skirmish", var game, ..])
             string result = !Alive(1) ? houses[0].Name + " win" : !Alive(0) ? houses[1].Name + " win" : "no winner";
             bool ok = earned.All(e => e > 0) && shots > 0;
             if (!ok) trouble++;
-            Console.WriteLine($"{(ok ? "ok  " : "ODD ")} {id,-4} {world.Map.Width}x{world.Map.Height} {result} at {world.Tick / OriginalRules.TicksPerSecond / 60.0:F1} min, income {earned[0]}/{earned[1]}, waves {players[0].Waves}/{players[1].Waves}, up to {most} units, {turned} deviated, promoted {ranks[0, 1]}+{ranks[0, 2]}+{ranks[0, 3]}/{ranks[1, 1]}+{ranks[1, 2]}+{ranks[1, 3]}, {string.Join('/', built.Select(b => b.Count))} kinds of buildings, {string.Join('/', upgraded.Select(b => b.Count))} upgraded, starport {string.Join('/', built.Select(b => b.Any(n => n.EndsWith("Starport")) ? "yes" : "no"))}, {clock.Elapsed.TotalMilliseconds / world.Tick:F2} ms per tick, worst {worst:F0}, {slow} over 50 ms");
+            Console.WriteLine($"{(ok ? "ok  " : "ODD ")} {id,-4} {world.Map.Width}x{world.Map.Height} {result} at {world.Tick / OriginalRules.TicksPerSecond / 60.0:F1} min, income {earned[0]}/{earned[1]}, waves {players[0].Waves}/{players[1].Waves}, up to {most} units, {turned} deviated, {drops[0]}/{drops[1]} Eyes in the Sky, promoted {ranks[0, 1]}+{ranks[0, 2]}+{ranks[0, 3]}/{ranks[1, 1]}+{ranks[1, 2]}+{ranks[1, 3]}, {string.Join('/', built.Select(b => b.Count))} kinds of buildings, {string.Join('/', upgraded.Select(b => b.Count))} upgraded, starport {string.Join('/', built.Select(b => b.Any(n => n.EndsWith("Starport")) ? "yes" : "no"))}, {clock.Elapsed.TotalMilliseconds / world.Tick:F2} ms per tick, worst {worst:F0}, {slow} over 50 ms");
         }
         catch (Exception e) when (e is InvalidDataException or InvalidOperationException)
         {

@@ -8,6 +8,7 @@ namespace Emperor.Sim;
 /// <param name="RepairVehicles">How many to keep once there are a few vehicles to repair.</param>
 /// <param name="Deviators">The same for vehicles that turn others.</param>
 /// <param name="Saboteurs">How many to keep at home, waiting for an occasion.</param>
+/// <param name="Bombers">Aircraft that blow themselves up; the same.</param>
 /// <param name="RetreatPercent">Attackers with less than this of their health and shield left go home, if they can recover there. 0 = never.</param>
 /// <param name="FirstAttackTick">No attack is started before this.</param>
 /// <param name="FirstWave">Units needed for the first attack.</param>
@@ -17,7 +18,7 @@ namespace Emperor.Sim;
 /// <param name="NoticeRadius">Tiles in which attackers turn on armed enemies before anything else.</param>
 public sealed record ComputerSettings(int ThinkInterval = 25, int Harvesters = 2, int FirstAttackTick = 3000,
     int FirstWave = 6, int WaveGrowth = 2, int MaxWave = 16, int DefendRadius = 10, int NoticeRadius = 7, int Turrets = 2,
-    int MaxHarvesters = 5, int Refineries = 2, int Helipads = 2, int RepairVehicles = 1, int Deviators = 3, int RetreatPercent = 35, int Saboteurs = 2);
+    int MaxHarvesters = 5, int Refineries = 2, int Helipads = 2, int RepairVehicles = 1, int Deviators = 3, int RetreatPercent = 35, int Saboteurs = 2, int Bombers = 1);
 
 /// <summary>
 /// A computer opponent. It only reads the world and issues ordinary commands, so it plays by the same rules as a person.
@@ -282,7 +283,7 @@ public sealed class ComputerPlayer
             orders.Add(new TrainCommand(player, workshop.Id, IndexOf(workshop.Type.Produces!, t => t.Deploys)));
         }
 
-        int helipads = world.Buildings.Count(b => b.Owner == player && b.Type.IsHelipad), raiders = enemies.Count(e => e is Unit { Type: { MoveClass.Flies: true, Weapon: not null } });
+        int helipads = world.Buildings.Count(b => b.Owner == player && b.Type.IsHelipad), raiders = enemies.Count(e => e is Unit { Type: { MoveClass.Flies: true, IsArmed: true } });
         reserved += setAside;
         long credits = world.Players[player].Credits;
         // Vehicles first: infantry gets what the factories leave, or it would eat up the money for every tank.
@@ -311,9 +312,13 @@ public sealed class ComputerPlayer
             if (deviator >= 0 && best != repairer && world.LockOn(b, deviator) == OrderLock.None && counts.Where(c => c.Key.Weapon is { DeviateTicks: > 0 }).Sum(c => c.Value) < settings.Deviators &&
                 counts.Where(c => c.Key is { Weapon: not null, CanBeRepaired: true, MoveClass.Flies: false }).Sum(c => c.Value) >= MendableArmy) best = deviator;
             // They neither defend anything nor win battles, so only next to an army that can, and with money that it does not need.
-            int saboteur = IndexOf(items, t => t.Bomb != null);
-            if (saboteur >= 0 && order < 0 && credits - reserved >= SaboteurReserve && world.LockOn(b, saboteur) == OrderLock.None && counts.Where(c => c.Key.Bomb != null).Sum(c => c.Value) < settings.Saboteurs &&
+            int saboteur = IndexOf(items, t => t is { Bomb: not null, MoveClass.Flies: false });
+            if (saboteur >= 0 && order < 0 && credits - reserved >= SaboteurReserve && world.LockOn(b, saboteur) == OrderLock.None && counts.Where(c => c.Key is { Bomb: not null, MoveClass.Flies: false }).Sum(c => c.Value) < settings.Saboteurs &&
                 counts.Where(c => c.Key is { Weapon: not null, MoveClass.Flies: false }).Sum(c => c.Value) >= settings.FirstWave) best = saboteur;
+            // Dear for what they destroy, so only for those who have more than they can spend.
+            int bomber = IndexOf(items, t => t is { Bomb: not null, MoveClass.Flies: true });
+            if (bomber >= 0 && order < 0 && credits - reserved >= items[bomber].Cost + SaboteurReserve && world.LockOn(b, bomber) == OrderLock.None && counts.GetValueOrDefault(items[bomber]) < settings.Bombers &&
+                counts.Where(c => c.Key is { Weapon: not null, MoveClass.Flies: false }).Sum(c => c.Value) >= settings.FirstWave) best = bomber;
             if (best < 0 || items[best].Cost + reserved > credits + b.Type.Item(best).Cost / 2) continue; // paid bit by bit, so half is enough to begin
             orders.Add(new TrainCommand(player, b.Id, best));
             credits -= items[best].Cost;
@@ -416,13 +421,19 @@ public sealed class ComputerPlayer
         foreach (Unit u in aircraft.Where(u => u.Type.Ammo == 0 && u.AttackTarget == 0))
             if (Nearest(u, threats.Where(e => e is Unit { Type.MoveClass.Flies: true }).ToList()) is { } raider) orders.Add(new AttackCommand(player, u.Id, raider.Id));
 
-        if (strike.Count == 0 || !strike.TrueForAll(u => u.Activity == Activity.Idle && u.Ammo == u.Type.Ammo)) return;
         var guards = armed.Where(e => e is Unit u ? u.Type.HitsAir : ((Building)e).Type.Weapon!.HitsAir).ToList();
         int Danger(Entity e)
         {
             Cell at = e is Unit u ? u.Cell : ((Building)e).Origin;
             return guards.Count(g => DistanceSquared(at, g) <= GuardedRadius * GuardedRadius);
         }
+        foreach (Unit u in world.Units.Where(u => u.Owner == player && u.Type is { Bomb: not null, MoveClass.Flies: true } && u.AttackTarget == 0 && world.Tick >= settings.FirstAttackTick))
+        {
+            // The bomb and the pilot's: what they destroy together counts in full, anything else by the damage.
+            long Gain(Building b) => (long)b.Type.Cost * Math.Min(b.Health, u.Type.Bomb!.DamageTo(b.Armour) + (u.Type.Pilot?.Bomb?.DamageTo(b.Armour) ?? 0)) / b.Health;
+            if (enemies.OfType<Building>().Where(b => Danger(b) <= 1).MaxBy(b => (Gain(b), -b.Id)) is { } victim) orders.Add(new AttackCommand(player, u.Id, victim.Id));
+        }
+        if (strike.Count == 0 || !strike.TrueForAll(u => u.Activity == Activity.Idle && u.Ammo == u.Type.Ammo)) return;
         Cell from = strike[0].Cell;
         var target = enemies.Where(e => strike[0].Type.WeaponFor(e) != null && e is Building or Unit { Type.IsHarvester: true })
             .Concat(threats.Where(e => e is Unit { Type.MoveClass.Flies: false }))
@@ -443,7 +454,7 @@ public sealed class ComputerPlayer
     /// </summary>
     private void Sabotage(World world, List<Entity> enemies, List<Entity> armed, List<Command> orders)
     {
-        var men = world.Units.Where(u => u.Owner == player && u.Type.Bomb != null).ToList();
+        var men = world.Units.Where(u => u.Owner == player && u.Type is { Bomb: not null, MoveClass.Flies: false }).ToList();
         foreach (int id in missions.Where(m => !men.Exists(u => u.Id == m.Key) || !enemies.Exists(e => e.Id == m.Value.Building)).Select(m => m.Key).ToList()) missions.Remove(id);
         if (men.Count == 0) return;
         pathfinder ??= new Pathfinder(world.Map);
@@ -466,7 +477,7 @@ public sealed class ComputerPlayer
             else if (u.AttackTarget != goal.Id) orders.Add(new AttackCommand(player, u.Id, goal.Id));
         }
 
-        var waiting = men.Where(u => !missions.ContainsKey(u.Id)).ToList();
+        var waiting = men.Where(u => !missions.ContainsKey(u.Id) && u.Activity != Activity.Attacking).ToList(); // a pilot already knows where to go
         foreach (Unit u in waiting.Where(u => u.Activity == Activity.Idle)) GoHome(world, u, world.Buildings.Where(b => b.Owner == player).ToList(), orders);
         if (waiting.Count == 0 || world.Tick < nextSaboteur || world.Tick < settings.FirstAttackTick) return;
         bool distracted = attackers.Count > 0 && gathering == null;

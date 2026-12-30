@@ -204,6 +204,52 @@ public class RulesTests
     }
 
     [Fact]
+    public void ConvertsAircraftWithABombAndAPilotOfTheSameHouse()
+    {
+        UnitType eye = new OriginalRules(RulesFile.Parse("""
+            [ArmourTypes]
+            None
+            [UnitTypes]
+            Stranger
+            Fanatic
+            Eye
+            [Stranger]
+            House = Reds
+            Saboteur = TRUE
+            Terrain = Rock
+            [Fanatic]
+            House = Greens
+            Saboteur = TRUE
+            Terrain = Rock
+            [Eye]
+            House = Greens
+            EyeInTheSky = TRUE
+            CanFly = TRUE
+            Terrain = Rock
+            Speed = 7
+            Resource = Drop
+            ExplosionType = Drop
+            PrimaryBuilding = Hut
+            [Drop]
+            MaxRange = 16
+            Speed = 8
+            Damage = 300
+            BlastRadius = 64
+            Warhead = Boom
+            [Boom]
+            None = 100
+            [Hut]
+            Occupy = b
+            DeployTile = 0,1
+            """)).Building("Hut").Produces!.Single();
+        Assert.True(eye.MoveClass.Flies && eye.IsArmed);
+        Assert.Equal(("Drop", 300, 2048, 0, true), (eye.Bomb!.Name, eye.Bomb.Damage, eye.Bomb.BlastRadius, eye.Bomb.Speed, eye.Bomb.Fades));
+        Assert.Equal("Fanatic", eye.Pilot!.Name);
+        Assert.Null(eye.DeathBlast);
+        Assert.Null(eye.Pilot.Pilot);
+    }
+
+    [Fact]
     public void ConvertsSaboteurs()
     {
         var invented = new OriginalRules(RulesFile.Parse("""

@@ -6,7 +6,7 @@ namespace Emperor.Game;
 
 /// <summary>
 /// Plays a short scripted game through real input events, saves screenshots and exits with 0 or 1.
-/// Run with: ./play.sh --selftest=/some/folder [--parts=builtin,original,construction,aircraft,carryalls,mending,damage,shots,sound,houses,shields,deviator,promotions,saboteur,screen]
+/// Run with: ./play.sh --selftest=/some/folder [--parts=builtin,original,construction,aircraft,carryalls,mending,damage,shots,sound,houses,shields,deviator,promotions,saboteur,eye,screen]
 /// </summary>
 public partial class SelfTest : Node
 {
@@ -17,7 +17,7 @@ public partial class SelfTest : Node
     private readonly string[]? parts;
     private int checks;
 
-    /// <param name="parts">Which to run: builtin, original, construction, aircraft, carryalls, mending, damage, shots, sound, houses, shields, deviator, promotions, saboteur, screen. All when left out; separate runs can go side by side.</param>
+    /// <param name="parts">Which to run: builtin, original, construction, aircraft, carryalls, mending, damage, shots, sound, houses, shields, deviator, promotions, saboteur, eye, screen. All when left out; separate runs can go side by side.</param>
     public SelfTest(Main game, string folder, string[]? parts = null) => (this.game, this.folder, this.parts) = (game, folder, parts);
     public SelfTest() : this(null!, "") { }
 
@@ -58,6 +58,7 @@ public partial class SelfTest : Node
         if (Wanted("screen")) await ScreenSizes();
         if (Wanted("promotions") && Main.HasGameData) await Promotions();
         if (Wanted("saboteur") && Main.HasGameData) await Saboteurs();
+        if (Wanted("eye") && Main.HasGameData) await EyeInTheSky();
         GD.Print($"fps {Engine.GetFramesPerSecond()}, tick {game.World.Tick}");
     }
 
@@ -570,6 +571,104 @@ public partial class SelfTest : Node
             int Played(string name) => game.Sounds!.Played.GetValueOrDefault(name);
             Check("he answers and is heard priming his bomb", Played("ORSaboteurSelection") > 0 && Played("ORSaboteurAttack") > 1 && Played("SaboteurPrime") > 0);
         }
+    }
+
+    /// <summary>One is built, one goes off above a building and its pilot falls into it, one goes off over open ground and one is shot down.</summary>
+    private async Task EyeInTheSky()
+    {
+        game.OpponentActive = false;
+        game.Load("M8", fullBase: true, human: House.Ordos, enemy: House.Harkonnen);
+        await Seconds(0.5);
+        World world = game.World;
+        Player me = world.Players[Scenario.Human], enemy = world.Players[Scenario.Enemy];
+        var middle = new Cell(world.Map.Width / 2, world.Map.Height / 2);
+        BuildingType hangarType = me.Yard!.Builds!.First(b => b.Name == "ORHanger");
+        UnitType eye = hangarType.Produces!.First(t => t.Name == "OREITS");
+        Check("its values are the rules'", eye is { Cost: 2000, BuildTicks: 499, TechLevel: 5, NeedsUpgrade: true, MaxHealth: 1750, Weapon: null, MoveClass.Flies: true, Bomb: { Damage: 400, BlastRadius: 2 * World.CellSize }, Pilot.Name: "ORSaboteur" });
+        Check("only the Ordos have one", enemy.Yard!.Builds!.SelectMany(b => b.Produces ?? []).All(t => t.Bomb == null));
+
+        Building hangar = world.Buildings.FirstOrDefault(b => b.Type.Name == "ORHanger" && b.Owner == Scenario.Human) ??
+            world.AddBuilding(me, hangarType, Placement.Around(world.Buildings.First(b => b.Owner == Scenario.Human).Origin, 40).First(c => world.CanPlace(hangarType, c)));
+        await Seconds(0.3);
+        Vector3 home = ViewOf(hangar).Position;
+        game.Rig.Distance = 20;
+        game.Rig.LookAtGround(home.X, home.Z);
+        await Seconds(0.3);
+        Click(MouseButton.Left, ScreenOf(hangar.Origin.X + 3.5f, hangar.Origin.Y + 5.5f));
+        await Seconds(0.2);
+        int item = hangarType.Produces!.ToList().IndexOf(eye);
+        Check("it needs the upgrade", game.SelectedBuilding == hangar && game.Panel.Buttons[item].Disabled);
+        PressKey(Key.U);
+        game.Speed = 8;
+        await Until(() => hangar.Upgraded, 30);
+        await Seconds(0.2);
+        PressKey(Key.Key1 + item);
+        await Until(() => world.Units.Any(u => u.Type == eye), 40);
+        game.Speed = 1;
+        await Seconds(0.4);
+        Shot("120-built");
+        Check("it can be built", world.Units.Any(u => u.Type == eye && u.Owner == Scenario.Human));
+
+        bool Free(Cell c) => world.Map.CanPass(c, MoveClass.Vehicle) && world.OccupantAt(c) == 0;
+        BuildingType target = enemy.Yard.Builds!.First(b => b.Name == "HKBarracks");
+        Cell site = Placement.Around(middle, 60).First(c => world.CanPlace(target, c));
+        Building victim = world.AddBuilding(enemy, target, site);
+        Unit plane = world.AddUnit(me, eye, new Cell(site.X - 4, site.Y + 3));
+        game.Rig.Distance = 20;
+        game.Rig.LookAtGround(site.X + 1, site.Y + 3);
+        await Seconds(0.5);
+        Shot("121-approach");
+        Click(MouseButton.Left, game.ScreenPosition(ViewOf(plane)));
+        await Seconds(0.2);
+        Check("it can be selected", game.IsSelected(plane.Id) && game.StatusText().Contains("F: blow up here"));
+        Click(MouseButton.Right, ScreenOf(site.X + target.Width / 2f, site.Y + target.Height / 2f));
+        await Until(() => plane.AttackTarget == victim.Id, 2);
+        Check("right click sends it", plane.AttackTarget == victim.Id);
+        int flashes = game.FlashCount;
+        await Until(() => plane.Health == 0, 20);
+        await Seconds(0.3);
+        Shot("122-explosion");
+        Unit? pilot = world.AllUnits.FirstOrDefault(u => u.Type.Name == "ORSaboteur" && u.Activity == Activity.Falling);
+        Check("it goes off above the building", plane.Health == 0 && victim.Health == target.MaxHealth - 280 && game.FlashCount > flashes);
+        await Seconds(1);
+        Shot("123-parachute");
+        Check("the pilot hangs on a parachute", pilot != null && ViewOf(pilot).HasParachute && ViewOf(pilot).Position.Y > ViewOf(victim).Position.Y + 0.5f);
+        EntityView hanging = ViewOf(pilot!);
+        await Until(() => pilot!.Health == 0, 6);
+        Check("the parachute goes with him", !GodotObject.IsInstanceValid(hanging) || !hanging.HasParachute);
+        await Seconds(0.4);
+        Shot("124-inside");
+        Check("he falls into the building and blows it up from inside", pilot!.Health == 0 && victim.Health == Math.Max(0, target.MaxHealth - 280 - 2100));
+        await Seconds(1);
+
+        Cell open = Placement.Around(middle, 60).First(c => Placement.Around(c, 7).All(Free));
+        Unit second = world.AddUnit(me, eye, open);
+        game.Rig.Distance = 16;
+        game.Rig.LookAtGround(open.X, open.Y);
+        await Seconds(0.3);
+        Click(MouseButton.Left, game.ScreenPosition(ViewOf(second)));
+        PressKey(Key.F);
+        await Until(() => second.Health == 0, 2);
+        Check("F sets it off on the spot", second.Health == 0);
+        await Until(() => world.Units.Any(u => u.Type.Name == "ORSaboteur"), 6);
+        Unit? landed = world.Units.FirstOrDefault(u => u.Type.Name == "ORSaboteur");
+        await Seconds(0.3);
+        Shot("125-landed");
+        Check("the pilot lands and waits for orders", landed is { Activity: Activity.Idle } && !ViewOf(landed).HasParachute);
+        Click(MouseButton.Left, game.ScreenPosition(ViewOf(landed!)));
+        await Seconds(0.1);
+        Check("he can be selected", game.IsSelected(landed!.Id));
+        if (Sounds.Available(Main.GameData))
+        {
+            int Played(string name) => game.Sounds!.Played.GetValueOrDefault(name);
+            Check("its pilot answers, and the drop is heard", Played("OREITSSelection") > 0 && Played("OREITSAttack") > 0 && Played("EyeInTheSkyDeploy") > 1);
+        }
+
+        Unit third = world.AddUnit(me, eye with { MaxHealth = 1 }, new Cell(open.X - 3, open.Y - 3));
+        world.AddUnit(enemy, enemy.Yard.Builds!.SelectMany(b => b.Produces ?? []).First(t => t.HitsAir && !t.MoveClass.Flies), new Cell(open.X - 1, open.Y - 5));
+        await Until(() => third.Health == 0, 15);
+        await Seconds(0.2);
+        Check("shot down, it takes its pilot along", third.Health == 0 && !world.AllUnits.Any(u => u.Activity == Activity.Falling));
     }
 
     /// <summary>The Deviator turns a tank, which then takes orders until its time is up.</summary>

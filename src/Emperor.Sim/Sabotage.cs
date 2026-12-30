@@ -1,6 +1,6 @@
 namespace Emperor.Sim;
 
-/// <summary>Saboteurs: they walk up to their target, into it if it is a building, and blow themselves up.</summary>
+/// <summary>Saboteurs: they walk up to their target, into it if it is a building, and blow themselves up. Some come by air.</summary>
 public sealed partial class World
 {
     /// <summary>From the order to go off on the spot until it happens: the length of the original animation.</summary>
@@ -39,6 +39,63 @@ public sealed partial class World
         Detonate(unit, target);
     }
 
+    // ---- By air ----
+
+    /// <summary>How long the pilot hangs on his parachute, out of everybody's reach; our own choice.</summary>
+    public const int FallTicks = 60;
+    private readonly List<Unit> falling = new(); // not part of the units until they land
+
+    /// <summary>An aircraft with a bomb goes off right above its target, so that its pilot comes down there too.</summary>
+    private void FlyOver(Unit unit)
+    {
+        if (FindEntity(unit.AttackTarget) is not { } target || target.Owner == unit.Owner || !unit.Type.CanAttack(target))
+        {
+            Halt(unit);
+            return;
+        }
+        bool Reaches(Cell c) => target is Building b ? b.Type.Blocks(c.X - b.Origin.X, c.Y - b.Origin.Y) : InRange(Centre(c), target, HitRadius);
+        if (target is Building ? unit.NextCell == null && Reaches(unit.Cell) : InRange(unit.Position, target, HitRadius)) Detonate(unit, target);
+        else if (Reaches(unit.PathStart))
+        {
+            unit.Path.Clear();
+            unit.PathIndex = 0;
+            unit.RetryIn = 0;
+        }
+        else if (unit.RetryIn > 0) unit.RetryIn--;
+        else Chase(unit, target, target is Building ? CellSize / 2 : HitRadius, Reaches);
+    }
+
+    /// <summary>
+    /// Whoever comes down on an enemy building falls into it, and there is only one thing left to do there.
+    /// Elsewhere he looks for the nearest free tile, and then goes on to what the aircraft was sent to.
+    /// </summary>
+    private void LandPilots()
+    {
+        for (int i = 0; i < falling.Count; i++)
+        {
+            Unit man = falling[i];
+            if (--man.RetryIn > 0) continue;
+            Entity? target = FindEntity(man.AttackTarget);
+            if (!Map.CanPass(man.Cell, man.Type.MoveClass) && OccupantAt(man.Cell) == 0 &&
+                buildings.Find(b => b.Id == Map.BuildingAt(man.Cell)) is { } below && below.Owner != man.Owner) target = below;
+            else if (pathfinder.FindNearest(man.Cell, c => CanLand(man, c), MoveClass.Air) is { } way)
+            {
+                if (way.Count > 0) man.Cell = way[^1];
+            }
+            else
+            {
+                man.RetryIn = RetryInterval;
+                continue;
+            }
+            falling.RemoveAt(i--);
+            units.Add(man);
+            Occupy(man, man.Cell);
+            Halt(man);
+            man.RetryIn = 0;
+            if (target != null && target.Owner != man.Owner && man.Type.CanAttack(target)) Engage(man, target, pursue: true);
+        }
+    }
+
     /// <summary>The solid tile of the building next to this one. The open ground around some buildings does not count.</summary>
     private Cell? WayIn(Cell from, Building building)
     {
@@ -51,6 +108,12 @@ public sealed partial class World
     private void Detonate(Unit unit, Entity? target)
     {
         unit.Detonated = true;
+        if (unit.Type.Pilot is { } pilot)
+            falling.Add(new Unit
+            {
+                Id = nextId++, Owner = unit.Owner, Home = unit.Owner, BaseType = pilot, Cell = unit.Cell, Health = pilot.MaxHealth, Shield = pilot.MaxShield,
+                Activity = Activity.Falling, RetryIn = FallTicks, AttackTarget = unit.AttackTarget,
+            });
         LayBomb(unit, unit.Type.Bomb!, target);
         hits.Add((unit.Id, int.MaxValue, unit.Id));
     }
