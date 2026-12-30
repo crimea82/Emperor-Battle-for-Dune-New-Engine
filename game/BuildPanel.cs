@@ -121,17 +121,19 @@ public partial class BuildPanel : PanelContainer
         }
         rows.Clear();
         shown = building.Id;
+        bool slim = ItemsOf(building) > 9; // or it would not fit on a small screen
+        list.AddThemeConstantOverride("separation", slim ? 4 : 6);
         for (int i = 0; i < ItemsOf(building); i++)
         {
             int item = i;
             // No keyboard focus: Space must keep pausing the game instead of pressing the last button.
-            var button = new Button { FocusMode = FocusModeEnum.None, Alignment = HorizontalAlignment.Left, CustomMinimumSize = new Vector2(0, 34) };
+            var button = new Button { FocusMode = FocusModeEnum.None, Alignment = HorizontalAlignment.Left, CustomMinimumSize = new Vector2(0, slim ? 28 : 34) };
             button.Pressed += () => Game!.Train(item);
             button.GuiInput += e =>
             {
                 if (e is InputEventMouseButton { ButtonIndex: MouseButton.Right, Pressed: true }) Game!.CancelTrain(item);
             };
-            var bar = new ProgressBar { ShowPercentage = false, CustomMinimumSize = new Vector2(0, 6), MouseFilter = MouseFilterEnum.Ignore };
+            var bar = new ProgressBar { ShowPercentage = false, CustomMinimumSize = new Vector2(0, slim ? 4 : 6), MouseFilter = MouseFilterEnum.Ignore };
             list.AddChild(button);
             list.AddChild(bar);
             rows.Add((button, bar));

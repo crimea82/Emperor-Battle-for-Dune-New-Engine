@@ -280,6 +280,7 @@ public partial class Main : Node3D
     private Sounds? sounds;
     public Sounds? Sounds => sounds;
     private bool ended, lowPower;
+    private readonly HashSet<int> charged = new(); // palaces whose weapon has been announced
     private readonly HashSet<int> readyYards = new(), upgraded = new();
 
     /// <summary>The same choices again, but other sandworms.</summary>
@@ -298,10 +299,12 @@ public partial class Main : Node3D
         ended = lowPower = false;
         readyYards.Clear();
         upgraded.Clear();
+        charged.Clear();
         foreach (Node child in scene.GetChildren()) child.QueueFree();
         views.Clear();
         this.worms.Clear();
         pools.Clear();
+        strikes.Clear();
         frigates.Clear();
         shots.Clear();
         spent.Clear();
@@ -353,12 +356,14 @@ public partial class Main : Node3D
         SyncViews(everythingIsOld: true);
         SyncWorms();
         SyncPools();
+        SyncStrikes();
         ShowWhatIsSeen();
         // In a loaded game: what has been announced already is not announced again.
         foreach (Building b in World.Buildings.Where(b => b.Owner == Scenario.Human))
         {
             if (b.Ready != null) readyYards.Add(b.Id);
             if (b.Upgraded) upgraded.Add(b.Id);
+            if (World.IsCharged(b)) charged.Add(b.Id);
         }
         lowPower = World.Players[Scenario.Human].LowPower && World.Tick > 0;
         rig.MapSize = new Vector2(World.Map.Width, World.Map.Height);
@@ -396,6 +401,7 @@ public partial class Main : Node3D
             for (; pending >= TickSeconds; pending -= TickSeconds) Tick();
         }
         if (Placing is { IsWall: true } wall && CellAt(mouse) is { } end) outline.ShowWall(World, Heights, Scenario.Human, wall, World.Stretch(wallFrom ?? end, end));
+        else if (Tool == Tool.Strike && Palace is { Type.Special: { } special } && CellAt(mouse) is { } centre) outline.ShowArea(World, Heights, centre, special.Weapon.BlastRadius / World.CellSize);
         else if (Placing is { } type && CellAt(mouse) is { } cell) outline.Show(World, Heights, Scenario.Human, type, OriginAt(type, cell));
         else if (Deployable is { } vehicle)
         {
@@ -413,6 +419,7 @@ public partial class Main : Node3D
         }
         foreach (WormView worm in worms.Values) worm.Draw(alpha, halted ? 0 : delta * Speed);
         DrawFrigates(alpha, halted ? 0 : delta * Speed);
+        foreach (StrikeView missile in strikes.Values) missile.Draw(alpha, halted ? 0 : delta * Speed);
         foreach (ShotView shot in shots.Values.Concat(spent)) shot.Draw(alpha, halted ? 0 : delta * Speed);
         spent.RemoveAll(s => s.IsQueuedForDeletion());
     }
@@ -520,6 +527,22 @@ public partial class Main : Node3D
                 }
                 if (DrawnWeapons) Hit(impact.Projectile.Weapon, at);
             }
+            else if (e is StrikeLaunched { Strike: var launched })
+            {
+                Vector3 palace = Spot(launched.From), target = Spot(launched.Aim);
+                if (DrawnWeapons && launched.Type.Kind != StrikeKind.Missile)
+                {
+                    Flash(models!.Beam(launched.Type.Name), palace);
+                    Flash(models.Hit(launched.Type.Weapon.Name), target, scale: launched.Type.Kind == StrikeKind.Panic ? HawkScale : 1);
+                }
+                if (launched.Owner == Scenario.Human) sounds?.Say("SpecialWeaponPreping");
+                else if (launched.Type.Kind == StrikeKind.Missile) sounds?.Say("MissileLaunchDetected", warning: true);
+            }
+            else if (e is StrikeLanded { Strike: var landing })
+            {
+                if (DrawnWeapons) Hit(landing.Type.Weapon, Spot(landing.Aim) + Vector3.Up * 0.2f);
+                else Explode(Spot(landing.Aim), landing.Type.Weapon.BlastRadius / (float)World.CellSize);
+            }
             else if (e is Transformed changed && selection.Remove(changed.From.Id)) selection.Add(changed.To.Id); // SyncViews makes the new view
             else if (e is Destroyed destroyed && views.TryGetValue(destroyed.Entity.Id, out var view))
             {
@@ -557,6 +580,7 @@ public partial class Main : Node3D
         }
         SyncWorms();
         SyncPools();
+        SyncStrikes();
         SyncFrigates();
         SyncShots();
         SyncViews();
@@ -659,6 +683,30 @@ public partial class Main : Node3D
         }
     }
 
+    /// <summary>The human player's palace whose weapon is ready first.</summary>
+    public Building? Palace => World.Buildings.Where(b => b.Owner == Scenario.Human && b.Type.Special != null && b.SellingLeft == 0).MaxBy(b => (100L * b.Charge / b.Type.Special!.ChargeTicks, -b.Id));
+
+    private readonly Dictionary<int, StrikeView> strikes = new();
+    public IReadOnlyDictionary<int, StrikeView> StrikeViews => strikes;
+    private Vector3 Spot((int X, int Y) p) => Heights.OnGround(p.X / (float)World.CellSize, p.Y / (float)World.CellSize);
+
+    private void SyncStrikes()
+    {
+        foreach (Strike strike in World.Strikes.Where(s => s.Type.Kind == StrikeKind.Missile))
+            if (DrawnWeapons && !strikes.ContainsKey(strike.Id)) scene.AddChild(strikes[strike.Id] = new StrikeView(strike, Heights, models!));
+        foreach (var (id, view) in strikes)
+        {
+            if (World.Strikes.All(s => s.Id != id))
+            {
+                view.QueueFree();
+                strikes.Remove(id);
+            }
+            else view.Visible = InView(view.Position);
+        }
+        foreach (Unit u in World.Units)
+            if (views.TryGetValue(u.Id, out var seen)) seen.ShowMood(World.IsMad(u) ? true : World.IsPanicked(u) ? false : null);
+    }
+
     private readonly Dictionary<int, PoolView> pools = new();
     public IReadOnlyDictionary<int, PoolView> PoolViews => pools;
 
@@ -681,6 +729,7 @@ public partial class Main : Node3D
     private const float MaxFlash = 1.3f; // tiles; the Devastator's would hide it
     private const float HitScale = 3; // our choice: the originals are tiny, as they came with particles
 
+    private const float HawkScale = 0.45f; // our choice: at full size it is much wider than the area, and the camera is inside it
     private const float MaxHit = 1.5f; // tiles, but some are not
 
     private void Hit(Weapon weapon, Vector3 at)
@@ -712,6 +761,8 @@ public partial class Main : Node3D
             if (b.Owner != Scenario.Human) continue;
             if (b.Ready == null) readyYards.Remove(b.Id);
             else if (readyYards.Add(b.Id)) sounds.Say("ConstructionComplete");
+            if (!World.IsCharged(b)) charged.Remove(b.Id);
+            else if (charged.Add(b.Id)) sounds.Say("SpecialWeaponReady");
             if (b.Upgraded && upgraded.Add(b.Id) && World.Tick > 1) sounds.Say("NewConstructionOptions");
             stalled |= b.Ready == null && b.Queue.Count > 0;
         }
@@ -819,7 +870,7 @@ public partial class Main : Node3D
         if (units.Count == 1)
         {
             Unit u = units[0];
-            text += $"\n{u.Type.Name}" + (u.Level > 0 ? $"  level {u.Level}" : "") + $"  {u.Health}/{u.Type.MaxHealth}" + (u.Type.MaxShield > 0 ? $"  shield {u.Shield}/{u.Type.MaxShield}" : "") + (u.IsDeviated ? $"  deviated, {(u.DeviatedUntil - World.Tick) / OriginalRules.TicksPerSecond + 1} s left" : "") + $"  {u.Activity}" + (u.Type.IsHarvester ? $"  spice {u.Cargo}/{u.Type.SpiceCapacity}" : "") + (u.Type.Ammo > 0 ? $"  shots {u.Ammo}/{u.Type.Ammo}" : "") + (u.Load != null ? $"  carrying {u.Load.Type.Name}" : "") + (u.IsHidden ? "  hidden" : "") + (World.IsPinned(u) ? "  pinned down" : "") + (u.Type.Bomb != null ? "  F: blow up here" : "") +
+            text += $"\n{u.Type.Name}" + (u.Level > 0 ? $"  level {u.Level}" : "") + $"  {u.Health}/{u.Type.MaxHealth}" + (u.Type.MaxShield > 0 ? $"  shield {u.Shield}/{u.Type.MaxShield}" : "") + (u.IsDeviated ? $"  deviated, {(u.DeviatedUntil - World.Tick) / OriginalRules.TicksPerSecond + 1} s left" : "") + $"  {u.Activity}" + (u.Type.IsHarvester ? $"  spice {u.Cargo}/{u.Type.SpiceCapacity}" : "") + (u.Type.Ammo > 0 ? $"  shots {u.Ammo}/{u.Type.Ammo}" : "") + (u.Load != null ? $"  carrying {u.Load.Type.Name}" : "") + (u.IsHidden ? "  hidden" : "") + (World.IsPinned(u) ? "  pinned down" : "") + (World.IsPanicked(u) ? "  IN PANIC" : World.IsMad(u) ? "  GONE MAD" : "") + (u.Type.Bomb != null ? "  F: blow up here" : "") +
                 (u.Type.Seats == 0 ? "" : $"  {u.Riders.Count} of {u.Type.Seats} seats taken" + (u.Riders.Count > 0 ? ", F: everybody out" : "")) + (World.IsSlowed(u) ? "  slowed down" : "") +
                 (u.Type.Meltdown == null ? "" : u.MeltdownLeft > 0 ? $"  MELTDOWN in {(u.MeltdownLeft + OriginalRules.TicksPerSecond - 1) / OriginalRules.TicksPerSecond} s, X: stop it" : "  F: meltdown") +
                 (u.BaseType.DugIn == null ? "" : u.BaseType.DigsInOn == null ? (u.DigLeft > 0 ? "  busy with the gun" : u.IsDugIn ? "  gun set up, F: pack up" : "  F: set up the gun")
@@ -921,6 +972,7 @@ public partial class Main : Node3D
             case Key.U: Upgrade(true); break;
             case Key.T: Toggle(Tool.Repair); break;
             case Key.V: Toggle(Tool.Sell); break;
+            case Key.P when Palace is { } palace && World.IsCharged(palace): Toggle(Tool.Strike); break;
             case Key.B:
                 if (World.Buildings.FirstOrDefault(b => b.Owner == Scenario.Human && b.Type.Builds != null) is not { } yard)
                 {
@@ -952,8 +1004,21 @@ public partial class Main : Node3D
     private Building? ToolTarget(Vector2 screen) => CellAt(screen) is { } cell && World.Map.BuildingAt(cell) is not 0 and var id &&
         World.Buildings.FirstOrDefault(b => b.Id == id) is { Owner: Scenario.Human, SellingLeft: 0, PackingLeft: 0 } b ? b : null;
 
+    /// <summary>Only where the player has been.</summary>
+    public void StrikeAt(Cell cell)
+    {
+        if (Palace is not { } palace || !World.IsCharged(palace) || !World.Map.Contains(cell) || !World.IsExplored(Scenario.Human, cell)) return;
+        commands.Add(new StrikeCommand(Scenario.Human, palace.Id, cell));
+        Tool = Tool.None;
+    }
+
     private void UseTool(Vector2 screen)
     {
+        if (Tool == Tool.Strike)
+        {
+            if (CellAt(screen) is { } cell) StrikeAt(cell);
+            return;
+        }
         if (ToolTarget(screen) is not { } b) return;
         commands.Add(Tool == Tool.Sell ? new SellCommand(Scenario.Human, b.Id) : new RepairCommand(Scenario.Human, b.Id, !b.Repairing));
     }
@@ -962,6 +1027,7 @@ public partial class Main : Node3D
     public (Vector2 At, string Text)? ToolHint()
     {
         if (Tool == Tool.None) return null;
+        if (Tool == Tool.Strike) return (mouse, CellAt(mouse) is { } aim && World.IsExplored(Scenario.Human, aim) ? $"{ToolBar.NameOf(Palace!.Type.Special!)}: choose the target" : "Nobody has been there yet");
         string text = ToolTarget(mouse) is not { } b ? (Tool == Tool.Sell ? "Sell: choose a building" : "Repair: choose a building")
             : Tool == Tool.Sell ? $"Sell {b.Type.Name} for {World.SaleValue(b)}"
             : b.Repairing ? "Stop repairing"

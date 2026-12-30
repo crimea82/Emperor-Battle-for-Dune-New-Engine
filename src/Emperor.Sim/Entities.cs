@@ -97,6 +97,7 @@ public sealed record UnitType(string Name, MoveClass MoveClass, int Speed,
 /// <param name="PacksInto">The vehicle this can turn into when it has to move.</param>
 /// <param name="Score">What destroying it counts towards a promotion.</param>
 /// <param name="DetectionRange">How far away it finds hidden enemies.</param>
+/// <param name="Special">What a palace is there for.</param>
 /// <param name="IsRadar">Shows its owner the map, see <see cref="World.HasRadar"/>.</param>
 /// <param name="IsWall">Built in stretches. Nobody shoots at it without an order, and it keeps nobody in the game.</param>
 /// <param name="Sells">For starports, see <see cref="Trade"/>. Requires an exit.</param>
@@ -111,7 +112,7 @@ public sealed record BuildingType(string Name, int Width, int Height, Cell? Dock
     int TechLevel = 0, bool NeedsUpgrade = false, int UpgradeCost = 0, int UpgradeTicks = 1, int UpgradeTechLevel = 0,
     bool IsHelipad = false,
     int Score = 0, int DetectionRange = 0, int SightRange = 6, bool HeightBonus = true, bool CanBeCaptured = false,
-    IReadOnlyList<UnitType>? Sells = null, bool IsRadar = false, bool IsWall = false)
+    IReadOnlyList<UnitType>? Sells = null, bool IsRadar = false, bool IsWall = false, Superweapon? Special = null)
 {
     /// <summary>What can be ordered here: units, or buildings.</summary>
     public int ItemCount => Produces?.Count ?? Builds?.Count ?? 0;
@@ -176,6 +177,8 @@ public sealed class Building : Entity
     /// <summary>Credits already spent on the first item.</summary>
     public int Paid { get; internal set; }
     public Cell? Rally { get; internal set; }
+    /// <summary>Ticks of work done on the superweapon.</summary>
+    public int Charge { get; internal set; }
     /// <summary>The finished building that waits to be placed, if any.</summary>
     public BuildingType? Ready => Type.Builds is { } b && Items.Count > 0 && Progress >= Type.Item(Items[0]).Ticks ? b[Items[0]] : null;
     /// <summary>The unit that comes with the building has not appeared yet.</summary>
@@ -221,6 +224,11 @@ public sealed class Unit : Entity
     public int Home { get; internal init; }
     /// <summary>Tick at which a deviated unit goes back to its own side, 0 = not deviated.</summary>
     public int DeviatedUntil { get; internal set; }
+    /// <summary>Runs away from <see cref="Fear"/> until then, see <see cref="World.IsPanicked"/>.</summary>
+    public int PanicUntil { get; internal set; }
+    internal (int X, int Y) Fear { get; set; }
+    /// <summary>Shoots at anybody until then, see <see cref="World.IsMad"/>.</summary>
+    public int MadUntil { get; internal set; }
     public bool IsDeviated => DeviatedUntil > 0;
 
     /// <summary>The tile the unit stands on, or is leaving while <see cref="NextCell"/> is set.</summary>

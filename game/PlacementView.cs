@@ -32,6 +32,18 @@ public partial class PlacementView : MeshInstance3D
         tiles.SurfaceEnd();
     }
 
+    /// <summary>All that a superweapon would reach, if it does not miss.</summary>
+    public void ShowArea(World world, HeightField heights, Cell centre, int radius)
+    {
+        Visible = true;
+        tiles.ClearSurfaces();
+        tiles.SurfaceBegin(Mesh.PrimitiveType.Triangles);
+        for (int y = -radius; y <= radius; y++)
+            for (int x = -radius; x <= radius; x++)
+                if (x * x + y * y <= radius * radius + radius && new Cell(centre.X + x, centre.Y + y) is var cell && world.Map.Contains(cell)) Tile(heights, cell, new Color(1f, 0.35f, 0.1f, 0.35f));
+        tiles.SurfaceEnd();
+    }
+
     private void Tile(HeightField heights, Cell cell, Color colour)
     {
         tiles.SurfaceSetColor(colour);

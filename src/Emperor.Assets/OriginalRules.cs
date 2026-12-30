@@ -160,7 +160,7 @@ public sealed class OriginalRules(RulesFile rules, Difficulty level = Difficulty
             Score: Whole(name, "Score"), DetectionRange: DetectionOf(name), SightRange: SightOf(name),
             HeightBonus: rules.Flag(name, "GetsHeightAdvantage") != false, CanBeCaptured: rules.Flag(name, "CanBeEngineered") == true,
             Sells: goods is { Count: > 0 } && door != null ? goods : null,
-            IsRadar: rules.Flag(name, "Outpost") == true, IsWall: rules.Flag(name, "Wall") == true);
+            IsRadar: rules.Flag(name, "Outpost") == true, IsWall: rules.Flag(name, "Wall") == true, Special: SpecialOf(name));
     }
 
     /// <summary>What a construction yard can build, as far as it does something in the simulation.</summary>
@@ -175,7 +175,7 @@ public sealed class OriginalRules(RulesFile rules, Difficulty level = Difficulty
             string? house = rules.Text(name, "House");
             if (house != null && !house.Equals(rules.Text(yard, "House"), StringComparison.OrdinalIgnoreCase)) continue;
             BuildingType type = Building(name);
-            if (type.PowerGenerated > 0 || type.Dock != null || type.Produces != null || type.Weapon != null || type.IsHelipad || type.Sells != null || type.IsRadar || type.IsWall) buildings.Add(type);
+            if (type.PowerGenerated > 0 || type.Dock != null || type.Produces != null || type.Weapon != null || type.IsHelipad || type.Sells != null || type.IsRadar || type.IsWall || type.Special != null) buildings.Add(type);
             else idle.Add(type);
         }
         var needed = buildings.SelectMany(b => (b.Requires ?? []).Concat(b.Produces?.SelectMany(u => u.Requires ?? []) ?? [])).ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -186,6 +186,24 @@ public sealed class OriginalRules(RulesFile rules, Difficulty level = Difficulty
             needed.UnionWith(step.Requires ?? []);
         }
         return buildings.OrderBy(t => t.Weapon != null || t.IsWall).ThenBy(t => t.Cost).ToList();
+    }
+
+    /// <summary>
+    /// The rules list superweapons as units of the palace. The last thing in "Resource" is what does it. The damage that they give for the hawk and the lightning is left out:
+    /// the descriptions speak only of panic and chaos.
+    /// </summary>
+    private Superweapon? SpecialOf(string palace)
+    {
+        foreach (string name in rules.Section("UnitTypes").Select(l => l.Key))
+        {
+            if (!rules.Has(name) || !rules.List(name, "PrimaryBuilding").Contains(palace, StringComparer.OrdinalIgnoreCase)) continue;
+            StrikeKind? kind = rules.Flag(name, "DeathHand") == true ? StrikeKind.Missile : rules.Flag(name, "HawkWeapon") == true ? StrikeKind.Panic : rules.Flag(name, "BeamWeapon") == true ? StrikeKind.Madness : null;
+            if (kind == null || rules.List(name, "Resource").LastOrDefault() is not { } bullet || BombOf(bullet) is not { } weapon) continue;
+            if (rules.Text(name, "ExplosionType") is { } splat && rules.Has(splat)) weapon = weapon with { Pool = SplatOf(splat) };
+            return new Superweapon(name, kind.Value, Time(Whole(name, "BuildTime")), weapon,
+                kind == StrikeKind.Panic ? Whole("General", "HawkStrikeDuration") : kind == StrikeKind.Madness ? Whole("General", "LightningDuration") : 0, ToSim(rules.Number(name, "Speed")));
+        }
+        return null;
     }
 
     private List<UnitType> ProductsOf(string building)
@@ -246,6 +264,11 @@ public sealed class OriginalRules(RulesFile rules, Difficulty level = Difficulty
     private PoolType? PoolOf(string bullet)
     {
         if (rules.Text(bullet, "ExplosionType") is not { } explosion || !rules.Has(explosion) || rules.Text(explosion, "ExplosionType") is not { } splat || !rules.Has(splat)) return null;
+        return SplatOf(splat);
+    }
+
+    private PoolType? SplatOf(string splat)
+    {
         if (rules.Text(splat, "Resource") is not { } poison || BombOf(poison) is not { } always) return null;
         return new PoolType(splat, Whole(splat, "Lifespan"), always, rules.Text(splat, "ExplosionType") is { } flame ? BombOf(flame) : null, Whole(splat, "Damage"));
     }

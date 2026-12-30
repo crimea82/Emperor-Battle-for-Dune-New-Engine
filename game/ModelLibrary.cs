@@ -178,6 +178,10 @@ public sealed class ModelLibrary
         return splats[name] = image == null ? null : ImageTexture.CreateFromImage(image);
     }
     private readonly Dictionary<string, Texture2D?> splats = new();
+    /// <summary>What hovers over a unit that has lost its mind or its courage.</summary>
+    public ModelData? Mood(string type, bool mad) => Effect(rules.Text(type, mad ? "ChaosEffect" : "HawkEffect"));
+    /// <summary>What rises from the palace when it uses its weapon; a missile has none.</summary>
+    public ModelData? Beam(string special) => rules.List(special, "Resource").ToList() is { Count: > 1 } effects ? Effect(effects[0]) : null;
     public ModelData? ExplosionOf(string type) => Effect(rules.Text(type, "ExplosionType"));
 
     private Effects? effects;
@@ -274,6 +278,7 @@ public sealed class ModelLibrary
     {
         // The signs in front of a texture's name say how to draw it: = team colour, ! glow, @ see-through.
         string signs = string.Concat(name.TakeWhile(c => !char.IsAsciiLetterOrDigit(c) && c != '_'));
+        bool hologram = name.StartsWith("eagle", StringComparison.OrdinalIgnoreCase); // the hawk strike's: light, but without the sign for it
         if (!signs.Contains('=')) player = -1;
         if (materials.TryGetValue((name, player, oneSided), out var known)) return known;
         var material = new StandardMaterial3D
@@ -308,15 +313,16 @@ public sealed class ModelLibrary
         }
         var image = Image.CreateFromData(picture.Width, picture.Height, false, Image.Format.Rgba8, picture.Rgba);
         image.GenerateMipmaps();
-        material.AlbedoTexture = ImageTexture.CreateFromImage(image);
-        if (signs.Contains('!'))
+        if (hologram || signs.Contains('!'))
         {
             material.BlendMode = BaseMaterial3D.BlendModeEnum.Add;
             material.ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded;
             material.Transparency = BaseMaterial3D.TransparencyEnum.Alpha;
+            if (hologram) image.Convert(Image.Format.Rgb8); // the beams' alpha is all zero
         }
         else if (cutOut || (picture.HasAlpha && signs.Contains('@')))
             material.Transparency = BaseMaterial3D.TransparencyEnum.AlphaScissor;
+        material.AlbedoTexture = ImageTexture.CreateFromImage(image);
         return material;
     }
 

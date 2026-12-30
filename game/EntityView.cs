@@ -313,6 +313,21 @@ public partial class EntityView : Node3D
         }
     }
 
+    private ModelView? mood;
+    private bool? madness;
+    public bool HasMood => mood != null;
+    /// <summary>Shows whether the unit is mad (true), in panic (false) or neither.</summary>
+    public void ShowMood(bool? mad)
+    {
+        if (madness == mad) return;
+        madness = mad;
+        mood?.QueueFree();
+        mood = mad is { } kind && models?.Mood(((Unit)Entity).Type.Name, kind) is { } data ? models.Show(data, 0) : null;
+        if (mood == null) return;
+        AddChild(mood);
+        mood.Play("Stationary");
+    }
+
     /// <summary>The unit now fights for somebody else and takes on their colour.</summary>
     public void ChangeColour()
     {

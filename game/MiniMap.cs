@@ -117,6 +117,12 @@ public partial class MiniMap : Control
         switch (e)
         {
             case InputEventMouseButton { ButtonIndex: MouseButton.Left } left:
+                if (left.Pressed && Game!.Tool == Tool.Strike)
+                {
+                    Vector2 at = left.Position / PerTile;
+                    Game.StrikeAt(new Cell((int)at.X, (int)at.Y));
+                    break;
+                }
                 dragging = left.Pressed;
                 if (dragging) Go(left.Position);
                 break;

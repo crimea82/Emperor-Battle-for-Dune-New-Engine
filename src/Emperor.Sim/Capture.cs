@@ -41,7 +41,7 @@ public sealed partial class World
             building.Owner = unit.Owner;
             building.Repairing = building.OwesUnit = false;
             building.Rally = null;
-            building.AttackTarget = building.PackingLeft = 0;
+            building.AttackTarget = building.PackingLeft = building.Charge = 0;
             building.PackGoal = null;
             building.SeenBy.Add(from); // he knows where it stands
             Vacate(unit, unit.Cell);

@@ -166,6 +166,7 @@ public sealed partial class World
             {
                 Produce(building);
                 if (building.Upgrading) Upgrade(building);
+                if (building.Type.Special is { } special) ChargeUp(building, special);
             }
             if (building.OwesUnit && TryDeliver(building, building.Type.FreeUnit!)) building.OwesUnit = false;
             if (building.Type.Weapon != null) Defend(building);
@@ -174,6 +175,7 @@ public sealed partial class World
         Deal();
         StirWorms();
         FlyProjectiles();
+        Strike();
         Seep();
         ApplyHits();
         TakeOver();
@@ -207,6 +209,9 @@ public sealed partial class World
                 return;
             case UpgradeCommand:
                 building.Upgrading = CanUpgrade(building);
+                return;
+            case StrikeCommand strike:
+                Launch(building, strike.Target);
                 return;
             case SellCommand:
                 ClearProduction(building);
@@ -263,7 +268,7 @@ public sealed partial class World
     private void Apply(UnitCommand command)
     {
         Unit? unit = units.Find(u => u.Id == command.Unit);
-        if (unit == null || unit.Owner != command.Player || unit.Type.Carries == Carries.Harvesters || IsInside(unit)) return;
+        if (unit == null || unit.Owner != command.Player || unit.Type.Carries == Carries.Harvesters || IsInside(unit) || IsOutOfControl(unit)) return;
         switch (command)
         {
             case MoveCommand move:
@@ -330,7 +335,7 @@ public sealed partial class World
     {
         if (unit.Reload > 0 && !LosesThisTick(unit)) unit.Reload--;
         if (unit.SecondReload > 0 && !LosesThisTick(unit)) unit.SecondReload--;
-        if (Dig(unit)) return;
+        if (Dig(unit) || LoseControl(unit)) return;
         if (unit is { AttackTarget: 0, NextCell: { } ahead, Type.Weapon.TurnRate: > 0 and var rate })
             unit.Bearing = Bearings.Turn(unit.Bearing, Bearings.Of(ahead.X - unit.Cell.X, ahead.Y - unit.Cell.Y), rate);
         if (unit.Activity == Activity.Attacking)
@@ -743,7 +748,7 @@ public sealed partial class World
     /// <summary>Runs in mid-step too, so that a pursuer reacts to its target instead of finishing a stale path.</summary>
     private void Attack(Unit unit)
     {
-        if (FindEntity(unit.AttackTarget) is not { } target || target.Owner == unit.Owner || unit.Type.WeaponFor(target) is not { } weapon || !Knows(unit.Owner, target))
+        if (FindEntity(unit.AttackTarget) is not { } target || (target.Owner == unit.Owner && !IsMad(unit)) || unit.Type.WeaponFor(target) is not { } weapon || !Knows(unit.Owner, target))
         {
             Halt(unit);
             return;
@@ -1006,7 +1011,7 @@ public sealed partial class World
         }
         foreach (Building b in buildings)
         {
-            Add(b.Id); Add(b.Owner); Add(b.Health); Add(b.Progress); Add(b.Paid);
+            Add(b.Id); Add(b.Owner); Add(b.Health); Add(b.Progress); Add(b.Paid); Add(b.Charge);
             AddCell(b.Origin); AddCell(b.DockCell); AddCell(b.ExitCell); AddCell(b.Rally);
             Add(b.SetupLeft); Add(b.PackingLeft); AddCell(b.PackGoal);
             Add(b.Repairing ? 1 : 0); Add(b.SellingLeft);
@@ -1041,6 +1046,7 @@ public sealed partial class World
             foreach (int n in t.Stocks) Add(n);
             foreach (var (item, paid) in t.Items) { Add(item); Add(paid); }
         }
+        foreach (Strike s in strikes) { Add(s.Id); Add(s.Owner); Add(s.Aim.X); Add(s.Aim.Y); Add(s.TicksLeft); }
         foreach (Pool p in pools)
         {
             Add(p.Id); Add(p.Owner); Add(p.Position.X); Add(p.Position.Y); Add(p.TicksLeft); Add(p.IsBurning ? 1 : 0);
@@ -1050,7 +1056,7 @@ public sealed partial class World
         void AddUnit(Unit u)
         {
             Add(u.Id); Add(u.Owner); Add((long)u.Activity); Add(u.Cargo); Add(u.Progress);
-            Add(u.Home); Add(u.Experience); Add(u.Level); Add(u.DeviatedUntil); Add(u.PinnedUntil); Add(u.IsDugIn ? 1 : 0); Add(u.DigLeft); Add(u.Health); Add(u.Shield); Add(u.Reload); Add(u.SecondReload); Add(u.Bearing); Add(u.AttackTarget); Add(u.Pursue ? 1 : 0);
+            Add(u.Home); Add(u.Experience); Add(u.Level); Add(u.DeviatedUntil); Add(u.PinnedUntil); Add(u.PanicUntil); Add(u.MadUntil); Add(u.Fear.X); Add(u.Fear.Y); Add(u.IsDugIn ? 1 : 0); Add(u.DigLeft); Add(u.Health); Add(u.Shield); Add(u.Reload); Add(u.SecondReload); Add(u.Bearing); Add(u.AttackTarget); Add(u.Pursue ? 1 : 0);
             Add(u.Upgraded ? 1 : 0); Add(u.Ammo); Add(u.Helipad); Add(u.ResumeTarget);
             Add(u.BlockedTicks); Add(u.RetryIn); Add(u.AutoHarvest ? 1 : 0);
             AddCell(u.Cell); AddCell(u.NextCell); AddCell(u.Target);

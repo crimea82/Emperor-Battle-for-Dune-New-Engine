@@ -17,7 +17,7 @@ public partial class SelfTest : Node
     private readonly string[]? parts;
     private int checks;
 
-    /// <param name="parts">Which to run: builtin, original, construction, aircraft, carryalls, mending, damage, shots, sound, houses, shields, deviator, promotions, saboteur, eye, stealth, sight, worms, saving, infantry, digging, abilities, starport, radar, screen. All when left out; separate runs can go side by side.</param>
+    /// <param name="parts">Which to run: builtin, original, construction, aircraft, carryalls, mending, damage, shots, sound, houses, shields, deviator, promotions, saboteur, eye, stealth, sight, worms, saving, infantry, digging, abilities, starport, radar, palace, screen. All when left out; separate runs can go side by side.</param>
     public SelfTest(Main game, string folder, string[]? parts = null) => (this.game, this.folder, this.parts) = (game, folder, parts);
     public SelfTest() : this(null!, "") { }
 
@@ -68,6 +68,7 @@ public partial class SelfTest : Node
         if (Wanted("abilities") && Main.HasGameData) await Abilities();
         if (Wanted("starport") && Main.HasGameData) await Trading();
         if (Wanted("radar") && Main.HasGameData) await RadarAndWalls();
+        if (Wanted("palace") && Main.HasGameData) await Palaces();
         GD.Print($"fps {Engine.GetFramesPerSecond()}, tick {game.World.Tick}");
     }
 
@@ -804,6 +805,76 @@ public partial class SelfTest : Node
         await Seconds(0.4);
         Check("without power the map goes dark", me.LowPower && !game.Map.Visible);
     }
+
+    private async Task Palaces()
+    {
+        foreach (House house in House.All)
+        {
+            game.OpponentActive = false;
+            game.Load("M8", fullBase: true, human: house, enemy: house == House.Harkonnen ? House.Atreides : House.Harkonnen, sight: Sight.All);
+            World world = game.World;
+            Player me = world.Players[Scenario.Human], enemy = world.Players[Scenario.Enemy];
+            Building yard = world.Buildings.First(b => b.Owner == me.Id && b.Type.Builds != null);
+            BuildingType Kind(Func<BuildingType, bool> match) => yard.Type.Builds!.First(match);
+            await Seconds(0.3);
+            Check($"{house.Name}: no button without a palace", !game.Tools.ButtonFor(Tool.Strike).Visible);
+            BuildingType plant = Kind(b => b.PowerGenerated > 0), kind = Kind(b => b.Special != null);
+            kind = kind with { Special = kind.Special! with { ChargeTicks = 100 } }; // nobody wants to wait for minutes
+            Building palace = world.AddBuilding(me, kind, Placement.Find(world, kind, yard.Origin, 1, 40)!.Value);
+            for (int i = 0; i < 4; i++) world.AddBuilding(me, plant, Placement.Find(world, plant, yard.Origin, 1, 40)!.Value);
+            await Until(() => World.IsCharged(palace), 10);
+            await Seconds(0.3);
+            Rect2 bar = game.Tools.GetGlobalRect();
+            Check($"{house.Name}: {kind.Special.Name} is ready and its button fits", game.Tools.ButtonFor(Tool.Strike) is { Visible: true, Disabled: false } && GetViewport().GetVisibleRect().Encloses(bar) && !bar.Intersects(game.Overlay.HelpArea));
+            Cell spot = OpenPlace(world, 7);
+            UnitType tank = OriginalTank(world, enemy);
+            var victims = Enumerable.Range(0, 4).Select(i => world.AddUnit(enemy, tank, new(spot.X + i % 2 * 2, spot.Y + i / 2 * 2))).ToList();
+            game.Rig.Distance = 24;
+            game.Rig.LookAtGround(spot.X + 1, spot.Y + 1);
+            await Seconds(0.3);
+            PressKey(Key.P);
+            Vector2 at = game.Camera.UnprojectPosition(game.Heights.OnGround(spot.X + 1.5f, spot.Y + 1.5f));
+            Push(new InputEventMouseMotion { Position = at, GlobalPosition = at });
+            await Seconds(0.3);
+            Shot($"200-{house.Code}-aim");
+            Check($"{house.Name}: P aims it", game.Tool == Tool.Strike && game.ToolHint() != null);
+            Click(MouseButton.Left, at);
+            await Until(() => world.Strikes.Count > 0, 3);
+            Check($"{house.Name}: a click uses it", world.Strikes.Count == 1 && game.Tool == Tool.None && !World.IsCharged(palace));
+            if (kind.Special.Kind == StrikeKind.Missile)
+            {
+                await Seconds(0.3);
+                Check("the missile is drawn", game.StrikeViews.Values.Single().IsShown);
+                Strike strike = world.Strikes[0];
+                game.Rig.LookAtGround(strike.Aim.X / (float)World.CellSize, strike.Aim.Y / (float)World.CellSize);
+                await Until(() => strike.TicksLeft is < 6 and > 0, 20);
+                Shot("201-missile");
+                await Until(() => world.Strikes.Count == 0, 5);
+                await Seconds(0.4);
+                Shot("202-blast");
+                await Seconds(2);
+                Shot("203-fallout");
+                Check("it leaves fallout, drawn on the ground", world.Pools.Count > 0 && game.PoolViews.Values.Any(p => p.IsShown) && game.StrikeViews.Count == 0);
+            }
+            else
+            {
+                bool panic = kind.Special.Kind == StrikeKind.Panic;
+                await Until(() => victims.Any(v => panic ? world.IsPanicked(v) : world.IsMad(v)), 5);
+                await Seconds(1);
+                Shot($"204-{house.Code}-strike");
+                if (panic)
+                {
+                    await Seconds(2);
+                    Shot("205-hawk");
+                }
+                Check($"{house.Name}: it takes hold of them, and that shows", victims.Any(v => world.IsOutOfControl(v) && ViewOf(v).HasMood));
+                await Until(() => panic ? victims.All(v => v.Cell != spot && v.NextCell != null || !world.IsPanicked(v)) : victims.Any(v => v.Health + v.Shield < v.Type.MaxHealth + v.Type.MaxShield), 8);
+                Check($"{house.Name}: " + (panic ? "they run" : "they fight each other"), panic ? victims.Any(v => v.Activity == Activity.Moving) : victims.Any(v => v.Health + v.Shield < v.Type.MaxHealth + v.Type.MaxShield));
+            }
+        }
+    }
+
+    private static UnitType OriginalTank(World world, Player of) => world.Buildings.Where(b => b.Owner == of.Id).SelectMany(b => b.Type.Produces ?? []).First(t => t is { IsFighter: true, MoveClass.Flies: false, OnFoot: false });
 
     private async Task Trading()
     {

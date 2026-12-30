@@ -22,7 +22,7 @@ namespace Emperor.Sim;
 public sealed record ComputerSettings(int ThinkInterval = 25, int Harvesters = 2, int FirstAttackTick = 3000,
     int FirstWave = 6, int WaveGrowth = 2, int MaxWave = 16, int DefendRadius = 10, int NoticeRadius = 7, int Turrets = 2,
     int MaxHarvesters = 5, int Refineries = 2, int Helipads = 2, int RepairVehicles = 1, int Deviators = 3, int RetreatPercent = 35, int Saboteurs = 2, int Bombers = 1, int Engineers = 1,
-    int Scouts = 1, bool AvoidsWorms = true, bool UsesHighGround = true, bool DigsIn = true, bool Trades = true);
+    int Scouts = 1, bool AvoidsWorms = true, bool UsesHighGround = true, bool DigsIn = true, bool Trades = true, bool UsesSuperweapons = true);
 
 /// <summary>
 /// A computer opponent. It only reads the world and issues ordinary commands, so it plays by the same rules as a person.
@@ -56,6 +56,7 @@ public sealed partial class ComputerPlayer
         DoBusiness(world, enemies, orders, reserved);
         Fight(world, enemies, orders);
         Mend(world, orders, reserved);
+        Strike(world, enemies, orders);
         AvoidWorms(world, orders);
         return orders;
     }
@@ -137,6 +138,7 @@ public sealed partial class ComputerPlayer
         if (cost == 0 && own.Count(b => b.Type.IsHelipad) < settings.Helipads &&
             own.Exists(b => b.Type.Produces != null && Enumerable.Range(0, b.Type.ItemCount).Any(i => b.Type.Produces[i].Ammo > 0 && world.LockOn(b, i) == OrderLock.None)))
             cost = Build(t => t.IsHelipad);
+        if (cost == 0 && settings.UsesSuperweapons && !own.Exists(b => b.Type.Special != null)) cost = Build(t => t.Special != null);
         return cost;
     }
 

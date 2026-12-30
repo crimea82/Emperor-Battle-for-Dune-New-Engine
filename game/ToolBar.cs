@@ -3,10 +3,10 @@ using Godot;
 
 namespace Emperor.Game;
 
-/// <summary>What a left click on an own building does.</summary>
-public enum Tool { None, Repair, Sell }
+/// <summary>What a left click does: something to an own building, or aiming the palace's weapon.</summary>
+public enum Tool { None, Repair, Sell, Strike }
 
-/// <summary>The two buttons that switch the mouse to repairing or selling.</summary>
+/// <summary>The buttons that switch the mouse to repairing, selling or aiming.</summary>
 public partial class ToolBar : HBoxContainer
 {
     private readonly Dictionary<Tool, Button> buttons = new();
@@ -17,7 +17,7 @@ public partial class ToolBar : HBoxContainer
     public override void _Ready()
     {
         AddThemeConstantOverride("separation", 6);
-        foreach (var (tool, text) in new[] { (Tool.Repair, "Repair (T)"), (Tool.Sell, "Sell (V)") })
+        foreach (var (tool, text) in new[] { (Tool.Strike, ""), (Tool.Repair, "Repair (T)"), (Tool.Sell, "Sell (V)") })
         {
             var button = new Button { Text = text, ToggleMode = true, FocusMode = FocusModeEnum.None, CustomMinimumSize = new Vector2(100, 34) };
             button.Pressed += () => Game!.Toggle(tool);
@@ -29,8 +29,25 @@ public partial class ToolBar : HBoxContainer
         GrowVertical = GrowDirection.Begin;
     }
 
+    public static string NameOf(Superweapon special) => special.Kind switch
+    {
+        StrikeKind.Missile => "Death Hand",
+        StrikeKind.Panic => "Hawk Strike",
+        _ => "Chaos Lightning",
+    };
+
     public override void _Process(double delta)
     {
         foreach (var (tool, button) in buttons) button.SetPressedNoSignal(Game?.Tool == tool);
+        Button strike = buttons[Tool.Strike];
+        bool visible = Game?.Palace != null;
+        if (strike.Visible != visible)
+        {
+            strike.Visible = visible;
+            Size = Vector2.Zero;
+        }
+        if (Game?.Palace is not { Type.Special: { } special } palace) return;
+        strike.Text = $"{NameOf(special)} (P) " + (World.IsCharged(palace) ? "READY" : $"{100L * palace.Charge / special.ChargeTicks}%");
+        strike.Disabled = !World.IsCharged(palace);
     }
 }

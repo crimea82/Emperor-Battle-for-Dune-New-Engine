@@ -101,6 +101,10 @@ Values come from the original `Rules.txt` wherever it has them. Where it is sile
   map sits, its colours, and that a right click on it sends units there are ours.
 - Walls: price and health are the rules', and so are the pieces they are drawn with. A stretch goes up at once, up to 16 tiles long, each piece paid at the full price; that and that walls
   do not extend the area for building are our choices. Units shoot at walls only when told to. The computer breaks through where there is no other way, but builds none. Shots pass over walls.
+- Palaces: charging times, blast, fallout, the size of the areas and how long panic and madness last are the rules'. They start to charge by themselves, more slowly when power is short.
+  Ours: the Death Hand misses by up to three tiles each way ("accuracy is poor", say the rules' texts, without a number), its path, the time until a strike takes hold, that carryalls are spared,
+  and that units in panic run ten tiles away. The rules also give damage for the hawk and the lightning; it is left out, as the descriptions speak only of panic and chaos.
+  With two palaces, the one that is ready first is used. The computer builds one late, when nothing else is missing, and waits for a target that is worth it.
 - Starport: which units it sells (`Starportable`), prices that change every 1500 ticks by up to 40% either way, the chance of 90% every 1000 ticks that one more comes in, at most
   six per order, and 2500 ticks until the frigate lands are the rules'. Our choices: it sells what belongs to its own house or to none; each kind starts with three and never has more
   than nine in stock; a purchase is paid when it goes into the basket, at that moment's price, and refunded at the same; one order at a time, whichever starport it came from; a carryall is
@@ -122,7 +126,7 @@ Values come from the original `Rules.txt` wherever it has them. Where it is sile
   advanced ones.
 - The harvesting rate, starting escort and starting credits are ours.
 - Deploying and packing up take as long as the original animations (192 frames). Damage carries over in proportion; that is our guess.
-- The yard only offers buildings that do something here: windtrap, barracks, factory, refinery and turrets, hangar and helipad, starport, outpost and walls. No extra refinery pads or palace. Buildings cannot be turned.
+- The yard only offers buildings that do something here: windtrap, barracks, factory, refinery and turrets, hangar and helipad, starport, outpost and walls. No extra refinery pads. Buildings cannot be turned.
 - Low power stops the turrets that the original rules name (`DisableWithLowPower`). That it also halves production speed is our choice.
 - Building and placing: at most 6 tiles from an own building (`MaxBuildingPlacementTileDist`); we measure between footprints.
 - Units occupy one tile whatever their size, so large ones can overlap.
