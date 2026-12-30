@@ -508,7 +508,7 @@ public partial class Main : Node3D
                 double dying = view.Die();
                 if (dying > 0)
                 {
-                    if (view.Model?.Playing == "Shot 1") Fallen = view;
+                    if (view.Model?.Playing is "Shot 1" or "Run Over 1") Fallen = view;
                     // Leaves the live entities and falls over on its own.
                     views.Remove(destroyed.Entity.Id);
                     selection.Remove(destroyed.Entity.Id);
@@ -730,7 +730,7 @@ public partial class Main : Node3D
         if (units.Count == 1)
         {
             Unit u = units[0];
-            text += $"\n{u.Type.Name}" + (u.Level > 0 ? $"  level {u.Level}" : "") + $"  {u.Health}/{u.Type.MaxHealth}" + (u.Type.MaxShield > 0 ? $"  shield {u.Shield}/{u.Type.MaxShield}" : "") + (u.IsDeviated ? $"  deviated, {(u.DeviatedUntil - World.Tick) / OriginalRules.TicksPerSecond + 1} s left" : "") + $"  {u.Activity}" + (u.Type.IsHarvester ? $"  spice {u.Cargo}/{u.Type.SpiceCapacity}" : "") + (u.Type.Ammo > 0 ? $"  shots {u.Ammo}/{u.Type.Ammo}" : "") + (u.Load != null ? $"  carrying {u.Load.Type.Name}" : "") + (u.IsHidden ? "  hidden" : "") + (u.Type.Bomb != null ? "  F: blow up here" : "") +
+            text += $"\n{u.Type.Name}" + (u.Level > 0 ? $"  level {u.Level}" : "") + $"  {u.Health}/{u.Type.MaxHealth}" + (u.Type.MaxShield > 0 ? $"  shield {u.Shield}/{u.Type.MaxShield}" : "") + (u.IsDeviated ? $"  deviated, {(u.DeviatedUntil - World.Tick) / OriginalRules.TicksPerSecond + 1} s left" : "") + $"  {u.Activity}" + (u.Type.IsHarvester ? $"  spice {u.Cargo}/{u.Type.SpiceCapacity}" : "") + (u.Type.Ammo > 0 ? $"  shots {u.Ammo}/{u.Type.Ammo}" : "") + (u.Load != null ? $"  carrying {u.Load.Type.Name}" : "") + (u.IsHidden ? "  hidden" : "") + (World.IsPinned(u) ? "  pinned down" : "") + (u.Type.Bomb != null ? "  F: blow up here" : "") +
                 (Deployable != u ? "" : World.CanDeploy(u) ? "  F: deploy" : "  no room to deploy here");
         }
         else if (SelectedBuilding is { } building)

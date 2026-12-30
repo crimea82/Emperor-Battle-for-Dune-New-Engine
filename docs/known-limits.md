@@ -13,6 +13,9 @@ Values come from the original `Rules.txt` wherever it has them. Where it is sile
   and target, and that `Armour = None, 50, InfRock` means half the damage, is our reading. Shots are not stopped by hills: whoever sees a target, or has a friend
   who does, can hit it. The computer gathers its units on higher
   ground if there is any close by.
+- Infantry: heavy vehicles (`Crushes`) drive over enemy infantry (`Crushable`) instead of around it. Any hit has a chance of one in five (`SuppressionProb`) to
+  pin down those that `CanBeSuppressed`, for 200 ticks. What that does to them is not explained and there is no animation for it: ours move and shoot at half speed.
+  The computer neither hunts infantry with its tanks nor keeps its own out of their way.
 - Sandworms: how often they come, how long the surface worm stays, how far it feels units, its speed, health and bite and how much worms like each unit are
   the rules' values. Our choices, as nothing explains them: a worm comes only if somebody is on the sand, near one of those units, picked by how much worms
   like them; the sign shows for 75 ticks; those that burst out from below bite once, after 70 ticks, and swallow everything worms like within 1.5 tiles

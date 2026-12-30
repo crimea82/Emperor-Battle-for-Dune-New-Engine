@@ -58,8 +58,11 @@ public sealed class OriginalRules(RulesFile rules, Difficulty level = Difficulty
             HidesWhenStill: rules.Flag(name, "StealthedWhenStill") == true, DetectionRange: DetectionOf(name),
             Spared: rules.Flag(name, "ExcludeFromSkirmishLose") == true, SightRange: SightOf(name),
             TastyToWorms: rules.Flag(name, "TastyToWorms") == true, WormAttraction: Whole(name, "WormAttraction"),
-            HeightBonus: rules.Flag(name, "GetsHeightAdvantage") != false);
+            HeightBonus: rules.Flag(name, "GetsHeightAdvantage") != false,
+            Crushes: rules.Flag(name, "Crushes") == true, Crushable: rules.Flag(name, "Crushable") == true, CanBePinned: rules.Flag(name, "CanBeSuppressed") == true);
     }
+
+    public InfantryRules Infantry() => new(Whole("General", "SuppressionProb"), Whole("General", "SuppressionDelay"));
 
     /// <summary>
     /// Every kind of infantry has "Armour = None, 50, InfRock" or the like: only half of the damage gets through there. The rules give it for each,

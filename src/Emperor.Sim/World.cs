@@ -53,6 +53,7 @@ public sealed partial class World
     {
         Map = map;
         occupant = new int[map.CellCount];
+        soft = new int[map.CellCount];
         pathfinder = new Pathfinder(map);
     }
 
@@ -292,8 +293,8 @@ public sealed partial class World
 
     private void Think(Unit unit)
     {
-        if (unit.Reload > 0) unit.Reload--;
-        if (unit.SecondReload > 0) unit.SecondReload--;
+        if (unit.Reload > 0 && !LosesThisTick(unit)) unit.Reload--;
+        if (unit.SecondReload > 0 && !LosesThisTick(unit)) unit.SecondReload--;
         if (unit is { AttackTarget: 0, NextCell: { } ahead, Type.Weapon.TurnRate: > 0 and var rate })
             unit.Bearing = Bearings.Turn(unit.Bearing, Bearings.Of(ahead.X - unit.Cell.X, ahead.Y - unit.Cell.Y), rate);
         if (unit.Activity == Activity.Attacking)
@@ -446,6 +447,7 @@ public sealed partial class World
     {
         if (unit.NextCell == null && !TryStartStep(unit)) return;
         int budget = unit.Type.Speed * 100 / TerrainRules.Cost(Map.TerrainAt(unit.NextCell!.Value), unit.Type.MoveClass);
+        if (LosesThisTick(unit)) return;
         unit.Progress += Math.Max(1, budget);
         while (unit.NextCell is { } next && unit.Progress >= unit.StepLength)
         {
@@ -476,6 +478,7 @@ public sealed partial class World
         unit.PathIndex++;
         unit.BlockedTicks = 0;
         unit.NextCell = next;
+        RunOver(unit, next);
         Occupy(unit, next);
         return true;
     }
@@ -772,6 +775,7 @@ public sealed partial class World
             }
             target.Health = Math.Max(target is Worm ? 1 : 0, target.Health - (damage - absorbed)); // a worm goes away before it dies
             if (target.Health == 0) Credit(attacker, target);
+            else if (target is Unit hurt) Pin(hurt, damage);
             if (target is Unit { Type.IsHarvester: true } harvester) harvester.ThreatenedUntil = Tick + ThreatTicks;
         }
         if (hits.Count == 0) return;
@@ -865,7 +869,7 @@ public sealed partial class World
     }
 
     private bool IsOccupiedByOther(Unit unit, Cell c) =>
-        unit.Type.MoveClass != MoveClass.Air && OccupantAt(c) is var id && id != 0 && id != unit.Id;
+        unit.Type.MoveClass != MoveClass.Air && OccupantAt(c) is var id && id != 0 && id != unit.Id && !CanRunOver(unit, c);
 
     /// <summary>Aircraft can share a tile, but should not end up inside each other.</summary>
     private bool IsCrowded(Unit unit, Cell c) => unit.Type.MoveClass.Flies &&
@@ -909,12 +913,15 @@ public sealed partial class World
 
     private void Occupy(Unit unit, Cell c)
     {
-        if (unit.Type.MoveClass != MoveClass.Air) occupant[Map.Index(c)] = unit.Id;
+        if (unit.Type.MoveClass == MoveClass.Air) return;
+        occupant[Map.Index(c)] = unit.Id;
+        soft[Map.Index(c)] = unit.Type.Crushable ? unit.Owner + 1 : 0;
     }
 
     private void Vacate(Unit unit, Cell c)
     {
-        if (unit.Type.MoveClass != MoveClass.Air) occupant[Map.Index(c)] = 0;
+        if (unit.Type.MoveClass == MoveClass.Air || occupant[Map.Index(c)] != unit.Id) return; // whoever ran him over is there already
+        occupant[Map.Index(c)] = soft[Map.Index(c)] = 0;
     }
 
     private static IEnumerable<Cell> Footprint(BuildingType t, Cell origin)
@@ -983,7 +990,7 @@ public sealed partial class World
         void AddUnit(Unit u)
         {
             Add(u.Id); Add(u.Owner); Add((long)u.Activity); Add(u.Cargo); Add(u.Progress);
-            Add(u.Home); Add(u.Experience); Add(u.Level); Add(u.DeviatedUntil); Add(u.Health); Add(u.Shield); Add(u.Reload); Add(u.SecondReload); Add(u.Bearing); Add(u.AttackTarget); Add(u.Pursue ? 1 : 0);
+            Add(u.Home); Add(u.Experience); Add(u.Level); Add(u.DeviatedUntil); Add(u.PinnedUntil); Add(u.Health); Add(u.Shield); Add(u.Reload); Add(u.SecondReload); Add(u.Bearing); Add(u.AttackTarget); Add(u.Pursue ? 1 : 0);
             Add(u.Upgraded ? 1 : 0); Add(u.Ammo); Add(u.Helipad); Add(u.ResumeTarget);
             Add(u.BlockedTicks); Add(u.RetryIn); Add(u.AutoHarvest ? 1 : 0);
             AddCell(u.Cell); AddCell(u.NextCell); AddCell(u.Target);

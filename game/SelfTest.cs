@@ -17,7 +17,7 @@ public partial class SelfTest : Node
     private readonly string[]? parts;
     private int checks;
 
-    /// <param name="parts">Which to run: builtin, original, construction, aircraft, carryalls, mending, damage, shots, sound, houses, shields, deviator, promotions, saboteur, eye, stealth, sight, worms, saving, screen. All when left out; separate runs can go side by side.</param>
+    /// <param name="parts">Which to run: builtin, original, construction, aircraft, carryalls, mending, damage, shots, sound, houses, shields, deviator, promotions, saboteur, eye, stealth, sight, worms, saving, infantry, screen. All when left out; separate runs can go side by side.</param>
     public SelfTest(Main game, string folder, string[]? parts = null) => (this.game, this.folder, this.parts) = (game, folder, parts);
     public SelfTest() : this(null!, "") { }
 
@@ -63,6 +63,7 @@ public partial class SelfTest : Node
         if (Wanted("sight") && Main.HasGameData) await Sights();
         if (Wanted("worms") && Main.HasGameData) await Sandworms();
         if (Wanted("saving") && Main.HasGameData) await Saving();
+        if (Wanted("infantry") && Main.HasGameData) await OnFoot();
         GD.Print($"fps {Engine.GetFramesPerSecond()}, tick {game.World.Tick}");
     }
 
@@ -677,6 +678,40 @@ public partial class SelfTest : Node
     }
 
     /// <summary>Our own hidden units shimmer, the enemy's are gone until somebody finds them.</summary>
+    /// <summary>An open place, that far in each direction, near the middle of the map.</summary>
+    private static Cell OpenPlace(World world, int radius) => Placement.Around(new(world.Map.Width / 2, world.Map.Height / 2), 60).First(c =>
+        Enumerable.Range(-radius, 2 * radius + 1).All(x => Enumerable.Range(-radius, 2 * radius + 1).All(y => new Cell(c.X + x, c.Y + y) is var n && world.Map.CanPass(n, MoveClass.Vehicle) && world.OccupantAt(n) == 0 && world.Map.BuildingAt(n) == 0)));
+
+    private async Task OnFoot()
+    {
+        game.OpponentActive = false;
+        game.Load("M8", fullBase: true, human: House.Harkonnen, enemy: House.Atreides);
+        World world = game.World;
+        Player me = world.Players[Scenario.Human], enemy = world.Players[Scenario.Enemy];
+        UnitType Mine(string name) => me.Yard!.Builds!.SelectMany(b => b.Produces ?? []).First(u => u.Name == name);
+        UnitType Theirs(string name) => enemy.Yard!.Builds!.SelectMany(b => b.Produces ?? []).First(u => u.Name == name);
+        Check("the rules' values", world.Infantry == new InfantryRules(5, 200) && Mine("HKAssault").Crushes && Theirs("ATInfantry") is { Crushable: true, CanBePinned: true, Crushes: false } && !Theirs("ATKindjal").CanBePinned);
+        Cell middle = OpenPlace(world, 6);
+        game.Rig.Distance = 16;
+        game.Rig.LookAtGround(middle.X, middle.Y);
+        Unit tank = world.AddUnit(me, Mine("HKAssault") with { Weapon = null, Second = null }, new(middle.X - 4, middle.Y));
+        Unit man = world.AddUnit(enemy, Theirs("ATInfantry") with { Weapon = null }, middle);
+        await Seconds(0.4);
+        game.Issue(new MoveCommand(me.Id, tank.Id, new(middle.X + 4, middle.Y)));
+        await Until(() => !world.Units.Contains(man), 10);
+        await Seconds(0.2);
+        Shot("170-run-over");
+        Check("a tank runs over a soldier", man.Crushed && game.Fallen?.Model is { Playing: "Run Over 1" });
+        await Until(() => tank.Activity == Activity.Idle, 10);
+        Check("and drives on", tank.Cell == new Cell(middle.X + 4, middle.Y));
+        Unit under = world.AddUnit(enemy, Theirs("ATInfantry") with { Weapon = null, MaxHealth = 100000 }, middle);
+        world.AddUnit(me, Mine("HKLightInf"), new(middle.X - 3, middle.Y));
+        await Until(() => world.IsPinned(under), 20);
+        await Seconds(0.2);
+        Shot("171-pinned");
+        Check("fire pins him down", world.IsPinned(under));
+    }
+
     private async Task Saving()
     {
         // Left from an earlier run; the folder is the test's own.

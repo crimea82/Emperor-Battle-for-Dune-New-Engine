@@ -459,7 +459,7 @@ public partial class EntityView : Node3D
         ShowStealth(0, dying: true);
         if (Model == null) return 0;
         ring.Visible = false;
-        string animation = Entity is Unit { Type.Bomb: null } && Model.Has("Shot 1") ? "Shot 1" : "Explode";
+        string animation = Entity is Unit { Crushed: true } && Model.Has("Run Over 1") ? "Run Over 1" : Entity is Unit { Type.Bomb: null } && Model.Has("Shot 1") ? "Shot 1" : "Explode";
         if (Entity is Building building)
         {
             if (models!.For(building.Type.Name, building.Owner, "H3") is not { } ruin) return 0;

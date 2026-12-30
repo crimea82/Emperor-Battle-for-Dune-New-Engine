@@ -97,6 +97,11 @@ public partial class Overlay : Control
                 DrawRect(new Rect2(corner + new Vector2(-1, 5), new Vector2(width + 2, 5)), Colors.Black);
                 DrawRect(new Rect2(corner + new Vector2(0, 6), new Vector2(width * left, 3)), new Color(0.85f, 0.4f, 1f));
             }
+            if (view.Entity is Unit man && Game.World.IsPinned(man)) // an arrow pointing down
+            {
+                Vector2 tip = corner + new Vector2(width + 8, 8);
+                DrawColoredPolygon([tip, tip + new Vector2(-5, -8), tip + new Vector2(5, -8)], Colors.Gold);
+            }
             if (view.Entity is Building { Repairing: true } || patients.Contains(view.Entity.Id)) // a green cross that blinks
             {
                 Vector2 middle = corner + new Vector2(width + 14, 2);
