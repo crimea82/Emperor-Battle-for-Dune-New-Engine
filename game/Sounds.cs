@@ -201,12 +201,17 @@ public partial class Sounds : Node
     public bool Held { get; set; }
     public bool IsSpeaking => speaker.Playing || speech.Count > 0;
 
+    /// <summary>Whether the last call of Speak gave up those who were still waiting.</summary>
+    public bool Dropped { get; private set; }
+
     /// <summary>Says these recordings one after the other, after whatever is being said.</summary>
     /// <returns>Seconds until the last one ends, or 0 if there is nothing to hear.</returns>
     public double Speak(IReadOnlyList<string> recordings)
     {
+        Dropped = false;
         if (!EffectsOn) return 0;
-        if (speech.Sum(s => s.GetLength()) > MostSpeech) speech.Clear();
+        Dropped = speech.Sum(s => s.GetLength()) > MostSpeech;
+        if (Dropped) speech.Clear();
         bool any = false;
         foreach (string name in recordings)
         {

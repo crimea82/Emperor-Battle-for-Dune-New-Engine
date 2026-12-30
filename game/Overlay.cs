@@ -39,7 +39,7 @@ public partial class Overlay : Control
                     "F: deploy, set up a gun, dive or blow up, see the text above   Yard: right click moves it\n" +
                     "Advanced carryall: right click a unit, then where to set it down   Repair vehicle: right click a vehicle\n" +
                     "WASD, arrows or edge: pan   Wheel: zoom   Q/E or middle drag: turn   Space: pause   +/-: speed   M: music   N: sound   J: last attack\n" +
-                    "F5: quick save   F9: quick load   R: restart   Esc: menu   F11: full screen   F1: hide or show this";
+                    "F5: quick save   F9: quick load   R: restart   Esc: menu   F11: full screen   F1: hide or show this   F2: subtitles";
         help.AddThemeFontSizeOverride("font_size", 13);
         help.SetAnchorsAndOffsetsPreset(LayoutPreset.BottomLeft, LayoutPresetMode.Minsize, 10);
         help.GrowVertical = GrowDirection.Begin;

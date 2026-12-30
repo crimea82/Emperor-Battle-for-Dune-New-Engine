@@ -65,7 +65,7 @@ current user only and adds a start menu entry and an uninstaller. It is not sign
 To build it you need `makensis` (`sudo apt install nsis`) and, from the same Godot release, `Godot_v4.8-stable_mono_export_templates.tpz`: a zip file whose
 `templates/version.txt` and `templates/windows_release_x86_64*.exe` go to `~/.local/share/godot/export_templates/4.8.stable.mono/`.
 
-It starts in full screen, where the mouse stays inside so that the map scrolls at every edge. F11 or Alt+Enter switches to a window and back, F1 hides the list of keys,
+It starts in full screen, where the mouse stays inside so that the map scrolls at every edge. F11 or Alt+Enter switches to a window and back, F1 shows or hides the list of keys, F2 the subtitles,
 Esc opens the menu with the way out. From 900 pixels of height on, text and buttons grow with the window.
 
 The installed game looks for the original files in `gamedata\extracted` next to `EmperorEngine.exe`, by default in

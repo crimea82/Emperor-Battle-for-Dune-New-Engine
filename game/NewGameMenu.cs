@@ -27,6 +27,8 @@ public partial class NewGameMenu : CenterContainer
     public Button Start { get; } = new() { Text = "Start", CustomMinimumSize = new Vector2(0, 40) };
     public Button Campaign { get; } = new() { Text = "Campaign", CustomMinimumSize = new Vector2(0, 40) };
     public CheckBox FullScreen { get; } = new() { Text = "Full screen (F11)", FocusMode = FocusModeEnum.None };
+    public CheckBox Keys { get; } = new() { Text = "List of keys (F1)", FocusMode = FocusModeEnum.None };
+    public CheckBox Subtitles { get; } = new() { Text = "Subtitles (F2)", FocusMode = FocusModeEnum.None };
     public Button Leave { get; } = new() { Text = "Quit", CustomMinimumSize = new Vector2(0, 40) };
     private HBoxContainer extras = null!;
     private GridContainer more = null!;
@@ -104,6 +106,8 @@ public partial class NewGameMenu : CenterContainer
         old.AddChild(Saved);
         old.AddChild(LoadIt);
         FullScreen.Pressed += () => Game!.Screen.Toggle();
+        Keys.Pressed += () => Game!.Screen.ToggleHelp();
+        Subtitles.Pressed += () => Game!.Screen.ToggleSubtitles();
         Leave.Pressed += () => GetTree().Quit();
         title.AddThemeFontSizeOverride("font_size", 26);
         var column = new VBoxContainer();
@@ -120,7 +124,7 @@ public partial class NewGameMenu : CenterContainer
             return row;
         }
         extras = Beside(Worms, FullBase, Allied);
-        foreach (Control c in new Control[] { title, grid, others, more, extras, Beside(Start, Campaign), Keep, old, FullScreen, Beside(cancel, Leave) }) column.AddChild(c);
+        foreach (Control c in new Control[] { title, grid, others, more, extras, Beside(Start, Campaign), Keep, old, Beside(FullScreen, Keys, Subtitles), Beside(cancel, Leave) }) column.AddChild(c);
         var margin = new MarginContainer();
         foreach (string side in new[] { "left", "right", "top", "bottom" }) margin.AddThemeConstantOverride("margin_" + side, 20);
         margin.AddChild(column);
@@ -133,7 +137,11 @@ public partial class NewGameMenu : CenterContainer
 
     public override void _Process(double delta)
     {
-        if (Visible) FullScreen.SetPressedNoSignal(Game!.Screen.Full); // F11 works here too
+        if (!Visible) return;
+        // The keys work here too.
+        FullScreen.SetPressedNoSignal(Game!.Screen.Full);
+        Keys.SetPressedNoSignal(Game.Screen.ShowsHelp);
+        Subtitles.SetPressedNoSignal(Game.Screen.Subtitles);
     }
 
     /// <summary>Opens with the choices of the running game. Without original files there is nothing to choose.</summary>

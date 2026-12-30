@@ -14,18 +14,25 @@ public partial class ScreenMode : Node
     public bool Remember { get; init; } = true;
     public bool Full { get; private set; }
     /// <summary>Whether the list of keys is shown.</summary>
-    public bool ShowsHelp { get; private set; } = true;
+    public bool ShowsHelp { get; private set; }
+    /// <summary>Whether messages that are spoken are written too.</summary>
+    public bool Subtitles { get; private set; }
 
     public override void _Ready()
     {
         GetWindow().SizeChanged += Scale;
         GetWindow().MinSize = new Vector2I(960, 600);
+        ShowsHelp = !Remember; // hidden until asked for, but the self-test checks that there is room for it
         var saved = new ConfigFile();
         bool full = OS.HasFeature("template");
         if (saved.Load(Settings) == Error.Ok)
         {
             full = saved.GetValue("screen", "full", full).AsBool();
-            if (Remember) ShowsHelp = saved.GetValue("screen", "help", true).AsBool();
+            if (Remember)
+            {
+                ShowsHelp = saved.GetValue("screen", "help", ShowsHelp).AsBool();
+                Subtitles = saved.GetValue("screen", "subtitles", Subtitles).AsBool();
+            }
         }
         Set(Wanted ?? full);
         Scale();
@@ -41,6 +48,12 @@ public partial class ScreenMode : Node
     {
         ShowsHelp = !ShowsHelp;
         Keep("help", ShowsHelp);
+    }
+
+    public void ToggleSubtitles()
+    {
+        Subtitles = !Subtitles;
+        Keep("subtitles", Subtitles);
     }
 
     private void Keep(string key, bool value)

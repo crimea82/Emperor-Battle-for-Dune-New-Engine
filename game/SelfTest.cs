@@ -916,6 +916,17 @@ public partial class SelfTest : Node
         {
             int number = Enumerable.Range(0, screen.Texts.Messages.Count).First(n => screen.Texts.Messages[n] == game.Mission.Messages[0]);
             Check($"and is heard ({string.Join(' ', screen.Texts.SpokenMessage(number))})", Said(screen.Texts.SpokenMessage(number)) && game.Sounds!.IsSpeaking);
+            Check("but not written", game.Mission.Written.Count == 0);
+            PressKey(Key.F2);
+            await Seconds(0.2);
+            Shot("233a-subtitles");
+            Check("F2 writes it too", game.Mission.Written.Count > 0 && game.Mission.Written.Count == game.Mission.Messages.Count);
+            PressKey(Key.F2);
+            await Seconds(0.2);
+            Check("F2 takes the subtitles away again, not the voice", game.Mission.Written.Count == 0 && game.Mission.Messages.Count > 0 && game.Sounds!.IsSpeaking);
+            game.Mission.Say("Nobody says this.");
+            await Seconds(0.2);
+            Check("what nobody says is still written", game.Mission.Written.SequenceEqual(["Nobody says this."]));
             PressKey(Key.Space);
             await Seconds(0.3);
             Check("a pause holds the voice", game.Sounds!.Held);
