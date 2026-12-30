@@ -79,7 +79,14 @@ public partial class SelfTest : Node
     {
         await Seconds(1);
         Shot("1-start");
-        Check("the help text is on screen", GetViewport().GetVisibleRect().Encloses(game.Overlay.HelpArea));
+        Check("the help text is on screen", game.Overlay.HelpShown && GetViewport().GetVisibleRect().Encloses(game.Overlay.HelpArea));
+        PressKey(Key.F1);
+        await Seconds(0.2);
+        Shot("1a-no-help");
+        Check("F1 hides it", !game.Overlay.HelpShown);
+        PressKey(Key.F1);
+        await Seconds(0.2);
+        Check("and shows it again", game.Overlay.HelpShown);
 
         await Production();
 
@@ -888,6 +895,9 @@ public partial class SelfTest : Node
         await Seconds(0.4);
         Shot("231-start");
         Check("it begins with a landing", screen.Campaign!.State.Phase == 0 && screen.Offers.Count == 1 && screen.Chosen?.Start.Map == "U1" && screen.Story.Text.Length > 50);
+        bool voices = game.Sounds != null && File.Exists(Path.Combine(Main.GameData, "SOUND", "DIALOG2.BAG")) && File.Exists(Path.Combine(Main.GameData, "SOUND", "sounds.txt"));
+        bool Said(IReadOnlyList<string> parts) => parts.Count > 0 && parts.All(p => game.Sounds!.Played.ContainsKey(p));
+        if (voices) Check($"the briefing is spoken ({string.Join(' ', screen.Briefing)})", Said(screen.Briefing) && game.Sounds!.IsSpeaking);
         Check("the screen fits", GetViewport().GetVisibleRect().Encloses(screen.Leave.GetGlobalRect()) && GetViewport().GetVisibleRect().Encloses(screen.Arrakis.GetGlobalRect()));
 
         Click(MouseButton.Left, screen.Attack.GetGlobalRect().GetCenter());
@@ -902,6 +912,17 @@ public partial class SelfTest : Node
         game.Speed = 1;
         Shot("233-message");
         Check("somebody speaks", game.Mission.Messages.Count > 0);
+        if (voices)
+        {
+            int number = Enumerable.Range(0, screen.Texts.Messages.Count).First(n => screen.Texts.Messages[n] == game.Mission.Messages[0]);
+            Check($"and is heard ({string.Join(' ', screen.Texts.SpokenMessage(number))})", Said(screen.Texts.SpokenMessage(number)) && game.Sounds!.IsSpeaking);
+            PressKey(Key.Space);
+            await Seconds(0.3);
+            Check("a pause holds the voice", game.Sounds!.Held);
+            PressKey(Key.Space);
+            await Seconds(0.5);
+            Check("which then goes on", !game.Sounds.Held && game.Sounds.IsSpeaking);
+        }
 
         PressKey(Key.F5);
         await Seconds(0.2);
@@ -922,6 +943,7 @@ public partial class SelfTest : Node
         await Seconds(0.2);
         Shot("235-chosen");
         Check("a click on the map chooses one", screen.Chosen == other);
+        if (voices) Check($"its briefing is spoken ({string.Join(' ', screen.Briefing)})", Said(screen.Briefing));
         Click(MouseButton.Left, screen.Attack.GetGlobalRect().GetCenter());
         await Until(() => !screen.Visible && game.World.Tick > 5, 30);
         world = game.World;
@@ -949,6 +971,7 @@ public partial class SelfTest : Node
         PressKey(Key.Escape);
         await Seconds(0.2);
         Check("Esc closes the screen", !screen.Visible);
+        if (voices) Check("and nobody goes on talking", !game.Sounds!.IsSpeaking);
         game.Load("M8");
         await Seconds(0.3);
         SavedGame.Folder = folder;

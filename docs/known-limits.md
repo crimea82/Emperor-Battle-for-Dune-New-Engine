@@ -26,9 +26,11 @@ Values come from the original `Rules.txt` wherever it has them. Where it is sile
   friends that help in the mission that follows. The Harkonnen choose a side in their civil war. Lost missions between the phases can be tried again.
 - Battles in the campaign: whoever holds the territory has a base, the other a construction vehicle, and an attacked enemy waits six minutes before the first attack. Each neighbouring territory, up to three, sends a small group
   of reserves, one every three minutes. The homeworld attacks have no spice in reach, so the player gets a yard and 5000 credits there.
-- Mission scripts: nearly all of the 162 functions work. Not done: freezing the game and turning the camera in cut scenes, hints on units, sounds, nuclear strikes, crates other than money and units, and which way buildings face. No table was
-  found that links messages to the recorded voices, so they are only shown. Units that follow a script leave unarmed buildings alone until told to attack. The tutorial is left out. Nobody has played all of the missions here
+- Mission scripts: nearly all of the 162 functions work. Not done: freezing the game and turning the camera in cut scenes, hints on units, sounds, nuclear strikes, crates other than money and units, and which way buildings face. Units that follow a script leave unarmed buildings alone until told to attack. The tutorial is left out. Nobody has played all of the missions here
   yet: a tool runs each for some minutes, and that shows no more than that they work, not that each can be won.
+- Voices in the campaign: which recording belongs to which text is in the original's `sounds.txt`; about 95% of the texts have one, the rest is only shown. Ours: messages
+  wait for each other and for the announcer, whose news is dropped after 5 seconds of waiting; waiting messages are dropped when more than a minute of speech has piled up, as at high speed;
+  a pause holds them; the debriefing comes before the next briefing, and choosing another mission interrupts it. N silences them with the other sounds.
 - Sandworms: how often they come, how long the surface worm stays, how far it feels units, its speed, health and bite and how much worms like each unit are
   the rules' values. Our choices, as nothing explains them: a worm comes only if somebody is on the sand, near one of those units, picked by how much worms
   like them; the sign shows for 75 ticks; those that burst out from below bite once, after 70 ticks, and swallow everything worms like within 1.5 tiles

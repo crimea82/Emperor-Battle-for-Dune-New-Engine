@@ -49,12 +49,13 @@ public partial class MissionPanel : Control
         clock.Visible = frame.Visible = false;
     }
 
-    public void Say(string text)
+    /// <param name="spoken">Seconds until it has been said, if somebody does.</param>
+    public void Say(string text, double spoken = 0)
     {
         var label = new Label { Text = text, AutowrapMode = TextServer.AutowrapMode.WordSmart, CustomMinimumSize = new Vector2(560, 0), HorizontalAlignment = HorizontalAlignment.Center, MouseFilter = MouseFilterEnum.Ignore };
         label.AddThemeStyleboxOverride("normal", new StyleBoxFlat { BgColor = new Color(0.08f, 0.06f, 0.05f, 0.78f), ContentMarginLeft = 12, ContentMarginRight = 12, ContentMarginTop = 6, ContentMarginBottom = 6 });
         messages.AddChild(label);
-        shown.Enqueue((label, now + 5 + text.Length / 14.0)); // time to read it
+        shown.Enqueue((label, now + Math.Max(5 + text.Length / 14.0, spoken + 1))); // time to read it
         while (shown.Count > Most) shown.Dequeue().Label.QueueFree();
     }
 

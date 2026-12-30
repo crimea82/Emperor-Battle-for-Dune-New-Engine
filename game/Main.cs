@@ -359,6 +359,13 @@ public partial class Main : Node3D
         Begin(fresh, fresh.Create(), new Recording());
     }
 
+    /// <summary>Null without the original's sound files.</summary>
+    public Sounds? OpenSounds()
+    {
+        if (sounds == null && Emperor.Game.Sounds.Available(GameData)) AddChild(sounds = new Sounds(GameData) { Listener = () => (rig.Position, rig.Distance) });
+        return sounds;
+    }
+
     private void Begin(GameSetup setup, GameSetup.Game begun, Recording recording)
     {
         (this.setup, this.recording) = (setup, recording);
@@ -403,11 +410,7 @@ public partial class Main : Node3D
         else
         {
             if (ModelLibrary.Available(GameData)) models ??= new ModelLibrary(GameData);
-            if (sounds == null && Emperor.Game.Sounds.Available(GameData))
-            {
-                AddChild(sounds = new Sounds(GameData) { Listener = () => (rig.Position, rig.Distance) });
-            }
-            sounds?.PlayFor(Houses[Scenario.Human]);
+            OpenSounds()?.PlayFor(Houses[Scenario.Human]);
             if (models != null && sounds != null) models.Cued = (at, name) => Noise(name, at);
             OriginalSkirmish game = begun.Match!;
             WormRules = game.Worms;
@@ -473,6 +476,7 @@ public partial class Main : Node3D
         FinishLoading();
         noticeLeft -= delta;
         bool halted = Paused || InMenu || IsLoading;
+        if (sounds != null) sounds.Held = halted && !Campaign.Visible; // briefings are heard while the game stands still
         if (!halted)
         {
             pending = Math.Min(pending + delta * Speed, MaxTicksPerFrame * TickSeconds);
@@ -717,7 +721,7 @@ public partial class Main : Node3D
         {
             if (e is MissionMessage message && Playing != null)
             {
-                if (MissionTexts.Of(Campaign.Texts.Messages, message.Text) is { } text) Mission.Say(text);
+                if (MissionTexts.Of(Campaign.Texts.Messages, message.Text) is { } text) Mission.Say(text, sounds?.Speak(Campaign.Texts.SpokenMessage(message.Text)) ?? 0);
             }
             else if (e is MissionClock clock) Mission.SetClock(clock.Seconds);
             else if (e is MissionAlert alert) Map.ShowAlert(PlaceOf(alert.At));
@@ -1103,6 +1107,11 @@ public partial class Main : Node3D
         if (e is InputEventKey { Pressed: true, Echo: false } f && (f.Keycode == Key.F11 || (f.Keycode == Key.Enter && f.AltPressed)))
         {
             Screen.Toggle();
+            return;
+        }
+        if (e is InputEventKey { Pressed: true, Echo: false, Keycode: Key.F1 })
+        {
+            Screen.ToggleHelp();
             return;
         }
         if (IsLoading) return;

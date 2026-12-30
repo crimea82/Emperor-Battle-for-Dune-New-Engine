@@ -12,14 +12,18 @@ public partial class Sounds : Node
     private const float MusicVolume = 0.35f; // next to the volume in the script; our own choice, like all the timing below
     private const double RepeatAfter = 8, RepeatWarningAfter = 30;
     private const int MostWaiting = 2;
+    private const double Stale = 5; // seconds after which an announcement is no longer news
+    private const double MostSpeech = 60; // seconds of speech that may wait; the texts are gone by then
 
     private readonly SoundArchive effects, talk;
-    private readonly List<SoundArchive> music = new();
+    private readonly List<SoundArchive> music = new(), voices = new(); // one for each house
     private readonly Dictionary<string, SoundEvent> events, announcements;
     private readonly Dictionary<string, AudioStreamWav> streams = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<(Node Player, string Event)> playing = new();
-    private readonly AudioStreamPlayer reply = new(), announcer = new(), band = new();
-    private readonly Queue<string> waiting = new();
+    private readonly AudioStreamPlayer reply = new(), announcer = new(), band = new(), speaker = new();
+    private readonly Queue<(string Name, double At)> waiting = new();
+    private readonly Queue<AudioStream> speech = new();
+    private double resumed; // when the speaker went on after a pause
     private readonly Dictionary<string, double> lastSaid = new();
     private readonly Dictionary<string, SoundEvent> pieces;
     private List<SoundEvent> tracks = new();
@@ -43,6 +47,7 @@ public partial class Sounds : Node
         effects = new SoundArchive(File.OpenRead(Path.Combine(folder, "AUDIO.BAG")));
         talk = new SoundArchive(File.OpenRead(Path.Combine(folder, "DIALOG.BAG")));
         foreach (string file in Directory.GetFiles(folder, "MUSIC*.BAG").Order(StringComparer.Ordinal)) music.Add(new SoundArchive(File.OpenRead(file)));
+        foreach (string file in Directory.GetFiles(folder, "DIALOG?.BAG").Where(f => char.IsAsciiDigit(Path.GetFileNameWithoutExtension(f)[^1])).Order(StringComparer.Ordinal)) voices.Add(new SoundArchive(File.OpenRead(file)));
         Dictionary<string, SoundEvent> Script(string part, string file) =>
             Directory.Exists(Path.Combine(folder, part)) ? SoundScript.Load(Path.Combine(folder, part), file) : new(StringComparer.OrdinalIgnoreCase);
         events = Script("Sfx", "Sfx.txt");
@@ -54,6 +59,7 @@ public partial class Sounds : Node
         AddChild(reply);
         AddChild(announcer);
         AddChild(band);
+        AddChild(speaker);
     }
 
     /// <summary>Voices and music of this house.</summary>
@@ -77,7 +83,7 @@ public partial class Sounds : Node
     {
         effects.Dispose();
         talk.Dispose();
-        foreach (SoundArchive m in music) m.Dispose();
+        foreach (SoundArchive m in music.Concat(voices)) m.Dispose();
     }
 
     public override void _Process(double delta)
@@ -89,7 +95,16 @@ public partial class Sounds : Node
             if (done) p.Player.QueueFree();
             return done;
         });
-        if (!announcer.Playing && waiting.TryDequeue(out string? next)) Start(announcer, Stream(talk, announcements[next].Data!), announcements[next].Number("Volume", 100) / 100f);
+        speaker.StreamPaused = Held;
+        if (Held) resumed = now + 0.2; // it takes a moment until it counts as playing again
+        // Only one of the two speaks at a time; the announcer is shorter and goes first.
+        bool speaking = !Held && (speaker.Playing || now < resumed);
+        if (!announcer.Playing && !speaking)
+        {
+            while (waiting.TryPeek(out var old) && now - old.At > Stale) waiting.Dequeue();
+            if (waiting.TryDequeue(out var next)) Start(announcer, Stream(talk, announcements[next.Name].Data!), announcements[next.Name].Number("Volume", 100) / 100f);
+            else if (!Held && speech.TryDequeue(out AudioStream? line)) Start(speaker, line, 1);
+        }
         if (MusicOn && !band.Playing && tracks.Count > 0) NextTrack();
     }
 
@@ -108,6 +123,7 @@ public partial class Sounds : Node
         waiting.Clear();
         reply.Stop();
         announcer.Stop();
+        Hush();
     }
 
     private void NextTrack()
@@ -177,12 +193,48 @@ public partial class Sounds : Node
         if (lastSaid.TryGetValue(name, out double last) && now - last < (warning ? RepeatWarningAfter : RepeatAfter)) return;
         if (waiting.Count >= MostWaiting) return;
         lastSaid[name] = now;
-        waiting.Enqueue(name);
+        waiting.Enqueue((name, now));
         Count(name);
+    }
+
+    /// <summary>While the game is paused, those who speak in a mission wait too.</summary>
+    public bool Held { get; set; }
+    public bool IsSpeaking => speaker.Playing || speech.Count > 0;
+
+    /// <summary>Says these recordings one after the other, after whatever is being said.</summary>
+    /// <returns>Seconds until the last one ends, or 0 if there is nothing to hear.</returns>
+    public double Speak(IReadOnlyList<string> recordings)
+    {
+        if (!EffectsOn) return 0;
+        if (speech.Sum(s => s.GetLength()) > MostSpeech) speech.Clear();
+        bool any = false;
+        foreach (string name in recordings)
+        {
+            if (Recording(name) is not { } stream) continue;
+            speech.Enqueue(stream);
+            Count(name);
+            any = true;
+        }
+        if (!any) return 0;
+        return speech.Sum(s => s.GetLength()) + (speaker.Playing ? Math.Max(0, speaker.Stream.GetLength() - speaker.GetPlaybackPosition()) : 0);
+    }
+
+    public void Hush()
+    {
+        speech.Clear();
+        speaker.Stop();
+    }
+
+    private AudioStream? Recording(string name)
+    {
+        if (voices.Prepend(talk).FirstOrDefault(v => v.Entries.ContainsKey(name)) is not { } archive) return null;
+        SoundEntry entry = archive.Entries[name];
+        return entry.IsMp3 ? new AudioStreamMP3 { Data = archive.Raw(entry) } : Decode(archive, entry);
     }
 
     public void Quiet()
     {
+        Hush();
         waiting.Clear();
         lastSaid.Clear();
     }
@@ -200,13 +252,18 @@ public partial class Sounds : Node
     private AudioStreamWav? Stream(SoundArchive archive, string name)
     {
         if (streams.TryGetValue(name, out var known)) return known;
-        if (!archive.Entries.TryGetValue(name, out var entry)) return null;
+        if (!archive.Entries.TryGetValue(name, out var entry) || Decode(archive, entry) is not { } stream) return null;
+        return streams[name] = stream;
+    }
+
+    private static AudioStreamWav? Decode(SoundArchive archive, SoundEntry entry)
+    {
         try
         {
             SoundSamples sound = archive.Decode(entry);
             var bytes = new byte[sound.Samples.Length * 2];
             for (int i = 0; i < sound.Samples.Length; i++) BinaryPrimitives.WriteInt16LittleEndian(bytes.AsSpan(i * 2), sound.Samples[i]);
-            return streams[name] = new AudioStreamWav { Data = bytes, Format = AudioStreamWav.FormatEnum.Format16Bits, MixRate = sound.Rate, Stereo = sound.Channels == 2 };
+            return new AudioStreamWav { Data = bytes, Format = AudioStreamWav.FormatEnum.Format16Bits, MixRate = sound.Rate, Stereo = sound.Channels == 2 };
         }
         catch (InvalidDataException e)
         {

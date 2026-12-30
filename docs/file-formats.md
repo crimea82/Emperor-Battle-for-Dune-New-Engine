@@ -15,6 +15,8 @@ starts at `metaEnd + 8`. Tile types: 0 sand, 1 rock (the only one to build on), 
 - The BAG archives hold plain samples, IMA ADPCM and MP3. `Sfx.txt`, `UIDialog.txt` and `Music.txt` say what is played when. Guns
   sound under their name in the rules, units answer under theirs. Steps, building noises and explosions are cues in the models' effect
   data; about 40% of those name something the lists do not have. We try such names without the house and number; about 30% of all cues remain silent.
+- `Sounds/sounds.txt` in the cabinet of disc 1 links the keys of the texts to recordings, under headings like those of the text files. A key that comes several times has a text recorded in
+  parts, in that order. The last letter, always E, is not in the archives' names. The recordings are in `DIALOG.BAG`, one on each disc: 1 general, 2 Atreides, 3 Harkonnen, 4 Ordos.
 - All 5,081 entries of the nine data archives extract. Compressed entries are an int32 size plus a zlib stream; plain entries have
   no header. ebfd-re's reader skips 6 bytes for both, which corrupts the plain ones.
 - All 1,519 XBF files round-trip through xanlib byte for byte.

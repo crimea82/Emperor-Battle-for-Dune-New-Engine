@@ -22,7 +22,7 @@ What works:
 - Unexplored ground, fog of war and hills that block the view; high ground gives range
 - Sandworms
 - The minor houses Fremen, Sardaukar, Ix, Tleilaxu and Guild, two for each player, with their units and what those can do: riding worms, folding space, making copies, infecting soldiers and vehicles
-- The campaign for Arrakis, for each of the three houses: the map of 33 territories, the original's missions with their scripts, texts and goals, minor houses as friends, and enemies that strike back
+- The campaign for Arrakis, for each of the three houses: the map of 33 territories, the original's missions with their scripts, texts, voices and goals, minor houses as friends, and enemies that strike back
 - Saved games
 - Aircraft, helipads, carryalls and repair vehicles
 - The original's animated models, damaged buildings, terrain, light, sound effects, announcer and music
@@ -30,7 +30,7 @@ What works:
 - A computer opponent that expands, attacks, retreats, repairs and raids, and three difficulty levels
 
 What does not, so far:
-- No multiplayer; no videos or voices in the missions, and the tutorial is missing
+- No multiplayer; no videos in the missions, and the tutorial is missing
 - Tested on Linux, and on Windows only a little
 
 [docs/known-limits.md](docs/known-limits.md) has the details, and says which behaviour is the original's and which is our guess.
@@ -65,7 +65,7 @@ current user only and adds a start menu entry and an uninstaller. It is not sign
 To build it you need `makensis` (`sudo apt install nsis`) and, from the same Godot release, `Godot_v4.8-stable_mono_export_templates.tpz`: a zip file whose
 `templates/version.txt` and `templates/windows_release_x86_64*.exe` go to `~/.local/share/godot/export_templates/4.8.stable.mono/`.
 
-It starts in full screen, where the mouse stays inside so that the map scrolls at every edge. F11 or Alt+Enter switches to a window and back,
+It starts in full screen, where the mouse stays inside so that the map scrolls at every edge. F11 or Alt+Enter switches to a window and back, F1 hides the list of keys,
 Esc opens the menu with the way out. From 900 pixels of height on, text and buttons grow with the window.
 
 The installed game looks for the original files in `gamedata\extracted` next to `EmperorEngine.exe`, by default in
@@ -79,7 +79,7 @@ you can still play the built-in map. With your own copy of the game you can impo
 
 ### Importing from your own discs
 
-You need **disc 1**, for more music also discs 2 to 4, `7z` (`sudo apt install 7zip` on Ubuntu and Debian) and about 1.7 GB of space. Nothing on the disc has to be
+You need **disc 1**, for more music and the voices of the campaign also discs 2 to 4, `7z` (`sudo apt install 7zip` on Ubuntu and Debian) and about 2 GB of space. Nothing on the disc has to be
 installed or run. Tried with ISO images of the English version; other versions may be laid out differently.
 
 1. In the project folder, unpack the installer files from the image. Replace the path with that of your own disc 1 image:
@@ -115,7 +115,12 @@ installed or run. Tried with ISO images of the English version; other versions m
 
        for n in 2 3 4; do 7z e /path/to/disc$n.iso -so MUSIC.BAG > gamedata/extracted/SOUND/MUSIC$n.BAG; done
 
-   `dotnet run --project src/Emperor.Import -- sounds gamedata/extracted` checks them; it should name no missing sounds.
+   The same discs have the voices of the campaign, those of the Atreides, Harkonnen and Ordos; a list on disc 1 says which text each belongs to. Without them the texts are only shown:
+
+       cp gamedata/cab/data/Sounds/sounds.txt gamedata/extracted/SOUND/
+       for n in 2 3 4; do 7z e /path/to/disc$n.iso -so DIALOG.BAG > gamedata/extracted/SOUND/DIALOG$n.BAG; done
+
+   `dotnet run --project src/Emperor.Import -- sounds gamedata/extracted` checks them; it should name no missing sounds. The numbers of spoken texts only appear once step 6 is done.
 
 6. For the campaign, extract four more archives: its rules, the missions, the texts and the map of the territories. They should report 19, 230, 9 and 300 entries.
 

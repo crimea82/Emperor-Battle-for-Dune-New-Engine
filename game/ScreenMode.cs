@@ -13,6 +13,8 @@ public partial class ScreenMode : Node
     /// <summary>Off in the self-test, which must not change the player's settings.</summary>
     public bool Remember { get; init; } = true;
     public bool Full { get; private set; }
+    /// <summary>Whether the list of keys is shown.</summary>
+    public bool ShowsHelp { get; private set; } = true;
 
     public override void _Ready()
     {
@@ -20,7 +22,11 @@ public partial class ScreenMode : Node
         GetWindow().MinSize = new Vector2I(960, 600);
         var saved = new ConfigFile();
         bool full = OS.HasFeature("template");
-        if (saved.Load(Settings) == Error.Ok) full = saved.GetValue("screen", "full", full).AsBool();
+        if (saved.Load(Settings) == Error.Ok)
+        {
+            full = saved.GetValue("screen", "full", full).AsBool();
+            if (Remember) ShowsHelp = saved.GetValue("screen", "help", true).AsBool();
+        }
         Set(Wanted ?? full);
         Scale();
     }
@@ -28,10 +34,21 @@ public partial class ScreenMode : Node
     public void Toggle()
     {
         Set(!Full);
+        Keep("full", Full);
+    }
+
+    public void ToggleHelp()
+    {
+        ShowsHelp = !ShowsHelp;
+        Keep("help", ShowsHelp);
+    }
+
+    private void Keep(string key, bool value)
+    {
         if (!Remember) return;
         var saved = new ConfigFile();
         saved.Load(Settings); // keep whatever else is in there
-        saved.SetValue("screen", "full", Full);
+        saved.SetValue("screen", key, value);
         saved.Save(Settings);
     }
 

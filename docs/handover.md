@@ -1,6 +1,6 @@
 # Handover
 
-For whoever goes on with the development on another machine. State of 2026-12-30, after commit `36ac647`: everything is on `main`, nothing is half done.
+For whoever goes on with the development on another machine. State of 2026-12-30, with the voices of the campaign: everything is on `main`, nothing is half done.
 What the game can do is in the [README](../README.md), what is original and what is our guess in [known-limits.md](known-limits.md), what we know about the original's files in [file-formats.md](file-formats.md).
 
 ## Setting up
@@ -30,7 +30,7 @@ Saved games and campaign progress are in Godot's folder for user data. Saved gam
 
 ## Checks
 
-At `36ac647`: 293 simulation tests, 47 asset tests and 391 checks in the 29 parts of the self-test, all passing. Also useful:
+With the voices of the campaign: 293 simulation tests, 49 asset tests and 399 checks in the 29 parts of the self-test, all passing. Also useful:
 
     dotnet test
     dotnet run --project src/Emperor.Import -- missions gamedata/extracted        # the beginning of all 227 missions, "0 failed"
@@ -92,4 +92,4 @@ Where to look: `World.cs` has the order of a tick in `Step`; `ComputerPlayer.cs`
 1. Play. Nobody has played the campaign through; missions may be too hard, too easy or impossible to finish. Large battles have not been tried on a real graphics card. The last installer has not been tried on Windows.
 2. An installer that can be passed on: it needs the licence notices of Godot and .NET first.
 3. Multiplayer. The simulation is made for it (commands only, a hash of the state), but that it gives the same result on different machines has not been tested.
-4. Smaller gaps: no button to delete saved games, about 30% of the sound cues in the models are silent, no voices, videos or tutorial in the campaign, cut scenes without freezing the game or turning the camera, and the maps M45 to M48, M50 and M51 have no spice.
+4. Smaller gaps: no button to delete saved games, about 30% of the sound cues in the models are silent, no videos or tutorial in the campaign, cut scenes without freezing the game or turning the camera, and the maps M45 to M48, M50 and M51 have no spice.

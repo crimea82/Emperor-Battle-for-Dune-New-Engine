@@ -28,7 +28,8 @@ public partial class CampaignScreen : CenterContainer
     public Campaign? Campaign { get; private set; }
     private MissionTexts? texts;
     private string afterwards = "";
-    public MissionTexts Texts => texts ??= MissionTexts.Load(Path.Combine(Main.GameData, "STRINGS0001"));
+    private IReadOnlyList<string> debriefing = []; // what is still to be heard about the last mission
+    public MissionTexts Texts => texts ??= MissionTexts.Load(Path.Combine(Main.GameData, "STRINGS0001"), Path.Combine(Main.GameData, "SOUND", "sounds.txt"));
 
     /// <summary>The self-test has another folder.</summary>
     private static string File => Path.Combine(SavedGame.Folder, "..", "campaign.json");
@@ -73,6 +74,7 @@ public partial class CampaignScreen : CenterContainer
         Begin.Pressed += () => Start(House.All[Mine.Selected], (Difficulty)Level.Selected, System.Random.Shared.Next());
         another.Pressed += () => { choice.Visible = !choice.Visible; };
         Leave.Pressed += Hide;
+        VisibilityChanged += () => { if (!Visible) Game?.Sounds?.Hush(); };
         Attack.Pressed += () =>
         {
             if (Chosen is not { } offer) return;
@@ -88,8 +90,10 @@ public partial class CampaignScreen : CenterContainer
         Campaign fresh = Assets.Campaign.Load(Main.GameData, null!);
         Campaign = Assets.Campaign.Begin(fresh.Rules, fresh.Missions, house, difficulty, seed);
         afterwards = "";
+        debriefing = [];
         Keep();
         Refresh();
+        Tell([]);
     }
 
     /// <summary>Goes on from there, as after loading a game.</summary>
@@ -105,6 +109,8 @@ public partial class CampaignScreen : CenterContainer
         if (Campaign == null) Recall();
         Refresh();
         Show();
+        Tell(debriefing);
+        debriefing = [];
     }
 
     /// <summary>After a mission.</summary>
@@ -114,6 +120,7 @@ public partial class CampaignScreen : CenterContainer
         CampaignState before = Campaign.State;
         Campaign.Finish(offer, won, goal);
         CampaignState now = Campaign.State;
+        debriefing = Texts.SpokenDebriefing((won ? offer.Entry?.Win : offer.Entry?.Lose) ?? -1);
         afterwards = (won ? "Victory. " : "Defeat. ") + (MissionTexts.Of(Texts.Debriefings, (won ? offer.Entry?.Win : offer.Entry?.Lose) ?? -1) ?? (won ? "The enemy is beaten." : before.Phase is >= 1 and <= 3 ? $"{offer.Enemy.Name} holds the territory." : "Try again."));
         if (now.Won) afterwards += "\n\nArrakis is yours. The campaign is won.";
         else if (now.Lost) afterwards += "\n\nThe campaign is lost.";
@@ -190,13 +197,31 @@ public partial class CampaignScreen : CenterContainer
         Arrakis.Show(s, Offers);
         Chosen = null;
         Attack.Disabled = Offers.Count == 0;
-        if (Offers.Count > 0) Choose(Offers[0]);
+        if (Offers.Count > 0) Display(Offers[0]);
         else Story.Text = afterwards;
     }
 
     private string What(MissionOffer offer) => offer.Territory < 0 ? NameOf(offer.Entry!.Phase) : $"{(offer.Start.Defends ? "Defend" : "Attack")} {Main.MapName(offer.Start.Map)} ({offer.Enemy.Name})";
 
     public void Choose(MissionOffer offer)
+    {
+        Display(offer);
+        Tell([]);
+    }
+
+    /// <summary>These recordings, then the briefing for the chosen mission, instead of whatever was being said.</summary>
+    private void Tell(IReadOnlyList<string> first)
+    {
+        if (Game?.OpenSounds() is not { } sounds) return;
+        sounds.Hush();
+        sounds.Speak([.. first, .. Briefing]);
+    }
+
+    /// <summary>The recordings for the text that <see cref="Display"/> shows.</summary>
+    public IReadOnlyList<string> Briefing => MissionTexts.Of(Texts.Briefings, Chosen?.Entry?.Briefing ?? -1) != null
+        ? Texts.SpokenBriefing(Chosen!.Entry!.Briefing) : Texts.SpokenHint(Chosen?.Entry?.Hint ?? -1);
+
+    private void Display(MissionOffer offer)
     {
         Chosen = offer;
         for (int i = 0; i < Offers.Count; i++) ((Button)List.GetChild(i)).SetPressedNoSignal(Offers[i] == offer);

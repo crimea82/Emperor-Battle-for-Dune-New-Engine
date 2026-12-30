@@ -73,6 +73,19 @@ if (args is ["sounds", var gameFiles])
     Console.WriteLine($"{talk.Count} announcements, missing: {string.Join(' ', talk.Values.Where(t => t.Data == null || !known.Contains(t.Data)).Select(t => t.Name))}");
     var music = SoundScript.Load(Path.Combine(soundFolder, "Music"), "Music.txt");
     Console.WriteLine($"{music.Count} pieces of music, missing: {string.Join(' ', music.Values.Where(t => t.Data != null && !known.Contains(t.Data)).Select(t => t.Name))}");
+    if (File.Exists(Path.Combine(soundFolder, "sounds.txt")) && Directory.Exists(Path.Combine(gameFiles, "STRINGS0001")))
+    {
+        MissionTexts spoken = MissionTexts.Load(Path.Combine(gameFiles, "STRINGS0001"), Path.Combine(soundFolder, "sounds.txt"));
+        void Voices(string what, IReadOnlyList<string> texts, Func<int, IReadOnlyList<string>> parts)
+        {
+            var wanted = Enumerable.Range(0, texts.Count).Where(n => MissionTexts.Of(texts, n) != null).Select(parts).ToList();
+            Console.WriteLine($"{what}: {wanted.Count} texts, {wanted.Count(w => w.Any(known.Contains))} spoken, {wanted.Count(w => w.Count > 1)} of them in parts, {wanted.Count(w => w.Count > 0 && !w.All(known.Contains))} with a recording missing");
+        }
+        Voices("Messages", spoken.Messages, spoken.SpokenMessage);
+        Voices("Hints", spoken.Hints, spoken.SpokenHint);
+        Voices("Briefings", spoken.Briefings, spoken.SpokenBriefing);
+        Voices("Debriefings", spoken.Debriefings, spoken.SpokenDebriefing);
+    }
     int cues = 0, models = 0;
     var unknown = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
     foreach (string file in Directory.GetFiles(Path.Combine(gameFiles, "3DDATA0001"), "*", SearchOption.AllDirectories).Where(f => f.EndsWith(".xbf", StringComparison.OrdinalIgnoreCase)))

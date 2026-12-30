@@ -71,6 +71,43 @@ public class CampaignTests
         Assert.Null(MissionTexts.Of(["", "x"], 9));
     }
 
+    [Fact]
+    public void FindsTheVoicesOfTexts()
+    {
+        VoiceTable table = VoiceTable.Parse("Debriefing\t\r\nWon\tKK-D002E\r\nWon \tKK-D004E\r\nBoth\tKK-D006E\r\n[END]\t\r\n\r\nMIssionMessages\r\n; nothing\r\nBoth\tKK-G001\r\nSilent\r\n[END]\r\n");
+        Assert.Equal(["KK-D002", "KK-D004"], table.Of("debriefing", "WON"));
+        Assert.Equal(["KK-G001"], table.Of("MissionMessages", "Both"));
+        Assert.Equal(["KK-D002", "KK-D004"], table.Of("MiniBriefing", "Won")); // under another heading
+        Assert.Empty(table.Of("MissionMessages", "Silent"));
+        Assert.Empty(table.Of("Nowhere", "Nobody"));
+    }
+
+    [Fact]
+    public void NumbersVoicesLikeTheTexts()
+    {
+        string folder = Directory.CreateTempSubdirectory("emperor-texts").FullName;
+        try
+        {
+            File.WriteAllText(Path.Combine(folder, "a.txt"), "MissionMessages\nOne\t{Mentat : First.}\n;Gone\t{No.}\nTwo\t{Second.}\n[END]\nBriefing\nGo\t{Go.}\n[END]\n");
+            File.WriteAllText(Path.Combine(folder, "b.txt"), "MissionMessages\nThree\t{Third.}\n[END]\n");
+            string voices = Path.Combine(folder, "sounds.lst");
+            File.WriteAllText(voices, "MissionMessages\nThree\tX-3E\nOne\tX-1E\n[END]\nBriefing\nGo\tX-7E\nGo\tX-8E\n[END]\n");
+            MissionTexts texts = MissionTexts.Load(folder, voices);
+            Assert.Equal(["First.", "Second.", "Third."], texts.Messages);
+            Assert.Equal(["X-1"], texts.SpokenMessage(0));
+            Assert.Empty(texts.SpokenMessage(1));
+            Assert.Equal(["X-3"], texts.SpokenMessage(2));
+            Assert.Equal(["X-7", "X-8"], texts.SpokenBriefing(0));
+            Assert.Empty(texts.SpokenMessage(-1));
+            Assert.Empty(texts.SpokenDebriefing(0));
+            Assert.Empty(MissionTexts.Load(folder).SpokenMessage(0));
+        }
+        finally
+        {
+            Directory.Delete(folder, true);
+        }
+    }
+
     // ---- The campaign ----
 
     private const string Phases = """

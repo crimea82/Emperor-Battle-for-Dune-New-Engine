@@ -21,6 +21,7 @@ public partial class Overlay : Control
     public Rect2? SelectionBox { get; set; }
     public string Banner { get => banner.Text; set => banner.Text = value; }
     public Rect2 HelpArea => help.GetGlobalRect();
+    public bool HelpShown => help.Visible;
 
     public override void _Ready()
     {
@@ -38,7 +39,7 @@ public partial class Overlay : Control
                     "F: deploy, set up a gun, dive or blow up, see the text above   Yard: right click moves it\n" +
                     "Advanced carryall: right click a unit, then where to set it down   Repair vehicle: right click a vehicle\n" +
                     "WASD, arrows or edge: pan   Wheel: zoom   Q/E or middle drag: turn   Space: pause   +/-: speed   M: music   N: sound   J: last attack\n" +
-                    "F5: quick save   F9: quick load   R: restart   Esc: menu   F11: full screen";
+                    "F5: quick save   F9: quick load   R: restart   Esc: menu   F11: full screen   F1: hide or show this";
         help.AddThemeFontSizeOverride("font_size", 13);
         help.SetAnchorsAndOffsetsPreset(LayoutPreset.BottomLeft, LayoutPresetMode.Minsize, 10);
         help.GrowVertical = GrowDirection.Begin;
@@ -56,6 +57,7 @@ public partial class Overlay : Control
         shots.RemoveAll(s => s.Until < now);
         if (Game != null) {
             status.Text = Game.StatusText();
+            help.Visible = Game.Screen.ShowsHelp;
             hint.Visible = Game.ToolHint() != null;
             if (Game.ToolHint() is { } tool) (hint.Position, hint.Text) = (tool.At + new Vector2(18, 6), tool.Text);
         }
