@@ -148,7 +148,7 @@ public sealed class ModelLibrary
     }
 
     // A weapon carries the name of its gun in the rules, from where the rest can be found.
-    private string? BulletOf(string gun) => rules.Text(gun, "Bullet");
+    private string? BulletOf(string gun) => rules.Text(gun, "Bullet") ?? gun; // a saboteur's bomb has no gun
     public ShotArt Shot(string gun) => new(Effect(BulletOf(gun)), BulletOf(gun) is { } bullet && rules.Text(bullet, "MissileTrail") != null);
     public ModelData? MuzzleFlash(string gun) => Effect(rules.Text(gun, "TurretMuzzleFlash"));
     public ModelData? Hit(string gun) => BulletOf(gun) is { } bullet ? Effect(rules.Text(bullet, "ExplosionType")) : null;

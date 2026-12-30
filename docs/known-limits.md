@@ -37,6 +37,16 @@ Values come from the original `Rules.txt` wherever it has them. Where it is sile
   Infantry is immune, as listed there. Our choices: the gas works through shields, Deviators on
   their own only pick armed vehicles, a turned harvester stands still until told to work, a turned
   construction vehicle cannot be deployed, and nobody is beaten while turned units will still come back.
+- The Saboteur: price, speed, health, the bomb (3000 damage within 3 tiles, not fading) and the smaller one that goes off when he is killed (1500 within
+  1 tile) are the rules'; the original's description confirms the latter, and that he goes for units as well. He is not cloaked and cannot be deviated.
+  With the warhead's 70% against buildings one of them destroys a windtrap or helipad; most others take two, a construction yard six.
+  Both bombs hurt his own side in full, as the rules give no other share. Our choices: he steps through the wall before
+  it goes off and cannot be called back from there, he takes no targets on his own, and he goes off on the spot (F) after 30 ticks, the length
+  of the original's `Deploy Gun` animation, whose sound says it is for priming; until then an order stops him. The laughter that his model asks for
+  is not in the sound archive. The computer trains up to two when it has an army and 1000 credits to spare, and sends them one after the other, as the original's AI script does, to where they
+  destroy the most, but only if there is a way around all guns, or all but one.
+  It takes an enemy saboteur for a threat only within 10 tiles of a building, what most buildings see in the rules.
+  The explosion is drawn as large as its blast, and the announcer does not call it a loss when he goes off as ordered.
 - Repairing units: as in the original rules only Atreides can, with a repair vehicle; the Harkonnen repair pad is commented out there. It
   takes on vehicles and aircraft within 10 tiles by itself (`RepairTileRange`), but no infantry. Found no speed or price of its own,
   so it works as fast as repairing buildings and costs nothing.
@@ -65,7 +75,9 @@ Values come from the original `Rules.txt` wherever it has them. Where it is sile
 - The computer opponent sees the whole map, and has one difficulty (`ComputerSettings`).
 - Every other player is an enemy; there are no alliances.
 - Sound: volumes, how often the announcer repeats itself and how many sounds play at once are our choice. Nobody has compared it with the original by ear yet.
-- The Ordos lack saboteurs and Eye in the Sky. Computer against computer they won 33 of 66 games and lost 24.
+- The Ordos lack the Eye in the Sky.
+- Balance between the houses, computer against computer: over 198 games in three slightly different setups the Ordos won 85 and lost 82 with saboteurs, and won 83
+  and lost 80 without. Single sets of 66 games ranged from 21 to 33 wins, so smaller differences than that say little.
 - Determinism is tested within one process, not yet across machines.
 
 ## How the computer plays

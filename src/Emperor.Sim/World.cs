@@ -240,7 +240,7 @@ public sealed partial class World
     private void Apply(UnitCommand command)
     {
         Unit? unit = units.Find(u => u.Id == command.Unit);
-        if (unit == null || unit.Owner != command.Player || unit.Type.Carries == Carries.Harvesters) return;
+        if (unit == null || unit.Owner != command.Player || unit.Type.Carries == Carries.Harvesters || IsInside(unit)) return;
         switch (command)
         {
             case MoveCommand move:
@@ -252,7 +252,7 @@ public sealed partial class World
                 SetCourse(unit, Activity.Moving, move.Goal, path);
                 break;
             case AttackCommand attack:
-                if (FindEntity(attack.Target) is not { } target || target.Owner == unit.Owner || unit.Type.WeaponFor(target) == null) return;
+                if (FindEntity(attack.Target) is not { } target || target.Owner == unit.Owner || !unit.Type.CanAttack(target)) return;
                 Halt(unit);
                 unit.AutoHarvest = false;
                 Engage(unit, target, pursue: true);
@@ -260,6 +260,11 @@ public sealed partial class World
             case DeployCommand when unit.Type.Deploys:
                 Halt(unit);
                 unit.Activity = Activity.Deploying; // a step in progress is finished first
+                break;
+            case DeployCommand when unit.Type.Bomb != null:
+                Halt(unit);
+                unit.Activity = Activity.Deploying;
+                unit.RetryIn = PrimeTicks;
                 break;
             case HarvestCommand when unit.Type.IsHarvester:
                 Halt(unit);
@@ -289,7 +294,8 @@ public sealed partial class World
             unit.Bearing = Bearings.Turn(unit.Bearing, Bearings.Of(ahead.X - unit.Cell.X, ahead.Y - unit.Cell.Y), rate);
         if (unit.Activity == Activity.Attacking)
         {
-            Attack(unit);
+            if (unit.Type.Bomb != null) Sabotage(unit);
+            else Attack(unit);
             return;
         }
         if (unit.Type.Carries != Carries.Nothing && Carry(unit)) return;
@@ -300,6 +306,9 @@ public sealed partial class World
         {
             case Activity.Moving when arrived || unit.BlockedTicks >= GiveUpAfter:
                 Halt(unit);
+                break;
+            case Activity.Deploying when unit.Type.Bomb != null:
+                if (--unit.RetryIn <= 0) Detonate(unit, null);
                 break;
             case Activity.Idle when unit.AutoHarvest:
                 if (unit.RetryIn > 0) unit.RetryIn--;
@@ -471,7 +480,7 @@ public sealed partial class World
         for (int i = units.Count - 1; i >= 0; i--)
         {
             Unit unit = units[i];
-            if (unit.Activity != Activity.Deploying || unit.NextCell != null) continue;
+            if (unit.Activity != Activity.Deploying || !unit.Type.Deploys || unit.NextCell != null) continue;
             if (!CanDeploy(unit))
             {
                 Halt(unit);
@@ -717,15 +726,21 @@ public sealed partial class World
             unit.RetryIn--;
             return;
         }
-        if (unit.HasPath && unit.Target is { } end && InRange(Centre(end), target, weapon.Range))
+        Chase(unit, target, weapon.Range, c => InRange(Centre(c), target, weapon.Range));
+    }
+
+    /// <param name="range">No tile further away than this can satisfy <paramref name="reaches"/>.</param>
+    private void Chase(Unit unit, Entity target, int range, Func<Cell, bool> reaches)
+    {
+        if (unit.HasPath && unit.Target is { } end && reaches(end))
         {
             unit.RetryIn = ChaseInterval; // the way we are going still leads into range
             return;
         }
         if (searches++ >= SearchesPerTick) return;
         bool Blocked(Cell c) => IsOccupiedByOther(unit, c);
-        var path = pathfinder.FindNearest(unit.PathStart, c => InRange(Centre(c), target, weapon.Range) && !Blocked(c) && !IsCrowded(unit, c), unit.Type.MoveClass, Blocked,
-            c => Math.Max(0, AxisDistance(Centre(c), target) - weapon.Range) * Pathfinder.Straight / CellSize);
+        var path = pathfinder.FindNearest(unit.PathStart, c => reaches(c) && !Blocked(c) && !IsCrowded(unit, c), unit.Type.MoveClass, Blocked,
+            c => Math.Max(0, AxisDistance(Centre(c), target) - range) * Pathfinder.Straight / CellSize);
         SetCourse(unit, Activity.Attacking, path is { Count: > 0 } ? path[^1] : unit.PathStart, path ?? new List<Cell>());
         unit.RetryIn = path == null ? RetryInterval : ChaseInterval; // a failed search is the expensive kind
     }
@@ -757,6 +772,7 @@ public sealed partial class World
             if (unit.NextCell is { } next) Vacate(unit, next);
             events.Add(new Destroyed(unit));
             if (unit.Load != null) events.Add(new Destroyed(unit.Load));
+            if (unit.Type.DeathBlast is { } blast && !unit.Detonated) LayBomb(unit, blast, null); // lands in the next tick
         }
         foreach (Building building in buildings)
         {

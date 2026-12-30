@@ -336,12 +336,19 @@ public partial class Main : Node3D
                     landed.Finish();
                     spent.Add(landed);
                 }
+                else if (impact.Projectile.Weapon.Speed == 0) // a bomb, which was never seen flying
+                {
+                    at = Heights.OnGround(impact.Projectile.Aim.X / (float)World.CellSize, impact.Projectile.Aim.Y / (float)World.CellSize) + Vector3.Up * 0.5f;
+                    if (victim?.Entity is Building { Owner: Scenario.Human }) sounds?.Say("BaseUnderAttack", warning: true);
+                }
                 if (DrawnWeapons) Hit(impact.Projectile.Weapon, at);
             }
             else if (e is Transformed changed && selection.Remove(changed.From.Id)) selection.Add(changed.To.Id); // SyncViews makes the new view
             else if (e is Destroyed destroyed && views.TryGetValue(destroyed.Entity.Id, out var view))
             {
-                if ((destroyed.Entity is Unit gone ? gone.Home : destroyed.Entity.Owner) == Scenario.Human) sounds?.Say(destroyed.Entity is Unit ? "UnitLost" : "BuildingLost");
+                // A saboteur who did what he was told to is no loss worth mentioning.
+                bool intended = World.Events.Any(i => i is Impact { Projectile: { Weapon.Speed: 0 } bomb } && bomb.Attacker == destroyed.Entity.Id);
+                if (!intended && (destroyed.Entity is Unit gone ? gone.Home : destroyed.Entity.Owner) == Scenario.Human) sounds?.Say(destroyed.Entity is Unit ? "UnitLost" : "BuildingLost");
                 double dying = view.Die();
                 if (dying > 0)
                 {
@@ -355,7 +362,7 @@ public partial class Main : Node3D
                     fall.TweenInterval((destroyed.Entity is Unit && view.Model!.Playing == "Explode" ? 0.4 : 1.0) / Speed); // vehicles vanish within the fireball
                     fall.TweenCallback(Callable.From(view.QueueFree));
                 }
-                if (dying == 0 || view.Model?.Playing == "Explode")
+                if ((dying == 0 || view.Model?.Playing == "Explode") && destroyed.Entity is not Unit { Type.DeathBlast: not null }) // his is an impact
                 {
                     float size = destroyed.Entity is Building b ? Math.Max(2.5f, b.Type.Width * 0.6f) : 0.9f * ((Unit)destroyed.Entity).Type.Size;
                     string type = destroyed.Entity is Unit lost ? lost.Type.Name : ((Building)destroyed.Entity).Type.Name;
@@ -384,6 +391,7 @@ public partial class Main : Node3D
         foreach (Projectile p in World.Projectiles)
         {
             if (!DrawnWeapons) break;
+            if (p.Weapon.Speed == 0) continue; // a bomb about to go off
             if (!shots.TryGetValue(p.Id, out ShotView? view))
             {
                 // Whoever fires in the tick it appears in is not on show yet, so its muzzle is unknown.
@@ -404,8 +412,9 @@ public partial class Main : Node3D
 
     private void Hit(Weapon weapon, Vector3 at)
     {
-        if (models!.Hit(weapon.Name) is { } hit)
-            Flash(hit, at, scale: Math.Min(HitScale, MaxHit / hit.LargestSize(models)) * (1 + weapon.BlastRadius / (2f * World.CellSize)));
+        if (models!.Hit(weapon.Name) is not { } hit) return;
+        if (weapon.Range == 0) Flash(hit, at, scale: 2f * weapon.BlastRadius / World.CellSize / hit.LargestSize(models), pace: 2); // a bomb: as large as its blast
+        else Flash(hit, at, scale: Math.Min(HitScale, MaxHit / hit.LargestSize(models)) * (1 + weapon.BlastRadius / (2f * World.CellSize)));
     }
 
     private void Flash(ModelData? data, Vector3 at, Vector3? towards = null, float scale = 1, double pace = 1)
@@ -522,7 +531,7 @@ public partial class Main : Node3D
         if (units.Count == 1)
         {
             Unit u = units[0];
-            text += $"\n{u.Type.Name}" + (u.Level > 0 ? $"  level {u.Level}" : "") + $"  {u.Health}/{u.Type.MaxHealth}" + (u.Type.MaxShield > 0 ? $"  shield {u.Shield}/{u.Type.MaxShield}" : "") + (u.IsDeviated ? $"  deviated, {(u.DeviatedUntil - World.Tick) / OriginalRules.TicksPerSecond + 1} s left" : "") + $"  {u.Activity}" + (u.Type.IsHarvester ? $"  spice {u.Cargo}/{u.Type.SpiceCapacity}" : "") + (u.Type.Ammo > 0 ? $"  shots {u.Ammo}/{u.Type.Ammo}" : "") + (u.Load != null ? $"  carrying {u.Load.Type.Name}" : "") +
+            text += $"\n{u.Type.Name}" + (u.Level > 0 ? $"  level {u.Level}" : "") + $"  {u.Health}/{u.Type.MaxHealth}" + (u.Type.MaxShield > 0 ? $"  shield {u.Shield}/{u.Type.MaxShield}" : "") + (u.IsDeviated ? $"  deviated, {(u.DeviatedUntil - World.Tick) / OriginalRules.TicksPerSecond + 1} s left" : "") + $"  {u.Activity}" + (u.Type.IsHarvester ? $"  spice {u.Cargo}/{u.Type.SpiceCapacity}" : "") + (u.Type.Ammo > 0 ? $"  shots {u.Ammo}/{u.Type.Ammo}" : "") + (u.Load != null ? $"  carrying {u.Load.Type.Name}" : "") + (u.Type.Bomb != null ? "  F: blow up here" : "") +
                 (Deployable != u ? "" : World.CanDeploy(u) ? "  F: deploy" : "  no room to deploy here");
         }
         else if (SelectedBuilding is { } building)
@@ -602,8 +611,8 @@ public partial class Main : Node3D
             case Key.X:
                 foreach (Unit u in Selected()) commands.Add(new StopCommand(Scenario.Human, u.Id));
                 break;
-            case Key.F when Selected().Any(u => u.Type.Deploys):
-                foreach (Unit u in Selected().Where(u => u.Type.Deploys)) commands.Add(new DeployCommand(Scenario.Human, u.Id));
+            case Key.F when Selected().Any(u => u.Type.Deploys || u.Type.Bomb != null):
+                foreach (Unit u in Selected().Where(u => u.Type.Deploys || u.Type.Bomb != null)) commands.Add(new DeployCommand(Scenario.Human, u.Id));
                 break;
             case Key.Escape when Placing == null && Tool == Tool.None: Menu.Open(); break;
             case Key.Escape:

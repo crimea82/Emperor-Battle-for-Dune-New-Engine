@@ -338,6 +338,7 @@ public partial class EntityView : Node3D
             {
                 Activity.Harvesting => "Harv Eat Hold",
                 Activity.Unloading => "Harv Unload Hold",
+                Activity.Deploying when unit.Type.Bomb != null => "Deploy Gun", // that is what the priming is filed under
                 Activity.Repairing when Model.Has("Fire 0") => "Fire 0",
                 _ => "Stationary",
             };
@@ -393,7 +394,7 @@ public partial class EntityView : Node3D
     {
         if (Model == null) return 0;
         ring.Visible = false;
-        string animation = Entity is Unit && Model.Has("Shot 1") ? "Shot 1" : "Explode";
+        string animation = Entity is Unit { Type.Bomb: null } && Model.Has("Shot 1") ? "Shot 1" : "Explode";
         if (Entity is Building building)
         {
             if (models!.For(building.Type.Name, building.Owner, "H3") is not { } ruin) return 0;

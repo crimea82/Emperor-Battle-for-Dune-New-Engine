@@ -6,7 +6,7 @@ namespace Emperor.Game;
 
 /// <summary>
 /// Plays a short scripted game through real input events, saves screenshots and exits with 0 or 1.
-/// Run with: ./play.sh --selftest=/some/folder [--parts=builtin,original,construction,aircraft,carryalls,mending,damage,shots,sound,houses,shields,deviator]
+/// Run with: ./play.sh --selftest=/some/folder [--parts=builtin,original,construction,aircraft,carryalls,mending,damage,shots,sound,houses,shields,deviator,promotions,saboteur,screen]
 /// </summary>
 public partial class SelfTest : Node
 {
@@ -17,7 +17,7 @@ public partial class SelfTest : Node
     private readonly string[]? parts;
     private int checks;
 
-    /// <param name="parts">Which to run: builtin, original, construction, aircraft, carryalls, mending, damage, shots, sound, houses, shields, deviator. All when left out; separate runs can go side by side.</param>
+    /// <param name="parts">Which to run: builtin, original, construction, aircraft, carryalls, mending, damage, shots, sound, houses, shields, deviator, promotions, saboteur, screen. All when left out; separate runs can go side by side.</param>
     public SelfTest(Main game, string folder, string[]? parts = null) => (this.game, this.folder, this.parts) = (game, folder, parts);
     public SelfTest() : this(null!, "") { }
 
@@ -57,6 +57,7 @@ public partial class SelfTest : Node
         if (Wanted("deviator") && Main.HasGameData) await Deviating();
         if (Wanted("screen")) await ScreenSizes();
         if (Wanted("promotions") && Main.HasGameData) await Promotions();
+        if (Wanted("saboteur") && Main.HasGameData) await Saboteurs();
         GD.Print($"fps {Engine.GetFramesPerSecond()}, tick {game.World.Tick}");
     }
 
@@ -468,6 +469,107 @@ public partial class SelfTest : Node
         Click(MouseButton.Left, game.ScreenPosition(ViewOf(tank)));
         await Seconds(0.3);
         Check("the status names the level", game.StatusText().Contains("level 3"));
+    }
+
+    /// <summary>One saboteur is trained, two blow up a building, one is shot and one goes off on the spot.</summary>
+    private async Task Saboteurs()
+    {
+        game.OpponentActive = false;
+        game.Load("M8", fullBase: true, human: House.Ordos, enemy: House.Harkonnen);
+        await Seconds(0.5);
+        World world = game.World;
+        Player me = world.Players[Scenario.Human], enemy = world.Players[Scenario.Enemy];
+        Building barracks = world.Buildings.First(b => b.Type.Name == "ORBarracks");
+        UnitType saboteur = barracks.Type.Produces!.First(t => t.Name == "ORSaboteur");
+        Check("the saboteur's values are the rules'", saboteur is { Cost: 150, TechLevel: 5, NeedsUpgrade: true, MaxHealth: 600, Weapon: null, CanBeDeviated: false, Bomb: { Damage: 3000, BlastRadius: 3 * World.CellSize, Fades: false }, DeathBlast: { Damage: 1500, BlastRadius: World.CellSize } });
+        Check("only the Ordos have one", world.Buildings.Where(b => b.Owner == Scenario.Enemy).SelectMany(b => b.Type.Produces ?? []).All(t => t.Bomb == null));
+
+        Vector3 home = ViewOf(barracks).Position;
+        game.Rig.Distance = 18;
+        game.Rig.LookAtGround(home.X, home.Z);
+        await Seconds(0.3);
+        Click(MouseButton.Left, ScreenOf(barracks.Origin.X + 2.5f, barracks.Origin.Y + 5.5f));
+        await Seconds(0.2);
+        int item = barracks.Type.Produces!.ToList().IndexOf(saboteur);
+        Check("he needs the upgrade", game.SelectedBuilding == barracks && game.Panel.Buttons[item].Disabled);
+        PressKey(Key.U);
+        game.Speed = 8;
+        await Until(() => barracks.Upgraded, 30);
+        await Seconds(0.2);
+        Shot("99-barracks");
+        PressKey(Key.Key1 + item);
+        await Until(() => world.Units.Any(u => u.Type == saboteur), 30);
+        game.Speed = 1;
+        Check("he can be trained", world.Units.Any(u => u.Type == saboteur && u.Owner == Scenario.Human));
+
+        BuildingType target = world.Players[Scenario.Enemy].Yard!.Builds!.First(b => b.Name == "HKBarracks");
+        var middle = new Cell(world.Map.Width / 2, world.Map.Height / 2);
+        bool Free(Cell c) => world.Map.CanPass(c, MoveClass.Vehicle) && world.OccupantAt(c) == 0;
+        Cell site = Placement.Around(middle, 60).First(c => world.CanPlace(target, c) && Enumerable.Range(1, 9).All(i => Free(new Cell(c.X - i, c.Y + 5)) && Free(new Cell(c.X - i, c.Y + 7))));
+        Building victim = world.AddBuilding(enemy, target, site);
+        Unit first = world.AddUnit(me, saboteur, new Cell(site.X - 5, site.Y + 5)), second = world.AddUnit(me, saboteur, new Cell(site.X - 9, site.Y + 7));
+        game.Rig.Distance = 20;
+        game.Rig.LookAtGround(site.X, site.Y + 5);
+        await Seconds(0.4);
+        Shot("100-saboteurs");
+        Click(MouseButton.Left, game.ScreenPosition(ViewOf(first)));
+        await Seconds(0.2);
+        Check("he can be selected", game.IsSelected(first.Id) && game.StatusText().Contains("ORSaboteur"));
+        Vector2 there = ScreenOf(victim.Origin.X + target.Width / 2f, victim.Origin.Y + target.Height / 2f);
+        Click(MouseButton.Right, there);
+        await Until(() => first.AttackTarget == victim.Id, 2);
+        Check("right click sends him", first.AttackTarget == victim.Id);
+        game.Speed = 0.5;
+        int flashes = game.FlashCount;
+        await Until(() => first.NextCell is { } n && !world.Map.CanPass(n, MoveClass.Infantry), 20);
+        Shot("101-entering");
+        await Until(() => first.Health == 0, 10);
+        game.Speed = 1;
+        await Seconds(0.4);
+        Shot("102-explosion");
+        await Seconds(0.5);
+        Shot("103-explosion");
+        Check("he dies and does 70% of 3000 damage", first.Health == 0 && victim.Health == target.MaxHealth - 2100);
+        Check("the explosion is seen", game.FlashCount == flashes + 1);
+        Click(MouseButton.Left, game.ScreenPosition(ViewOf(second)));
+        Click(MouseButton.Right, there);
+        await Until(() => victim.Health == 0, 20);
+        await Seconds(0.4);
+        Shot("104-destroyed");
+        Check("the second one brings it down", !world.Buildings.Contains(victim));
+        await Seconds(2);
+
+        Cell open = Placement.Around(middle, 60).First(c => Placement.Around(c, 7).All(Free));
+        UnitType gun = world.Buildings.SelectMany(b => b.Type.Produces ?? []).First(t => t.Name == "HKBuzzsaw");
+        Unit doomed = world.AddUnit(me, saboteur with { MaxHealth = 1 }, open), witness = world.AddUnit(enemy, gun with { Weapon = null }, new Cell(open.X + 1, open.Y));
+        game.Rig.Distance = 14;
+        game.Rig.LookAtGround(open.X, open.Y);
+        await Seconds(0.3);
+        flashes = game.FlashCount;
+        Unit killer = world.AddUnit(enemy, gun, new Cell(open.X + 5, open.Y));
+        await Until(() => doomed.Health == 0, 10);
+        await Seconds(0.5);
+        Shot("105-shot");
+        Check("when shot he still goes off", game.FlashCount > flashes && witness.Health < witness.Type.MaxHealth && witness.Health >= witness.Type.MaxHealth - 1500);
+        game.Issue(new MoveCommand(Scenario.Enemy, killer.Id, new Cell(open.X + 7, open.Y + 7)));
+        await Seconds(1);
+
+        Unit last = world.AddUnit(me, saboteur with { MaxHealth = 60000 }, new Cell(open.X - 2, open.Y));
+        await Seconds(0.2);
+        Click(MouseButton.Left, game.ScreenPosition(ViewOf(last)));
+        PressKey(Key.F);
+        await Until(() => ViewOf(last).Model!.Playing == "Deploy Gun", 2);
+        await Seconds(0.7);
+        Shot("106-priming");
+        await Until(() => last.Health == 0, 5);
+        Check("F blows him up on the spot", last.Health == 0);
+        await Seconds(0.3);
+        Shot("107-on-the-spot");
+        if (Sounds.Available(Main.GameData))
+        {
+            int Played(string name) => game.Sounds!.Played.GetValueOrDefault(name);
+            Check("he answers and is heard priming his bomb", Played("ORSaboteurSelection") > 0 && Played("ORSaboteurAttack") > 1 && Played("SaboteurPrime") > 0);
+        }
     }
 
     /// <summary>The Deviator turns a tank, which then takes orders until its time is up.</summary>
@@ -1256,6 +1358,8 @@ public partial class SelfTest : Node
         Mouse(button, at, true);
         Mouse(button, at, false);
     }
+
+    private void PressKey(Key key) => Push(new InputEventKey { Keycode = key, Pressed = true });
 
     private async Task Seconds(double seconds) => await ToSignal(GetTree().CreateTimer(seconds), SceneTreeTimer.SignalName.Timeout);
 

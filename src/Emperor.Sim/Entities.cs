@@ -19,6 +19,8 @@ namespace Emperor.Sim;
 /// <param name="Score">What destroying it counts towards a promotion.</param>
 /// <param name="DamageTaken">Percent of the damage that gets through.</param>
 /// <param name="Promotions">What it gains with experience, lowest level first.</param>
+/// <param name="Bomb">What a saboteur carries: it goes off at the target and kills him too.</param>
+/// <param name="DeathBlast">Goes off where the unit is killed.</param>
 /// <param name="SpiceCapacity">Zero for anything that is not a harvester.</param>
 public sealed record UnitType(string Name, MoveClass MoveClass, int Speed,
     int SpiceCapacity = 0, int HarvestPerTick = 0, int UnloadPerTick = 0,
@@ -28,7 +30,8 @@ public sealed record UnitType(string Name, MoveClass MoveClass, int Speed,
     int Ammo = 0, Carries Carries = Carries.Nothing, UnitType? ComesWith = null,
     bool Repairs = false, bool CanBeRepaired = true, Weapon? Second = null,
     int MaxShield = 0, int ShieldRepair = 0, int SelfRepair = 0, bool CanBeDeviated = true,
-    int Score = 0, int DamageTaken = 100, IReadOnlyList<Promotion>? Promotions = null)
+    int Score = 0, int DamageTaken = 100, IReadOnlyList<Promotion>? Promotions = null,
+    Weapon? Bomb = null, Weapon? DeathBlast = null)
 {
     /// <summary>This type with everything that its first promotions bring.</summary>
     public UnitType AtLevel(int level)
@@ -50,6 +53,9 @@ public sealed record UnitType(string Name, MoveClass MoveClass, int Speed,
 
     public bool IsHarvester => SpiceCapacity > 0;
     public bool HitsAir => Weapon?.HitsAir == true || Second?.HitsAir == true;
+    public bool IsArmed => Weapon != null || Bomb != null;
+    /// <summary>Whether an order to attack this makes sense. Nobody carries a bomb up to an aircraft.</summary>
+    public bool CanAttack(Entity target) => WeaponFor(target) != null || (Bomb?.CanHit(target) == true && target is not Unit { Type.MoveClass.Flies: true });
     /// <summary>The first weapon if it can hit this, otherwise the second. Null if neither can.</summary>
     public Weapon? WeaponFor(Entity target) => Weapon?.CanHit(target) == true ? Weapon : Second?.CanHit(target) == true ? Second : null;
 }
@@ -230,6 +236,8 @@ public sealed class Unit : Entity
     public bool IsLow => Activity is Activity.Lifting or Activity.Lowering;
     /// <summary>A harvester that was hit wants to be taken away until this tick.</summary>
     internal int ThreatenedUntil { get; set; }
+    /// <summary>A saboteur whose bomb went off in this tick. He is dead before it ends, so this is not part of the state.</summary>
+    internal bool Detonated { get; set; }
     /// <summary>What to attack again once rearmed, 0 = nothing.</summary>
     internal int ResumeTarget { get; set; }
 

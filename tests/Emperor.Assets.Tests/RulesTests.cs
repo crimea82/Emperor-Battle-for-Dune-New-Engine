@@ -204,6 +204,55 @@ public class RulesTests
     }
 
     [Fact]
+    public void ConvertsSaboteurs()
+    {
+        var invented = new OriginalRules(RulesFile.Parse("""
+            [ArmourTypes]
+            None
+            Building
+            [UnitTypes]
+            Fanatic
+            Clerk
+            [Fanatic]
+            Saboteur = TRUE
+            PrimaryBuilding = Hut
+            Terrain = Rock
+            Speed = 5
+            Resource = Charge
+            ExplosionType = Pin
+            [Clerk]
+            PrimaryBuilding = Hut
+            Terrain = Rock
+            Speed = 5
+            Resource = Charge
+            ExplosionType = Pin
+            [Charge]
+            MaxRange = 0
+            Damage = 2000
+            BlastRadius = 80
+            ReduceDamageWithDistance = False
+            Warhead = Boom
+            [Pin]
+            MaxRange = 0
+            Damage = 700
+            BlastRadius = 16
+            Warhead = Boom
+            [Boom]
+            None = 100
+            Building = 60
+            [Hut]
+            Occupy = b
+            DeployTile = 0,1
+            """));
+        UnitType fanatic = Assert.Single(invented.Building("Hut").Produces!); // the clerk has no use for his
+        Weapon bomb = fanatic.Bomb!, pin = fanatic.DeathBlast!;
+        Assert.Equal(("Charge", 1200, 2560, 0, false, 100), (bomb.Name, bomb.DamageTo("Building"), bomb.BlastRadius, bomb.Speed, bomb.Fades, bomb.FriendlyPercent));
+        Assert.Equal(("Pin", 700, 512, true), (pin.Name, pin.Damage, pin.BlastRadius, pin.Fades));
+        Assert.True(fanatic.IsArmed && fanatic.Weapon == null && !bomb.HitsAir);
+        Assert.Null(invented.Unit("Clerk").Bomb ?? invented.Unit("Clerk").DeathBlast);
+    }
+
+    [Fact]
     public void ConvertsUpgradesAndTechLevels()
     {
         UnitType tank = rules.Unit("Tank");

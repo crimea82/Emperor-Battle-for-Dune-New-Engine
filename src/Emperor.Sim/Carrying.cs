@@ -15,7 +15,7 @@ public sealed partial class World
 
     private static int Tiles(Cell a, Cell b) => Math.Max(Math.Abs(a.X - b.X), Math.Abs(a.Y - b.Y));
 
-    public static bool CanLift(Unit target) => !target.Type.MoveClass.Flies && target.Activity != Activity.Deploying;
+    public static bool CanLift(Unit target) => !target.Type.MoveClass.Flies && target.Activity != Activity.Deploying && !target.Detonated;
 
     /// <summary>A carryall is about to take this unit, so it stays where it is.</summary>
     private bool IsHeld(Unit unit) => !unit.Type.MoveClass.Flies &&

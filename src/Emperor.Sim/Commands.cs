@@ -8,7 +8,7 @@ public sealed record MoveCommand(int Player, int Unit, Cell Goal) : UnitCommand(
 public sealed record AttackCommand(int Player, int Unit, int Target) : UnitCommand(Player, Unit);
 public sealed record HarvestCommand(int Player, int Unit) : UnitCommand(Player, Unit);
 public sealed record StopCommand(int Player, int Unit) : UnitCommand(Player, Unit);
-/// <summary>Turns a construction vehicle into a construction yard where it stands, if there is room.</summary>
+/// <summary>Turns a construction vehicle into a construction yard where it stands, if there is room. A saboteur blows himself up on the spot.</summary>
 public sealed record DeployCommand(int Player, int Unit) : UnitCommand(Player, Unit);
 /// <summary>Sends a repair vehicle to one of the player's own units, wherever that goes.</summary>
 public sealed record MendCommand(int Player, int Unit, int Target) : UnitCommand(Player, Unit);

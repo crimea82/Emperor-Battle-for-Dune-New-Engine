@@ -7,6 +7,7 @@ namespace Emperor.Sim;
 /// <param name="Helipads">How many to build, with one strike aircraft for each.</param>
 /// <param name="RepairVehicles">How many to keep once there are a few vehicles to repair.</param>
 /// <param name="Deviators">The same for vehicles that turn others.</param>
+/// <param name="Saboteurs">How many to keep at home, waiting for an occasion.</param>
 /// <param name="RetreatPercent">Attackers with less than this of their health and shield left go home, if they can recover there. 0 = never.</param>
 /// <param name="FirstAttackTick">No attack is started before this.</param>
 /// <param name="FirstWave">Units needed for the first attack.</param>
@@ -16,7 +17,7 @@ namespace Emperor.Sim;
 /// <param name="NoticeRadius">Tiles in which attackers turn on armed enemies before anything else.</param>
 public sealed record ComputerSettings(int ThinkInterval = 25, int Harvesters = 2, int FirstAttackTick = 3000,
     int FirstWave = 6, int WaveGrowth = 2, int MaxWave = 16, int DefendRadius = 10, int NoticeRadius = 7, int Turrets = 2,
-    int MaxHarvesters = 5, int Refineries = 2, int Helipads = 2, int RepairVehicles = 1, int Deviators = 3, int RetreatPercent = 35);
+    int MaxHarvesters = 5, int Refineries = 2, int Helipads = 2, int RepairVehicles = 1, int Deviators = 3, int RetreatPercent = 35, int Saboteurs = 2);
 
 /// <summary>
 /// A computer opponent. It only reads the world and issues ordinary commands, so it plays by the same rules as a person.
@@ -65,6 +66,7 @@ public sealed class ComputerPlayer
     }
 
     private const int RepairReserve = 300;
+    private const int SaboteurReserve = 1000;
 
     /// <summary>
     /// Saves up for what pays off later, one thing at a time: harvesters, upgrades, and the buildings that the best units need.
@@ -77,7 +79,7 @@ public sealed class ComputerPlayer
         if (reserved > 0) return 0;
         if (!own.Exists(b => b.DockCell != null)) return 0;
         Building? factory = own.Find(b => b.Type.Produces?.Any(t => t.IsHarvester) == true);
-        if (IsBehind(world, enemies) || enemies.OfType<Unit>().Any(u => u.Type is { Weapon: not null, MoveClass.Flies: false } && IsThreat(world, u))) return 0;
+        if (IsBehind(world, enemies) || enemies.OfType<Unit>().Any(u => u.Type is { IsArmed: true, MoveClass.Flies: false } && IsThreat(world, u))) return 0;
 
         Player me = world.Players[player];
         Building? yard = own.Find(b => b.Type.Builds != null && b.SetupLeft == 0 && b.Queue.Count == 0);
@@ -308,6 +310,10 @@ public sealed class ComputerPlayer
             int deviator = IndexOf(items, t => t.Weapon is { DeviateTicks: > 0 });
             if (deviator >= 0 && best != repairer && world.LockOn(b, deviator) == OrderLock.None && counts.Where(c => c.Key.Weapon is { DeviateTicks: > 0 }).Sum(c => c.Value) < settings.Deviators &&
                 counts.Where(c => c.Key is { Weapon: not null, CanBeRepaired: true, MoveClass.Flies: false }).Sum(c => c.Value) >= MendableArmy) best = deviator;
+            // They neither defend anything nor win battles, so only next to an army that can, and with money that it does not need.
+            int saboteur = IndexOf(items, t => t.Bomb != null);
+            if (saboteur >= 0 && order < 0 && credits - reserved >= SaboteurReserve && world.LockOn(b, saboteur) == OrderLock.None && counts.Where(c => c.Key.Bomb != null).Sum(c => c.Value) < settings.Saboteurs &&
+                counts.Where(c => c.Key is { Weapon: not null, MoveClass.Flies: false }).Sum(c => c.Value) >= settings.FirstWave) best = saboteur;
             if (best < 0 || items[best].Cost + reserved > credits + b.Type.Item(best).Cost / 2) continue; // paid bit by bit, so half is enough to begin
             orders.Add(new TrainCommand(player, b.Id, best));
             credits -= items[best].Cost;
@@ -341,12 +347,13 @@ public sealed class ComputerPlayer
         var army = world.Units.Where(u => u.Owner == player && u.Type is { Weapon: not null, MoveClass.Flies: false }).ToList();
         Retreat(world, army, orders);
         var home = army.Where(u => !attackers.Contains(u.Id) && !recovering.Contains(u.Id)).ToList();
-        var armed = enemies.Where(e => e is Unit { Type.Weapon: not null }).ToList();
+        var armed = enemies.Where(e => e is Unit { Type.IsArmed: true }).ToList();
 
         var threats = armed.Where(e => IsThreat(world, (Unit)e)).ToList();
         armed.AddRange(enemies.Where(e => e is Building { Type.Weapon: not null }));
         Fly(world, aircraft, enemies, armed, threats, orders);
         Tend(world, armed, orders);
+        Sabotage(world, enemies, armed, orders);
         bool raided = threats.Exists(e => e is Unit { Type.MoveClass.Flies: false }); // aircraft alone do not tie the army down
         int needed = Math.Min(settings.MaxWave, settings.FirstWave + Waves * settings.WaveGrowth);
         long ready = home.Sum(Worth), away = army.Where(u => attackers.Contains(u.Id)).Sum(Worth);
@@ -424,6 +431,93 @@ public sealed class ComputerPlayer
         foreach (Unit u in strike) orders.Add(new AttackCommand(player, u.Id, target.Id));
     }
 
+    private const int SaboteurGap = 60; // ticks between two of them, or the first one's bomb would kill the second
+    private const int SaboteurStride = 10; // tiles to go before the next look at the way
+    private const int SaboteurRun = 12; // tiles that he covers whatever happens
+    private readonly SortedDictionary<int, (int Building, int Risk)> missions = new(); // by saboteur
+    private int nextSaboteur;
+
+    /// <summary>
+    /// Saboteurs go one after the other to where they destroy the most, once there are enough of them or while the army keeps the enemy busy.
+    /// Alone and on foot they would not get past anybody, so they only set out if there is a way around all guns, or all but one.
+    /// </summary>
+    private void Sabotage(World world, List<Entity> enemies, List<Entity> armed, List<Command> orders)
+    {
+        var men = world.Units.Where(u => u.Owner == player && u.Type.Bomb != null).ToList();
+        foreach (int id in missions.Where(m => !men.Exists(u => u.Id == m.Key) || !enemies.Exists(e => e.Id == m.Value.Building)).Select(m => m.Key).ToList()) missions.Remove(id);
+        if (men.Count == 0) return;
+        pathfinder ??= new Pathfinder(world.Map);
+        int[]? guns = null; // how many cover each tile
+        int Guns(Cell c) => (guns ??= Covered(world, armed))[world.Map.Index(c)];
+
+        foreach (Unit u in men)
+        {
+            if (!missions.TryGetValue(u.Id, out var mission)) continue;
+            var goal = (Building)enemies.Find(e => e.Id == mission.Building)!;
+            var way = pathfinder.FindNearest(u.Cell, c => DistanceSquared(c, goal) <= 1, u.Type.MoveClass, c => Guns(c) > mission.Risk,
+                c => Math.Max(0, Math.Max(Math.Max(goal.Origin.X - c.X - 1, c.X - goal.Origin.X - goal.Type.Width), Math.Max(goal.Origin.Y - c.Y - 1, c.Y - goal.Origin.Y - goal.Type.Height))) * Pathfinder.Straight);
+            if (way != null && way.Count > SaboteurStride) orders.Add(new MoveCommand(player, u.Id, way[SaboteurStride]));
+            else if (way == null && Guns(u.Cell) == 0 && DistanceSquared(u.Cell, goal) > SaboteurRun * SaboteurRun)
+            {
+                missions.Remove(u.Id); // somebody has moved into the way: stop and look again
+                orders.Add(new StopCommand(player, u.Id));
+            }
+            // Near the end, or once he is in range anyway, there is nothing left but to run.
+            else if (u.AttackTarget != goal.Id) orders.Add(new AttackCommand(player, u.Id, goal.Id));
+        }
+
+        var waiting = men.Where(u => !missions.ContainsKey(u.Id)).ToList();
+        foreach (Unit u in waiting.Where(u => u.Activity == Activity.Idle)) GoHome(world, u, world.Buildings.Where(b => b.Owner == player).ToList(), orders);
+        if (waiting.Count == 0 || world.Tick < nextSaboteur || world.Tick < settings.FirstAttackTick) return;
+        bool distracted = attackers.Count > 0 && gathering == null;
+        if (!distracted && missions.Count == 0 && waiting.Count < settings.Saboteurs) return;
+        nextSaboteur = world.Tick + SaboteurGap;
+        Unit next = waiting[0];
+        Weapon bomb = next.Type.Bomb!;
+        int radius = bomb.BlastRadius / World.CellSize + 1;
+        var targets = enemies.OfType<Building>().Where(b => Gain(b) > 0 &&
+            !world.Units.Any(u => u.Owner == player && !men.Contains(u) && !u.Type.MoveClass.Flies && DistanceSquared(u.Cell, b) <= radius * radius)).ToDictionary(b => b.Id);
+        for (int risk = 0; risk <= 1; risk++)
+        {
+            // One search finds everything that can be reached: it goes on until nothing is missing.
+            var reached = new SortedSet<int>();
+            pathfinder.FindNearest(next.Cell, c =>
+            {
+                foreach (var (dx, dy) in new[] { (0, -1), (1, 0), (0, 1), (-1, 0) })
+                    if (new Cell(c.X + dx, c.Y + dy) is var side && world.Map.Contains(side) && targets.ContainsKey(world.Map.BuildingAt(side))) reached.Add(world.Map.BuildingAt(side));
+                return reached.Count == targets.Count;
+            }, next.Type.MoveClass, c => Guns(c) > risk);
+            if (reached.Count == 0) continue;
+            missions[next.Id] = (reached.MaxBy(id => (Gain(targets[id]), -id)), risk);
+            return; // he starts with the next thought
+        }
+
+        // Destroying something is worth twice as much as the same damage to a building that is left standing and gets repaired.
+        long Gain(Building b)
+        {
+            int damage = bomb.DamageTo(b.Armour), health = b.Health - missions.Values.Count(m => m.Building == b.Id) * damage;
+            return health <= 0 ? 0 : damage >= health ? 200L * b.Type.Cost : 100L * b.Type.Cost * damage / b.Type.MaxHealth;
+        }
+    }
+
+    /// <summary>For every tile, how many enemies could soon shoot at somebody there.</summary>
+    private static int[] Covered(World world, List<Entity> armed)
+    {
+        var guns = new int[world.Map.CellCount];
+        foreach (Entity e in armed)
+        {
+            var (first, second) = e is Unit u ? (u.Type.Weapon, u.Type.Second) : (((Building)e).Type.Weapon, null);
+            int range = Math.Max(first is { HitsGround: true } ? first.Range : 0, second is { HitsGround: true } ? second.Range : 0);
+            if (range == 0) continue;
+            int reach = range / World.CellSize + (e is Unit ? 2 : 1);
+            Cell at = e is Unit unit ? unit.Cell : ((Building)e).Origin;
+            for (int y = -reach; y <= reach; y++)
+                for (int x = -reach; x <= reach; x++)
+                    if (x * x + y * y <= reach * reach && new Cell(at.X + x, at.Y + y) is var c && world.Map.Contains(c)) guns[world.Map.Index(c)]++;
+        }
+        return guns;
+    }
+
     private readonly SortedSet<int> recovering = new();
     private const int RetreatRadius = 8;
 
@@ -447,11 +541,15 @@ public sealed class ComputerPlayer
                 recovering.Add(u.Id);
             }
             else if (!recovering.Contains(u.Id) || u.Activity != Activity.Idle) continue;
-            Building shelter = shelters.MinBy(b => (DistanceSquared(u.Cell, b), b.Id))!;
-            if (DistanceSquared(u.Cell, shelter) <= RetreatRadius * RetreatRadius) continue;
-            if (Placement.Around(shelter.Origin, RetreatRadius).Where(c => world.Map.CanPass(c, u.Type.MoveClass) && world.OccupantAt(c) == 0).Cast<Cell?>().FirstOrDefault() is { } spot)
-                orders.Add(new MoveCommand(player, u.Id, spot));
+            GoHome(world, u, shelters, orders);
         }
+    }
+
+    private void GoHome(World world, Unit u, List<Building> shelters, List<Command> orders)
+    {
+        if (shelters.MinBy(b => (DistanceSquared(u.Cell, b), b.Id)) is not { } shelter || DistanceSquared(u.Cell, shelter) <= RetreatRadius * RetreatRadius) return;
+        if (Placement.Around(shelter.Origin, RetreatRadius).Where(c => world.Map.CanPass(c, u.Type.MoveClass) && world.OccupantAt(c) == 0).Cast<Cell?>().FirstOrDefault() is { } spot)
+            orders.Add(new MoveCommand(player, u.Id, spot));
     }
 
     /// <summary>The repair vehicle goes to whoever needs it, the army included, but stays away from the fighting.</summary>
@@ -490,10 +588,15 @@ public sealed class ComputerPlayer
         gatherUntil = world.Tick + 4 * 20 * road.Count / 10; // plenty for the slowest, but not for ever
     }
 
+    private const int SaboteurNoticed = 10; // tiles; what most buildings see in the original rules. A lone man does not alarm the base from further away.
+
     /// <summary>Close to our base, or shooting at one of our harvesters.</summary>
-    private bool IsThreat(World world, Unit enemy) =>
-        world.Buildings.Any(b => b.Owner == player && DistanceSquared(enemy.Cell, b) <= settings.DefendRadius * settings.DefendRadius) ||
-        (enemy.AttackTarget != 0 && world.Units.Any(u => u.Id == enemy.AttackTarget && u.Owner == player && u.Type.IsHarvester));
+    private bool IsThreat(World world, Unit enemy)
+    {
+        int radius = enemy.Type.Bomb != null ? Math.Min(SaboteurNoticed, settings.DefendRadius) : settings.DefendRadius;
+        return world.Buildings.Any(b => b.Owner == player && DistanceSquared(enemy.Cell, b) <= radius * radius) ||
+            (enemy.AttackTarget != 0 && world.Units.Any(u => u.Id == enemy.AttackTarget && u.Owner == player && u.Type.IsHarvester));
+    }
 
     /// <summary>The closest target the unit's weapon can hit; the lowest id wins a tie.</summary>
     private static Entity? Nearest(Unit unit, List<Entity> targets)

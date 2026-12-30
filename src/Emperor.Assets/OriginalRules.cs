@@ -23,6 +23,7 @@ public sealed class OriginalRules(RulesFile rules)
     {
         if (units.TryGetValue(name, out var known)) return known;
         bool harvester = rules.Flag(name, "Harvester") == true;
+        bool saboteur = rules.Flag(name, "Saboteur") == true;
         List<Weapon> weapons = WeaponsOf(name);
         return units[name] = new UnitType(name,
             rules.Flag(name, "CanFly") == true ? MoveClass.Air : MoveClass.Over(rules.List(name, "Terrain").Select(ParseTerrain).ToArray()),
@@ -47,8 +48,14 @@ public sealed class OriginalRules(RulesFile rules)
             CanBeRepaired: rules.Flag(name, "CanBeRepaired") != false,
             MaxShield: Whole(name, "ShieldHealth"), ShieldRepair: Whole(name, "CanSelfRepairShield"), SelfRepair: Whole(name, "CanSelfRepair"),
             CanBeDeviated: rules.Flag(name, "CanBeDeviated") != false,
-            Score: Whole(name, "Score"), Promotions: rules.Promotions(name).Select(PromotionOf).ToList());
+            Score: Whole(name, "Score"), Promotions: rules.Promotions(name).Select(PromotionOf).ToList(),
+            Bomb: saboteur && rules.Text(name, "Resource") is { } bomb ? BombOf(bomb) : null,
+            DeathBlast: saboteur && rules.Text(name, "ExplosionType") is { } blast ? BombOf(blast) : null);
     }
+
+    /// <summary>What goes off where it is instead of being fired. It carries the bullet's own name, as there is no gun.</summary>
+    private Weapon? BombOf(string bullet) =>
+        rules.Has(bullet) && WeaponOf(bullet, 0, bullet, 1, 1) is { } bomb ? bomb with { Speed = 0, Arcs = false } : null;
 
     /// <summary>Not covered: the sniper's cloak, and "Elite", which the rules do not explain.</summary>
     private static Promotion PromotionOf(IReadOnlyList<(string Key, string Value)> level)
@@ -133,7 +140,7 @@ public sealed class OriginalRules(RulesFile rules)
             if (!rules.Has(name) || !rules.List(name, "PrimaryBuilding").Contains(building, StringComparer.OrdinalIgnoreCase)) continue;
             UnitType type = Unit(name);
             // Only what the simulation can put to use.
-            if (type.Speed > 0 && (type.IsHarvester || type.Weapon != null || type.Deploys || type.Carries != Carries.Nothing || type.Repairs)) products.Add(type);
+            if (type.Speed > 0 && (type.IsHarvester || type.IsArmed || type.Deploys || type.Carries != Carries.Nothing || type.Repairs)) products.Add(type);
         }
         return products.OrderBy(t => t.Cost).ToList();
     }
@@ -153,7 +160,7 @@ public sealed class OriginalRules(RulesFile rules)
     {
         int damage = Whole(bullet, "Damage") * count, range = (int)(rules.Number(bullet, "MaxRange") * World.CellSize);
         string? warhead = rules.Text(bullet, "Warhead");
-        if (damage <= 0 || range <= 0 || warhead == null || !rules.Has(warhead)) return null;
+        if (damage <= 0 || (range <= 0 && gun != bullet) || warhead == null || !rules.Has(warhead)) return null;
         var versus = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         foreach (string armour in rules.Section("ArmourTypes").Select(l => l.Key)) versus[armour] = (int)rules.Number(warhead, armour);
         return new Weapon(gun, damage, range, reload,
