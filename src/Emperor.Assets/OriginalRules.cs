@@ -84,6 +84,9 @@ public sealed class OriginalRules(RulesFile rules, Difficulty level = Difficulty
         return units[name] = type;
     }
 
+    /// <summary>The list of types that names this one, or null.</summary>
+    public string? KindOf(string name) => new[] { "BuildingTypes", "UnitTypes", "BulletTypes" }.FirstOrDefault(list => rules.Section(list).Any(l => l.Key.Equals(name, StringComparison.OrdinalIgnoreCase)));
+
     public InfantryRules Infantry() => new(Whole("General", "SuppressionProb"), Whole("General", "SuppressionDelay"));
 
     /// <summary>
@@ -102,7 +105,7 @@ public sealed class OriginalRules(RulesFile rules, Difficulty level = Difficulty
         ToSim(rules.Number("SurfaceWorm", "Speed")), Whole("SurfaceWorm", "Health"), bite);
 
     /// <summary>What goes off where it is instead of being fired. It carries the bullet's own name, as there is no gun.</summary>
-    private Weapon? BombOf(string bullet) =>
+    public Weapon? BombOf(string bullet) =>
         rules.Has(bullet) && WeaponOf(bullet, 0, bullet, 1, 1) is { } bomb ? bomb with { Speed = 0, Arcs = false } : null;
 
     private int DetectionOf(string name) => (int)(rules.Number(name, "UnstealthRange") * World.CellSize); // given in tiles

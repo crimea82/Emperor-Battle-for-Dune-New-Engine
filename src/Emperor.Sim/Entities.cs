@@ -158,6 +158,10 @@ public sealed class Player
     public BuildingType? Yard { get; init; }
     /// <summary>Limits what can be built during the whole game.</summary>
     public int TechLevel { get; init; } = World.MaxTechLevel;
+    /// <summary>Plays on its own, see <see cref="ComputerPlayer"/>. Off for those who only follow a mission's script.</summary>
+    public bool IsComputer { get; internal set; } = true;
+    /// <summary>What a mission's script wants it to look like, 0 to 7; null if it did not say.</summary>
+    public int? Colour { get; internal set; }
     public int PowerGenerated { get; internal set; }
     public int PowerUsed { get; internal set; }
     public bool LowPower => PowerUsed > PowerGenerated;
@@ -233,7 +237,7 @@ public sealed class Unit : Entity
 
     public int Shield { get; internal set; }
     /// <summary>The player it really belongs to.</summary>
-    public int Home { get; internal init; }
+    public int Home { get; internal set; }
     /// <summary>Tick at which a deviated unit goes back to its own side, 0 = not deviated.</summary>
     public int DeviatedUntil { get; internal set; }
     /// <summary>Runs away from <see cref="Fear"/> until then, see <see cref="World.IsPanicked"/>.</summary>

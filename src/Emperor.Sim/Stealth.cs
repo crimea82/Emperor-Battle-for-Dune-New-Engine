@@ -32,13 +32,13 @@ public sealed partial class World
     /// <summary>Whether a player can see this. Scouts and turrets find hidden units from further away than others.</summary>
     public bool CanSee(int player, Entity e)
     {
-        if (AreAllies(e.Owner, player)) return true;
+        if (SharesSight(e.Owner, player)) return true;
         if (!IsInView(player, e)) return false;
         if (e is not Unit { IsHidden: true } hidden) return true;
         foreach (Unit u in units)
-            if (AreAllies(u.Owner, player) && InRange(u.Position, hidden, Math.Max(u.Type.DetectionRange, u.Type.MoveClass.Flies ? 0 : NoticeRange))) return true;
+            if (SharesSight(u.Owner, player) && InRange(u.Position, hidden, Math.Max(u.Type.DetectionRange, u.Type.MoveClass.Flies ? 0 : NoticeRange))) return true;
         foreach (Building b in buildings)
-            if (AreAllies(b.Owner, player) && b.Type.DetectionRange > 0 && InRange(Centre(b), hidden, b.Type.DetectionRange)) return true;
+            if (SharesSight(b.Owner, player) && b.Type.DetectionRange > 0 && InRange(Centre(b), hidden, b.Type.DetectionRange)) return true;
         return false;
     }
 }

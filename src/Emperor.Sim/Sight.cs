@@ -65,9 +65,14 @@ public sealed partial class World
                 Array.Clear(v.Sky);
             }
             foreach (Unit u in units)
-                if (AreAllies(u.Owner, player)) Reveal(v, u.Cell, u.Type.SightRange, u.Type.MoveClass.Flies ? null : EyeHeight);
+                if (SharesSight(u.Owner, player)) Reveal(v, u.Cell, u.Type.SightRange, u.Type.MoveClass.Flies ? null : EyeHeight);
             foreach (Building b in buildings)
-                if (AreAllies(b.Owner, player)) Reveal(v, new Cell(b.Origin.X + b.Type.Width / 2, b.Origin.Y + b.Type.Height / 2), b.Type.SightRange, BuildingEyeHeight);
+                if (SharesSight(b.Owner, player)) Reveal(v, new Cell(b.Origin.X + b.Type.Width / 2, b.Origin.Y + b.Type.Height / 2), b.Type.SightRange, BuildingEyeHeight);
+            if (player == 0)
+            {
+                shownPlaces.RemoveAll(p => p.Until <= Tick);
+                foreach (var (at, radius, _) in shownPlaces) Reveal(v, at, radius, null);
+            }
             foreach (Building b in buildings)
                 if (b.Owner != player && !b.SeenBy.Contains(player) && Footprint(b.Type, b.Origin).Any(c => v.Visible[Map.Index(c)])) b.SeenBy.Add(player);
         }

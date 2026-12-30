@@ -39,7 +39,7 @@ public partial class MiniMap : Control
     public override void _Process(double delta)
     {
         now += delta;
-        bool on = Game is { Menu.Visible: false } && Game.World.HasRadar(Scenario.Human);
+        bool on = Game is { InMenu: false } && Game.World.HasRadar(Scenario.Human);
         if (on != Visible) Game!.RadarChanged(on);
         Visible = on;
         if (!on) return;

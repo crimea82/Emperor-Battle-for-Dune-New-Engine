@@ -17,7 +17,7 @@ public partial class SelfTest : Node
     private readonly string[]? parts;
     private int checks;
 
-    /// <param name="parts">Which to run: builtin, original, construction, aircraft, carryalls, mending, damage, shots, sound, houses, shields, deviator, promotions, saboteur, eye, stealth, sight, worms, saving, infantry, digging, abilities, starport, radar, palace, sides, minor, screen. All when left out; separate runs can go side by side.</param>
+    /// <param name="parts">Which to run: builtin, original, construction, aircraft, carryalls, mending, damage, shots, sound, houses, shields, deviator, promotions, saboteur, eye, stealth, sight, worms, saving, infantry, digging, abilities, starport, radar, palace, sides, minor, campaign, screen. All when left out; separate runs can go side by side.</param>
     public SelfTest(Main game, string folder, string[]? parts = null) => (this.game, this.folder, this.parts) = (game, folder, parts);
     public SelfTest() : this(null!, "") { }
 
@@ -71,6 +71,7 @@ public partial class SelfTest : Node
         if (Wanted("palace") && Main.HasGameData) await Palaces();
         if (Wanted("sides") && Main.HasGameData) await ManySides();
         if (Wanted("minor") && Main.HasGameData) await MinorHouses();
+        if (Wanted("campaign") && Main.HasCampaign) await CampaignOfAtreides();
         GD.Print($"fps {Engine.GetFramesPerSecond()}, tick {game.World.Tick}");
     }
 
@@ -865,6 +866,93 @@ public partial class SelfTest : Node
         Check("such a game can be saved and loaded", saved && game.World.Players.Count == 5 && game.Teams.SequenceEqual(new[] { 0, 0, 1, 1, 2 }) && game.World.Tick >= tick && hash != 0);
         SavedGame.Folder = folder;
         game.OpponentActive = false;
+    }
+
+    private async Task CampaignOfAtreides()
+    {
+        game.OpponentActive = false;
+        string folder = SavedGame.Folder;
+        SavedGame.Folder = folder + "-campaign/saves"; // other parts run at the same time
+        Directory.CreateDirectory(SavedGame.Folder);
+        File.Delete(Path.Combine(SavedGame.Folder, "..", "campaign.json"));
+        game.Load("M8");
+        game.Menu.Open();
+        await Seconds(0.3);
+        Click(MouseButton.Left, game.Menu.Campaign.GetGlobalRect().GetCenter());
+        await Seconds(0.3);
+        CampaignScreen screen = game.Campaign;
+        Check("the menu leads to the campaign", screen.Visible && !game.Menu.Visible && screen.Campaign == null);
+        Shot("230-new");
+        screen.Mine.Select(0);
+        Click(MouseButton.Left, screen.Begin.GetGlobalRect().GetCenter());
+        await Seconds(0.4);
+        Shot("231-start");
+        Check("it begins with a landing", screen.Campaign!.State.Phase == 0 && screen.Offers.Count == 1 && screen.Chosen?.Start.Map == "U1" && screen.Story.Text.Length > 50);
+        Check("the screen fits", GetViewport().GetVisibleRect().Encloses(screen.Leave.GetGlobalRect()) && GetViewport().GetVisibleRect().Encloses(screen.Arrakis.GetGlobalRect()));
+
+        Click(MouseButton.Left, screen.Attack.GetGlobalRect().GetCenter());
+        await Until(() => !screen.Visible && game.World.Tick > 30, 30);
+        World world = game.World;
+        await Seconds(1);
+        Shot("232-landing");
+        Check("the script brings everybody", world.IsMission && world.Players.Count > 3 && world.AllUnits.Any(u => u.Owner == 0) && world.Buildings.Any(b => b.Owner > 1));
+        Check("everybody has a model", game.Views.All(v => v.Model != null));
+        game.Speed = 8;
+        await Until(() => game.Mission.Messages.Count > 0, 40);
+        game.Speed = 1;
+        Shot("233-message");
+        Check("somebody speaks", game.Mission.Messages.Count > 0);
+
+        PressKey(Key.F5);
+        await Seconds(0.2);
+        int tick = world.Tick;
+        PressKey(Key.F9);
+        await Until(() => game.IsLoading, 1);
+        await Until(() => !game.IsLoading, 60);
+        Check("a mission can be saved and loaded", game.World != world && game.World.IsMission && game.World.Tick >= tick - 25 && game.Playing?.Start.Map == "U1");
+
+        // The outcome is up to the player; the test takes a short cut.
+        screen.Campaign!.Finish(game.Playing!, true, true);
+        screen.Open();
+        await Seconds(0.4);
+        Shot("234-map");
+        Check("then there are territories to choose from", screen.Campaign.State.Phase == 1 && screen.Offers.Count > 1 && screen.Offers.All(o => o.Territory >= 0) && screen.List.GetChildCount() == screen.Offers.Count);
+        MissionOffer other = screen.Offers[^1];
+        Click(MouseButton.Left, screen.Arrakis.GlobalPosition + screen.Arrakis.PlaceOf(other.Territory));
+        await Seconds(0.2);
+        Shot("235-chosen");
+        Check("a click on the map chooses one", screen.Chosen == other);
+        Click(MouseButton.Left, screen.Attack.GetGlobalRect().GetCenter());
+        await Until(() => !screen.Visible && game.World.Tick > 5, 30);
+        world = game.World;
+        await Seconds(0.5);
+        Shot("236-territory");
+        Check("the enemy has a base, we have a vehicle for one", world.Buildings.Count(b => b.Owner == 1) >= 5 && world.Units.Any(u => u.Owner == 0 && world.CanDeploy(u)) | world.Units.Any(u => u.Owner == 0 && u.Type.Name == "MCV"));
+
+        // One tank that sees and reaches everybody, and nobody can stand.
+        world.SetSight(world.Players[0], Sight.All);
+        UnitType tank = OriginalTank(world, world.Players[1]);
+        Unit giant = world.AddUnit(world.Players[0], tank with { Weapon = tank.Weapon! with { Damage = 10_000_000, Range = 400 * World.CellSize, ReloadTicks = 2, Speed = 0 }, Second = null, MaxHealth = 10_000_000 }, OpenPlaceNear(world, game.World.Units.First(u => u.Owner == 0).Cell));
+        foreach (Building b in world.Buildings.Where(b => b.Owner == 1)) game.Issue(new SellCommand(1, b.Id));
+        game.Speed = 8;
+        for (int i = 0; i < 150 && game.Overlay.Banner == ""; i++)
+        {
+            if (giant.AttackTarget == 0 && world.AllUnits.FirstOrDefault(u => u.Owner == 1) is { } prey) game.Issue(new AttackCommand(0, giant.Id, prey.Id));
+            await Seconds(0.1);
+        }
+        game.Speed = 1;
+        Check("beating the enemy wins the battle", game.Overlay.Banner == "Victory");
+        await Until(() => screen.Visible, 10);
+        await Seconds(0.3);
+        Shot("237-after");
+        Check("the territory is ours", screen.Visible && screen.Campaign.State.Owners[other.Territory] == "AT" && screen.Campaign.State is { Battles: 1, Captured: 1, Tech: 2 } && screen.Story.Text.StartsWith("Victory"));
+        PressKey(Key.Escape);
+        await Seconds(0.2);
+        Check("Esc closes the screen", !screen.Visible);
+        game.Load("M8");
+        await Seconds(0.3);
+        SavedGame.Folder = folder;
+        Check("an ordinary game is still one", !game.World.IsMission && game.Playing == null && game.World.Players.Count == 2);
     }
 
     private async Task MinorHouses()

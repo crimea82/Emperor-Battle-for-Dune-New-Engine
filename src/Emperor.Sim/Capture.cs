@@ -1,7 +1,7 @@
 namespace Emperor.Sim;
 
 /// <summary>An engineer took over a building. It still is the same one, but <paramref name="From"/> has lost it.</summary>
-public sealed record Captured(Building Building, int From, Unit Engineer) : SimEvent;
+public sealed record Captured(Building Building, int From, Unit? Engineer) : SimEvent;
 
 /// <summary>Engineers walk up to an enemy building and take it over. That costs them their place among the units.</summary>
 public sealed partial class World

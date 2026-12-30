@@ -16,10 +16,22 @@ public partial class EntityView : Node3D
     /// <summary>Everyone gets the colour of the house; whoever comes later with the same house gets another one.</summary>
     public static void ColourAs(IReadOnlyList<House> houses)
     {
-        static Color Of(House h) => h == House.Atreides ? Blue : h == House.Harkonnen ? Red : new Color(0.20f, 0.70f, 0.25f);
         var spare = new Queue<Color>([new(0.62f, 0.30f, 0.80f), new(0.95f, 0.80f, 0.15f), new(0.15f, 0.75f, 0.80f), new(0.95f, 0.50f, 0.10f), new(0.95f, 0.55f, 0.75f), new(0.80f, 0.80f, 0.80f), new(0.45f, 0.30f, 0.15f)]);
-        PlayerColours = houses.Select((h, i) => houses.Take(i).Contains(h) ? spare.Dequeue() : Of(h)).ToArray();
+        PlayerColours = houses.Select((h, i) => houses.Take(i).Contains(h) ? spare.Dequeue() : ColourOf(h)).ToArray();
     }
+
+/// <summary>In a mission, whose script decides about everybody but the first two.</summary>
+    /// <returns>Who has another colour than before.</returns>
+    public static IReadOnlyList<int> ColourAs(IReadOnlyList<Player> players, House mine, House enemy)
+    {
+        // By the numbers in the scripts.
+        Color[] named = [Blue, Red, ColourOf(House.Ordos), new(0.62f, 0.30f, 0.80f), new(0.65f, 0.65f, 0.65f), new(0.75f, 0.62f, 0.42f), new(0.95f, 0.50f, 0.10f), new(0.95f, 0.80f, 0.15f)];
+        Color[] before = PlayerColours;
+        PlayerColours = players.Select(p => p.Colour is { } c ? named[Math.Clamp(c, 0, named.Length - 1)] : p.Id == 0 ? ColourOf(mine) : p.Id == 1 ? ColourOf(enemy) : named[4]).ToArray();
+        return players.Select(p => p.Id).Where(p => p >= before.Length || before[p] != PlayerColours[p]).ToList();
+    }
+
+    public static Color ColourOf(House h) => h == House.Atreides ? Blue : h == House.Harkonnen ? Red : new Color(0.20f, 0.70f, 0.25f);
 
     private const double ShimmerFrame = 0.1; // seconds; our own choice
     private double shimmerTime;

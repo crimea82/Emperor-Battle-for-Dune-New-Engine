@@ -59,6 +59,12 @@ public partial class Main : Node3D
     public IReadOnlyList<int> Teams { get; private set; } = [0, 1];
     public IReadOnlyList<House> Houses { get; private set; } = [House.Atreides, House.Harkonnen];
     public NewGameMenu Menu { get; } = new();
+    public CampaignScreen Campaign { get; } = new();
+    public MissionPanel Mission { get; } = new();
+    public bool InMenu => Menu.Visible || Campaign.Visible;
+    /// <summary>The mission of the campaign that is being played.</summary>
+    public MissionOffer? Playing { get; private set; }
+    public static bool HasCampaign => HasGameData && OriginalMission.Available(GameData);
     public ScreenMode Screen { get; private set; } = null!;
     /// <summary>The building waiting for a place under the mouse.</summary>
     public BuildingType? Placing => World.Buildings.FirstOrDefault(b => b.Id == placingYard)?.Ready;
@@ -132,8 +138,12 @@ public partial class Main : Node3D
         layer.AddChild(Tools);
         Map.Game = this;
         layer.AddChild(Map);
+        Mission.Game = this;
+        layer.AddChild(Mission);
         Menu.Game = this;
         layer.AddChild(Menu);
+        Campaign.Game = this;
+        layer.AddChild(Campaign);
 
         string? Option(string name) => OS.GetCmdlineUserArgs().FirstOrDefault(a => a.StartsWith(name))?[name.Length..];
         string? test = Option("--selftest=");
@@ -192,9 +202,32 @@ public partial class Main : Node3D
 
     public void Load(string mapId, bool fullBase = false, int techLevel = World.MaxTechLevel, House? human = null, House? enemy = null, Difficulty difficulty = Difficulty.Normal, Sight sight = Sight.All, bool worms = false, IReadOnlyList<Seat>? others = null, IReadOnlyList<MinorHouse>? minor = null)
     {
+        Playing = null;
         Adopt(mapId, fullBase, techLevel, human ?? House.Atreides, others ?? [new Seat(enemy ?? House.Harkonnen, 1)], difficulty, sight, worms, minor ?? []);
         Restart();
     }
+
+    /// <summary>Begins a mission of the campaign.</summary>
+    public void Play(MissionOffer offer)
+    {
+        AdoptMission(offer, Campaign.Campaign!.State.Difficulty, Sight == Sight.All ? Sight.Fog : Sight);
+        before = Campaign.Campaign.State;
+        Restart();
+    }
+
+    private CampaignState? before; // how the campaign stood when the mission began
+
+    private void AdoptMission(MissionOffer offer, Difficulty difficulty, Sight sight)
+    {
+        MissionStart m = offer.Start;
+        models = null;
+        Adopt(m.Map, !m.IsBattle || m.Defends, m.TechLevel, House.Find(m.House)!, [new Seat(House.Find(m.Enemy)!, 1)], difficulty, sight, true, m.Minor.Select(n => MinorHouse.Find(n)!).ToList());
+        Playing = offer;
+    }
+
+    private static IReadOnlyDictionary<string, string>? campaignMaps;
+    /// <summary>For the campaign's maps, such as "T5  The Cauldron".</summary>
+    public static string MapName(string id) => NewGameMenu.NameOf(id, Path.GetFileName((campaignMaps ??= OriginalMission.Maps(GameData)).GetValueOrDefault(id) ?? id));
 
     private void Adopt(string mapId, bool fullBase, int techLevel, House human, IReadOnlyList<Seat> others, Difficulty difficulty, Sight sight, bool worms, IReadOnlyList<MinorHouse> minor)
     {
@@ -241,7 +274,7 @@ public partial class Main : Node3D
         try
         {
             // What was ordered since the last tick has not happened yet and is not part of it.
-            new SavedGame(SavedGame.CurrentFormat, setup with { Opponent = OpponentActive }, World.Tick, World.StateHash(), [rig.Position.X, rig.Position.Z, rig.Distance], recording).Write(name ?? NewName());
+            new SavedGame(SavedGame.CurrentFormat, setup with { Opponent = OpponentActive }, World.Tick, World.StateHash(), [rig.Position.X, rig.Position.Z, rig.Distance], recording, setup.Mission == null ? null : before).Write(name ?? NewName());
             Tell("Game saved");
             sounds?.Say("GameSaved");
             return true;
@@ -289,7 +322,21 @@ public partial class Main : Node3D
         }
         var (saved, game) = task.Result;
         GameSetup s = saved.Setup;
-        Adopt(s.Map, s.FullBase, s.TechLevel, House.Find(s.House)!, s.Others.Select(o => new Seat(House.Find(o.House)!, o.Team, o.Minor.Select(m => MinorHouse.Find(m)!).ToList())).ToList(), s.Difficulty, s.Sight, s.Worms, s.Minor.Select(m => MinorHouse.Find(m)!).ToList());
+        if (s.Mission != null && saved.Campaign is { } campaign && Campaign.Resume(campaign, s.Mission) is { } offer)
+        {
+            before = campaign;
+            AdoptMission(offer, s.Difficulty, s.Sight);
+        }
+        else if (s.Mission != null)
+        {
+            Tell("This game cannot be loaded. Its campaign does not have that mission.");
+            return;
+        }
+        else
+        {
+            Playing = null;
+            Adopt(s.Map, s.FullBase, s.TechLevel, House.Find(s.House)!, s.Others.Select(o => new Seat(House.Find(o.House)!, o.Team, o.Minor.Select(m => MinorHouse.Find(m)!).ToList())).ToList(), s.Difficulty, s.Sight, s.Worms, s.Minor.Select(m => MinorHouse.Find(m)!).ToList());
+        }
         OpponentActive = s.Opponent;
         Begin(s, game, saved.Recording);
         rig.Distance = saved.View[2];
@@ -308,7 +355,7 @@ public partial class Main : Node3D
     /// <summary>The same choices again, but other sandworms.</summary>
     private void Restart()
     {
-        var fresh = new GameSetup(MapId, FullBase, TechLevel, Houses[Scenario.Human].Name, Houses.Zip(Teams, Minors).Skip(1).Select(o => new Rival(o.First.Name, o.Second, o.Third.Select(m => m.Name).ToList())).ToList(), Difficulty, Sight, Worms, (ulong)System.Random.Shared.NextInt64(), Minors[0].Select(m => m.Name).ToList());
+        var fresh = new GameSetup(MapId, FullBase, TechLevel, Houses[Scenario.Human].Name, Houses.Zip(Teams, Minors).Skip(1).Select(o => new Rival(o.First.Name, o.Second, o.Third.Select(m => m.Name).ToList())).ToList(), Difficulty, Sight, Worms, (ulong)System.Random.Shared.NextInt64(), Minors[0].Select(m => m.Name).ToList(), Mission: Playing?.Start);
         Begin(fresh, fresh.Create(), new Recording());
     }
 
@@ -337,6 +384,13 @@ public partial class Main : Node3D
         placingYard = 0;
         Tool = Tool.None;
         overlay.Banner = "";
+        Mission.Clear();
+        crates.Clear();
+        over = 0;
+        rig.GlideTo(Vector2.Zero, 0);
+        rig.Following = null;
+        cameraStore = null;
+        if (World.IsMission) EntityView.ColourAs(World.Players, Houses[0], Houses[1]);
         Cell start;
         GroundView? ground = null;
         MapLight? light = null;
@@ -359,6 +413,7 @@ public partial class Main : Node3D
             WormRules = game.Worms;
             Heights = new HeightField(World.Map.Width, World.Map.Height, game.Map.Heights);
             start = game.Starts[Scenario.Human];
+            if (World.AllUnits.FirstOrDefault(u => u.Owner == Scenario.Human) is { } first && !World.Buildings.Any(b => b.Owner == Scenario.Human)) start = first.Cell;
             try
             {
                 if (models != null && MapGround.Load(game.Folder) is { } look)
@@ -417,7 +472,7 @@ public partial class Main : Node3D
     {
         FinishLoading();
         noticeLeft -= delta;
-        bool halted = Paused || Menu.Visible || IsLoading;
+        bool halted = Paused || InMenu || IsLoading;
         if (!halted)
         {
             pending = Math.Min(pending + delta * Speed, MaxTicksPerFrame * TickSeconds);
@@ -453,6 +508,7 @@ public partial class Main : Node3D
         if (OpponentActive) foreach (ComputerPlayer computer in Opponents) commands.AddRange(computer.Think(World));
         World.Step(commands);
         commands.Clear();
+        if (World.IsMission) SyncColours();
         foreach (Unit u in World.Units)
             if ((u.Load?.Id ?? u.Passenger) is not 0 and var held && views.TryGetValue(held, out var below)) views[u.Id].Hang = below.Top;
         foreach (EntityView view in views.Values.Where(v => v.Carrier == null)) view.Ticked();
@@ -619,14 +675,110 @@ public partial class Main : Node3D
         SyncStrikes();
         SyncFrigates();
         SyncShots();
-        SyncViews();
+        SyncViews(everythingIsOld: World.IsMission && World.Tick == 1);
         ShowWhatIsSeen();
+        if (World.IsMission) FollowScript();
         Announce();
         if (World.Tick % SpiceInterval == 0) mapView.Refresh();
         foreach (Player p in World.Players.Skip(1))
             if (Houses.Count > 2 && World.IsBeaten(p.Id) && beaten.Add(p.Id)) Tell($"{Houses[p.Id].Name} {(Teams[p.Id] == 0 ? "(ally) " : "")}is beaten");
-        if (World.HasWon(Scenario.Human)) overlay.Banner = "Victory";
-        else if (World.IsBeaten(Scenario.Human)) overlay.Banner = "Defeat";
+        if (HasWon) overlay.Banner = "Victory";
+        else if (HasLost) overlay.Banner = "Defeat";
+    }
+
+    private bool HasWon => World.IsMission ? World.MissionResult == MissionResult.Won : World.HasWon(Scenario.Human);
+    private bool HasLost => World.IsMission ? World.MissionResult == MissionResult.Lost : World.IsBeaten(Scenario.Human);
+
+    // ---- Missions ----
+
+    private readonly Dictionary<int, Node3D> crates = new();
+    public IReadOnlyDictionary<int, Node3D> CrateViews => crates;
+    private Vector2? cameraStore;
+    private int over; // ticks since the mission ended
+    private const int Aftermath = 4 * OriginalRules.TicksPerSecond;
+
+    private void SyncColours()
+    {
+        foreach (int player in EntityView.ColourAs(World.Players, Houses[0], Houses[1]))
+        {
+            models?.Forget(player);
+            foreach (var (id, view) in views.Where(v => v.Value.Entity.Owner == player).ToList())
+            {
+                view.QueueFree(); // SyncViews makes new ones
+                views.Remove(id);
+            }
+        }
+    }
+
+    /// <summary>Shows what the script says, and the crates; then what comes after the mission.</summary>
+    private void FollowScript()
+    {
+        foreach (SimEvent e in World.Events)
+        {
+            if (e is MissionMessage message && Playing != null)
+            {
+                if (MissionTexts.Of(Campaign.Texts.Messages, message.Text) is { } text) Mission.Say(text);
+            }
+            else if (e is MissionClock clock) Mission.SetClock(clock.Seconds);
+            else if (e is MissionAlert alert) Map.ShowAlert(PlaceOf(alert.At));
+            else if (e is Arrived { Player: Scenario.Human } reserves)
+            {
+                Map.ShowAlert(PlaceOf(reserves.At));
+                sounds?.Say("ReinforcementsHaveArrived");
+            }
+            else if (e is CrateFound { Player: Scenario.Human } found) Tell(found.Crate.Unit is { } gift ? $"Found: {gift.Name}" : $"Found: {found.Crate.Credits} credits");
+            else if (e is MissionCamera move) MoveCamera(move);
+        }
+        foreach (Crate crate in World.Crates)
+        {
+            if (!crates.TryGetValue(crate.Id, out Node3D? box)) scene.AddChild(crates[crate.Id] = box = CrateModel(crate));
+            box.Visible = World.IsVisible(Scenario.Human, crate.Cell);
+        }
+        foreach (int id in crates.Keys.Where(id => World.Crates.All(c => c.Id != id)).ToList())
+        {
+            crates[id].QueueFree();
+            crates.Remove(id);
+        }
+        if (World.MissionResult == MissionResult.Open || Playing is not { } played || ++over != Aftermath) return;
+        Playing = null; // it counts only once
+        Campaign.Finish(played, HasWon, World.ReachedGoal);
+        Campaign.Open();
+    }
+
+    private Node3D CrateModel(Crate crate)
+    {
+        Node3D box;
+        if (models?.For(crate.Unit == null ? "MoneyCrate" : "SardaukarCrate", -1) is { } data) box = models.Show(data, -1);
+        else box = new MeshInstance3D { Mesh = new BoxMesh { Size = Vector3.One * 0.6f }, MaterialOverride = new StandardMaterial3D { AlbedoColor = Colors.Goldenrod } };
+        box.Position = PlaceOf(crate.Cell);
+        return box;
+    }
+
+    private Vector3 PlaceOf(Cell c) => Heights.OnGround(c.X + 0.5f, c.Y + 0.5f);
+
+    private void MoveCamera(MissionCamera m)
+    {
+        Vector3? Where() => views.TryGetValue(m.Target, out var view) ? view.Position : null;
+        Vector3? at = m.Move == CameraMove.Track ? Where() : m.At is { } cell ? PlaceOf(cell) : null;
+        if (m.Inset)
+        {
+            Mission.LookAt(m.Move == CameraMove.Release ? null : at);
+            return;
+        }
+        switch (m.Move)
+        {
+            case CameraMove.Store: cameraStore = new Vector2(rig.Position.X, rig.Position.Z); break;
+            case CameraMove.Release: rig.Following = null; break;
+            case CameraMove.Track: rig.Following = Where; break;
+            case CameraMove.Restore when cameraStore is { } home:
+                rig.Following = null;
+                rig.GlideTo(home, m.Ticks * TickSeconds);
+                break;
+            case CameraMove.LookAt or CameraMove.PanTo when at is { } goal:
+                rig.Following = null;
+                rig.GlideTo(new Vector2(goal.X, goal.Z), m.Move == CameraMove.PanTo ? m.Ticks * TickSeconds : 0);
+                break;
+        }
     }
 
     private bool InView(Vector3 at) => World.IsVisible(Scenario.Human, new Cell(Mathf.FloorToInt(at.X), Mathf.FloorToInt(at.Z)));
@@ -809,9 +961,9 @@ public partial class Main : Node3D
         if (low && !lowPower) sounds.Say("LowPower", warning: true);
         lowPower = low;
         if (ended) return;
-        if (World.HasWon(Scenario.Human)) sounds.Say("MissionComplete");
-        else if (World.IsBeaten(Scenario.Human)) sounds.Say("MissionFailed");
-        ended = World.HasWon(Scenario.Human) || World.IsBeaten(Scenario.Human);
+        if (HasWon) sounds.Say("MissionComplete");
+        else if (HasLost) sounds.Say("MissionFailed");
+        ended = HasWon || HasLost;
     }
 
     /// <summary>The selected units answer to what they were just told.</summary>
@@ -954,6 +1106,11 @@ public partial class Main : Node3D
             return;
         }
         if (IsLoading) return;
+        if (Campaign.Visible)
+        {
+            if (e is InputEventKey { Pressed: true, Keycode: Key.Escape }) Campaign.Hide();
+            return;
+        }
         if (Menu.Visible)
         {
             if (e is InputEventKey { Pressed: true, Keycode: Key.Escape or Key.G }) Menu.Hide();
@@ -1030,6 +1187,7 @@ public partial class Main : Node3D
             case Key.Space: Paused = !Paused; break;
             case Key.Equal or Key.Plus or Key.KpAdd: Speed = Math.Min(8, Speed * 2); break;
             case Key.Minus or Key.KpSubtract: Speed = Math.Max(0.5, Speed / 2); break;
+            case Key.R when World.IsMission && Playing == null: Campaign.Open(); break;
             case Key.R: Restart(); break;
             case Key.G: Menu.Open(); break;
             case Key.F5: Save(SavedGame.Quick); break;

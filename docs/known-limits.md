@@ -20,6 +20,15 @@ Values come from the original `Rules.txt` wherever it has them. Where it is sile
   whatever the building's health, it keeps that health and its upgrade, what was in production is paid back to the former owner, and the new one can produce
   everything there that the former could. The Harkonnen engineer has a pistol, which he only uses against units. The computer keeps one ready when it has
   1000 credits to spare and sends him like a saboteur.
+- The campaign: phases, tech levels, the map with its neighbours, the missions, their scripts, texts and goals are the original's. How it chose among them is not in the files, so these are ours:
+  at first each territory belongs to the house whose capital is closest; missions are drawn from those for the phase and both houses; after each battle one of the enemies takes a territory from the other, and in 40% of the cases,
+  but never twice in a row, one attacks a territory of the player's, preferably where something was left behind by an earlier mission; capitals can only be attacked in the third phase; winning a mission's own goal makes the minor houses
+  friends that help in the mission that follows. The Harkonnen choose a side in their civil war. Lost missions between the phases can be tried again.
+- Battles in the campaign: whoever holds the territory has a base, the other a construction vehicle, and an attacked enemy waits six minutes before the first attack. Each neighbouring territory, up to three, sends a small group
+  of reserves, one every three minutes. The homeworld attacks have no spice in reach, so the player gets a yard and 5000 credits there.
+- Mission scripts: nearly all of the 162 functions work. Not done: freezing the game and turning the camera in cut scenes, hints on units, sounds, nuclear strikes, crates other than money and units, and which way buildings face. No table was
+  found that links messages to the recorded voices, so they are only shown. Units that follow a script leave unarmed buildings alone until told to attack. The tutorial is left out. Nobody has played all of the missions here
+  yet: a tool runs each for some minutes, and that shows no more than that they work, not that each can be won.
 - Sandworms: how often they come, how long the surface worm stays, how far it feels units, its speed, health and bite and how much worms like each unit are
   the rules' values. Our choices, as nothing explains them: a worm comes only if somebody is on the sand, near one of those units, picked by how much worms
   like them; the sign shows for 75 ticks; those that burst out from below bite once, after 70 ticks, and swallow everything worms like within 1.5 tiles

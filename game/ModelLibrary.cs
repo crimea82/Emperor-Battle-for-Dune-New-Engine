@@ -132,6 +132,13 @@ public sealed class ModelLibrary
     }
     private readonly Dictionary<int, Texture2D?> chevrons = new();
 
+    /// <summary>For a player whose colour has changed.</summary>
+    public void Forget(int player)
+    {
+        foreach (var key in models.Keys.Where(k => k.Item2 == player).ToList()) models.Remove(key);
+        foreach (var key in materials.Keys.Where(k => k.Item2 == player).ToList()) materials.Remove(key);
+    }
+
     /// <summary>A bullet, flash or explosion by its name in the art index. Null if it has nothing to draw.</summary>
     private ModelData? Effect(string? name)
     {

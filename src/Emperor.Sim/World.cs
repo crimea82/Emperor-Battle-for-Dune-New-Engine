@@ -68,8 +68,14 @@ public sealed partial class World
         return player;
     }
 
-    /// <summary>They do not shoot at each other and share what they see. Goes for a player and himself too, but for nobody and the worms.</summary>
-    public bool AreAllies(int one, int other) => one == other || (one >= 0 && other >= 0 && players[one].Team == players[other].Team);
+    /// <summary>They do not shoot at each other. Goes for a player and himself too, but for nobody and the worms.</summary>
+    /// <param name="player">Whose view counts, if it is not mutual: that happens in missions only.</param>
+    public bool AreAllies(int one, int player) => one == player || (one >= 0 && player >= 0 && (relations?[player, one] ?? Relation.ByTeam) switch
+    {
+        Relation.ByTeam => players[one].Team == players[player].Team,
+        Relation.Enemy => false,
+        _ => true,
+    });
 
     /// <summary>Whether all enemies of a player are beaten.</summary>
     public bool HasWon(int player) => players.Exists(p => !AreAllies(p.Id, player)) && players.TrueForAll(p => AreAllies(p.Id, player) || IsBeaten(p.Id));
@@ -152,6 +158,7 @@ public sealed partial class World
         searches = 0;
         if (commands != null)
             foreach (Command command in commands) Apply(command);
+        RunMission();
         foreach (Unit unit in units)
         {
             unit.Shield = Math.Min(unit.Type.MaxShield, unit.Shield + unit.Type.ShieldRepair);
@@ -189,6 +196,7 @@ public sealed partial class World
         Leech();
         Deviate();
         FinishSales();
+        JudgeMission();
         if (visions.Count > 0 && Tick % SightInterval == 0) LookAround();
         Tick++;
     }
@@ -248,7 +256,9 @@ public sealed partial class World
             case PlaceCommand place when building.Ready is { } type && CanPlace(type, place.Origin) && IsNearBase(command.Player, type, place.Origin):
                 building.Items.RemoveAt(0);
                 building.Progress = building.Paid = 0;
-                AddBuilding(players[command.Player], type, place.Origin).OwesUnit = type.FreeUnit != null;
+                Building put = AddBuilding(players[command.Player], type, place.Origin);
+                put.OwesUnit = type.FreeUnit != null;
+                if (mission != null) making.Add((put.Owner, put.Id, false));
                 break;
             case PlaceWallCommand wall when building.Ready is { IsWall: true } type && Map.Contains(wall.From) && Map.Contains(wall.To):
                 BuildWall(building, type, wall.From, wall.To);
@@ -706,11 +716,12 @@ public sealed partial class World
     /// <param name="alone">Without the carryall that a new harvester brings.</param>
     private bool TryDeliver(Building building, UnitType type, bool alone = false)
     {
-        bool IsFree(Cell c) => (type.MoveClass == MoveClass.Air ? !units.Exists(u => u.Type.MoveClass.Flies && u.Cell == c) : OccupantAt(c) == 0) && !buildings.Exists(b => b.DockCell == c);
+        bool IsFree(Cell c) => (type.MoveClass == MoveClass.Air ? !units.Exists(u => u.Type.MoveClass.Flies && u.Cell == c) : OccupantAt(c) == 0) && !buildings.Exists(b => b.DockCell == c) && Map.CanPass(c, type.MoveClass); // a script may have built with the door against a cliff
         Cell exit = (building.ExitCell ?? building.DockCell)!.Value;
         var way = pathfinder.FindNearest(exit, IsFree, type.MoveClass);
         if (way == null || way.Count > MaxExitDistance) return false;
         Unit unit = AddUnit(players[building.Owner], type, way.Count > 0 ? way[^1] : exit);
+        if (mission != null) making.Add((unit.Owner, unit.Id, false));
         if (!alone && type.ComesWith is { } extra) AddUnit(players[building.Owner], extra, unit.Cell);
         // New harvesters start working on their own instead.
         if (building.Rally is { } rally && !type.IsHarvester &&
@@ -861,6 +872,7 @@ public sealed partial class World
                 if (damage > absorbed) SlowDown(hurt);
             }
             if (target is Unit { Type.IsHarvester: true } harvester) harvester.ThreatenedUntil = Tick + ThreatTicks;
+            if (mission != null && FindAny(attacker) is { } offender) fights.Add((attacker, offender.Owner, target.Owner));
         }
         if (hits.Count == 0) return;
         hits.Clear();
@@ -889,6 +901,7 @@ public sealed partial class World
     private Entity? NearestEnemyInRange(Entity shooter, (int X, int Y) from, Weapon weapon)
     {
         int owner = shooter.Owner;
+        IEnumerable<Building> targets = IsScripted(owner) ? buildings.Where(b => b.Type.Weapon != null) : buildings;
         Entity? Closest(IEnumerable<Entity> candidates)
         {
             Entity? best = null;
@@ -907,8 +920,8 @@ public sealed partial class World
         }
         // Turning harvesters again and again would only keep everybody else from shooting them.
         if (weapon.LeechPerTick > 0 && Closest(units.Where(u => u.Larva == null && CanLeech(weapon, u))) is { } host) return host;
-        if (weapon.DeviateTicks > 0) return Closest(units.Where(u => u.Type.Weapon != null && CanDeviate(weapon, u))) ?? Closest(units.Where(u => !CanDeviate(weapon, u))) ?? Closest(buildings);
-        return Closest(units) ?? Closest(worms.Where(w => w.CanBeHit)) ?? Closest(buildings);
+        if (weapon.DeviateTicks > 0) return Closest(units.Where(u => u.Type.Weapon != null && CanDeviate(weapon, u))) ?? Closest(units.Where(u => !CanDeviate(weapon, u))) ?? Closest(targets);
+        return Closest(units) ?? Closest(worms.Where(w => w.CanBeHit)) ?? Closest(targets);
     }
 
     private static bool InRange((int X, int Y) from, Entity target, int range) =>
@@ -1080,6 +1093,7 @@ public sealed partial class World
             foreach (var (item, paid) in t.Items) { Add(item); Add(paid); }
         }
         foreach (Strike s in strikes) { Add(s.Id); Add(s.Owner); Add(s.Aim.X); Add(s.Aim.Y); Add(s.TicksLeft); }
+        foreach (long value in MissionState()) Add(value);
         foreach (Pool p in pools)
         {
             Add(p.Id); Add(p.Owner); Add(p.Position.X); Add(p.Position.Y); Add(p.TicksLeft); Add(p.IsBurning ? 1 : 0);

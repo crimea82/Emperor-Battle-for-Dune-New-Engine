@@ -13,7 +13,7 @@ Godot 4 for the display. It reads the maps, rules, models, textures and sounds f
 
 ## Status
 
-An early work in progress. Skirmishes against the computer are playable from the first building to the last.
+An early work in progress. Skirmishes against the computer are playable from the first building to the last, and there is the campaign.
 
 What works:
 - Atreides, Harkonnen and Ordos on the original's 34 multiplayer maps, one person against the computer, tech levels 1 to 8
@@ -22,6 +22,7 @@ What works:
 - Unexplored ground, fog of war and hills that block the view; high ground gives range
 - Sandworms
 - The minor houses Fremen, Sardaukar, Ix, Tleilaxu and Guild, two for each player, with their units and what those can do: riding worms, folding space, making copies, infecting soldiers and vehicles
+- The campaign for Arrakis, for each of the three houses: the map of 33 territories, the original's missions with their scripts, texts and goals, minor houses as friends, and enemies that strike back
 - Saved games
 - Aircraft, helipads, carryalls and repair vehicles
 - The original's animated models, damaged buildings, terrain, light, sound effects, announcer and music
@@ -29,7 +30,7 @@ What works:
 - A computer opponent that expands, attacks, retreats, repairs and raids, and three difficulty levels
 
 What does not, so far:
-- No campaign, no multiplayer
+- No multiplayer; no videos or voices in the missions, and the tutorial is missing
 - Tested on Linux, and on Windows only a little
 
 [docs/known-limits.md](docs/known-limits.md) has the details, and says which behaviour is the original's and which is our guess.
@@ -50,7 +51,7 @@ official godotengine/godot releases), unpacked into `tools/` or named by `$GODOT
     ./play.sh --no-worms               # leaves the sandworms out (original maps)
     ./play.sh --map=M14                # any multiplayer map, or --map=builtin
     ./play.sh --selftest=/some/folder  # play a scripted game through input events and save screenshots
-                                       # (add --parts=builtin, original, construction, aircraft, carryalls, mending, damage, shots, sound, houses, shields, deviator, promotions, saboteur, eye, stealth, sight, worms, saving, infantry, digging, abilities, starport, radar, palace, sides, minor or screen for some of it)
+                                       # (add --parts=builtin, original, construction, aircraft, carryalls, mending, damage, shots, sound, houses, shields, deviator, promotions, saboteur, eye, stealth, sight, worms, saving, infantry, digging, abilities, starport, radar, palace, sides, minor, campaign or screen for some of it)
     dotnet test                        # simulation tests
 
 ## Windows
@@ -116,9 +117,15 @@ installed or run. Tried with ISO images of the English version; other versions m
 
    `dotnet run --project src/Emperor.Import -- sounds gamedata/extracted` checks them; it should name no missing sounds.
 
-6. Start the game with `./play.sh`. It finds the files by itself and opens a menu for the first game.
+6. For the campaign, extract four more archives: its rules, the missions, the texts and the map of the territories. They should report 19, 230, 9 and 300 entries.
 
-Folder and file names are case-sensitive; the game looks for exactly `gamedata/extracted/3DDATA0001`, `MAPS0001` and `MODEL0001`.
+       for a in CAMPAIGN0001 MISSIONS0001 STRINGS0001 UI0001; do dotnet run --project src/Emperor.Import -- extract gamedata/cab/data/$a.RFH gamedata/cab/data/$a.RFD gamedata/extracted/$a; done
+
+   `dotnet run --project src/Emperor.Import -- missions gamedata/extracted` plays the beginning of all 227 missions and should name none that failed.
+
+7. Start the game with `./play.sh`. It finds the files by itself and opens a menu for the first game.
+
+Folder and file names are case-sensitive; the game looks for exactly `gamedata/extracted/3DDATA0001`, `MAPS0001` and `MODEL0001`, and for the campaign the four above.
 Afterwards `gamedata/disc1` and `gamedata/cab` can be deleted. Git ignores everything in `gamedata/`.
 
 What we found out about the files is in [docs/file-formats.md](docs/file-formats.md).

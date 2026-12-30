@@ -14,8 +14,9 @@ public sealed record Rival(string House, int Team, IReadOnlyList<string> Minor);
 /// <param name="Others">Everybody else; the player is in team 0.</param>
 /// <param name="Minor">The player's minor houses.</param>
 /// <param name="Seed">For the sandworms.</param>
+/// <param name="Mission">Of the campaign; then it decides about everything but difficulty, sight and seed.</param>
 /// <param name="Opponent">Whether the computer plays; it does not in most self-tests.</param>
-public sealed record GameSetup(string Map, bool FullBase, int TechLevel, string House, IReadOnlyList<Rival> Others, Difficulty Difficulty, Sight Sight, bool Worms, ulong Seed, IReadOnlyList<string> Minor, bool Opponent = true)
+public sealed record GameSetup(string Map, bool FullBase, int TechLevel, string House, IReadOnlyList<Rival> Others, Difficulty Difficulty, Sight Sight, bool Worms, ulong Seed, IReadOnlyList<string> Minor, bool Opponent = true, MissionStart? Mission = null)
 {
     /// <param name="Match">Null on the built-in map.</param>
     public sealed record Game(World World, IReadOnlyList<ComputerPlayer> Computers, OriginalSkirmish? Match);
@@ -24,6 +25,13 @@ public sealed record GameSetup(string Map, bool FullBase, int TechLevel, string 
     public Game Create()
     {
         if (Map == Main.BuiltIn) return new(Scenario.Create(), [new ComputerPlayer(Scenario.Enemy)], null);
+        if (Mission != null)
+        {
+            OriginalSkirmish mission = OriginalMission.Create(Main.GameData, Mission, Difficulty, Seed);
+            mission.World.SetSight(mission.World.Players[Scenario.Human], Sight);
+            mission.World.SetSight(mission.World.Players[Scenario.Enemy], Sight, OriginalSkirmish.ComputerSeesAllFrom);
+            return new(mission.World, OriginalMission.Computers(Mission), mission);
+        }
         House Side(string name) => Assets.House.Find(name) ?? throw new InvalidDataException($"There is no house {name}.");
         List<MinorHouse> Minors(IReadOnlyList<string> names) => names.Select(n => MinorHouse.Find(n) ?? throw new InvalidDataException($"There is no minor house {n}.")).ToList();
         var match = OriginalSkirmish.Create(Main.GameData, Map, Others.Select(o => new Seat(Side(o.House), o.Team, Minors(o.Minor))).Prepend(new Seat(Side(House), 0, Minors(Minor))).ToList(), FullBase, TechLevel, Difficulty);
@@ -35,10 +43,11 @@ public sealed record GameSetup(string Map, bool FullBase, int TechLevel, string 
 }
 
 /// <param name="Hash">Fingerprint of the world at that tick.</param>
+/// <param name="Campaign">How it stood before the mission that is being played.</param>
 /// <param name="View">Where the camera was: x, z and distance.</param>
-public sealed record SavedGame(int Format, GameSetup Setup, int Tick, ulong Hash, float[] View, Recording Recording)
+public sealed record SavedGame(int Format, GameSetup Setup, int Tick, ulong Hash, float[] View, Recording Recording, CampaignState? Campaign = null)
 {
-    public const int CurrentFormat = 3;
+    public const int CurrentFormat = 4;
     public const string Quick = "Quick save";
     /// <summary>Another one for the self-test, which must not touch the player's.</summary>
     public static string Folder { get; set; } = ProjectSettings.GlobalizePath("user://saves");

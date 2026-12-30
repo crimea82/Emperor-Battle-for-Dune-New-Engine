@@ -22,6 +22,16 @@ starts at `metaEnd + 8`. Tile types: 0 sand, 1 rock (the only one to build on), 
   tile corner, 05 holds named points in game units (the `Base` ones are the start positions). Some maps have unexplained data after 05.
 - `MODEL0001/Rules.txt` holds the original rules. The game runs at 25 ticks per second: so say eleven comments, most of them in
   `AI0001`, such as `875 // 35 seconds`; two in `Rules.txt` (6600 ticks = 5.5 minutes) fit 20 instead.
+- `MISSIONS0001/*.tok` are the mission scripts, one line of code per zero-terminated line, after two int32 (length and number of lines). 0x80 is followed by the number of a
+  function, declaration or keyword (0 `ModelTick` to 161 `NormalConditionLose`, 162-164 `int`, `Obj`, `Pos`, 165 `if` to 180 `=`), 0x81 by a variable, 0x82 by an object type, 0x83 by a message and 0x84 by a hint.
+  Numbers have seven bits per byte with the top bit set, one byte for variables and two for the rest. Everything else is plain text. The names of the functions are in the
+  original program, in this order. The whole script runs once per tick. Object types count through the lists of explosions, spice mounds, splats, crates, debris, bullets, buildings and units in `Rules.txt`.
+  Messages count through the `MissionMessages` of all files in `STRINGS0001`, in the order of the files' names.
+- `MISSIONS0001/header.tok`: an int32 count, then 232 bytes per mission. Name at 0, int32 phase at 72, the player's house as three flags (Atreides, Ordos, Harkonnen) at 76, the enemies' at 86,
+  whether the player defends at 97, int32 numbers of the hint, briefing and both debriefings at 104 to 116 and of the mission that follows there at 120, and at 219 one byte each for Ix, Tleilaxu, Fremen, Sardaukar and Guild (1 friend, -1 foe).
+  Names ending in `Fail` and `Win` stand for the other outcome of the mission before.
+- `UI0001/FRONTEND/CAMPAIGN.XBF` holds the flat shapes of the 33 territories as parts `F01` to `F33`; `CAMPAIGN0001/arrakis connections.txt` lists their neighbours. The map of territory 5 is `#T5`.
+  In maps without territories the point `Base/Default` is the player's place, except on the homeworlds, where it is the stronghold that is attacked.
 - One tile is 32 game units; ranges are in tiles, speeds in game units per tick. Passable terrain is listed per unit, and almost no
   ground unit may enter a dustbowl.
 - Our own model reader gives the same part, vertex, face, key and shape totals as xanlib for the 1,271 models of `3DDATA0001`, and

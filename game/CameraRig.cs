@@ -17,6 +17,19 @@ public partial class CameraRig : Node3D
     public bool EdgeScroll { get; set; } = true;
     public float Distance { get => distance; set => distance = Mathf.Clamp(value, MinDistance, MaxDistance); }
 
+    private (Vector2 From, Vector2 To, double Seconds, double Passed)? glide;
+
+    /// <summary>Moves there by itself, unless the player goes somewhere else.</summary>
+    public void GlideTo(Vector2 goal, double seconds)
+    {
+        glide = null;
+        if (seconds <= 0) LookAtGround(goal.X, goal.Y);
+        else glide = (new Vector2(Position.X, Position.Z), goal, seconds, 0);
+    }
+
+    /// <summary>What to stay with, until the player goes somewhere else.</summary>
+    public Func<Vector3?>? Following { get; set; }
+
     public override void _Ready()
     {
         AddChild(Camera);
@@ -50,6 +63,15 @@ public partial class CameraRig : Node3D
         if (Input.IsKeyPressed(Key.Q)) yaw += 1.8f * (float)delta;
         if (Input.IsKeyPressed(Key.E)) yaw -= 1.8f * (float)delta;
 
+        if (pan != Vector2.Zero) (glide, Following) = (null, null);
+        else if (glide is { } g)
+        {
+            g.Passed = Math.Min(g.Seconds, g.Passed + delta);
+            glide = g.Passed < g.Seconds ? g : null;
+            Vector2 at = g.From.Lerp(g.To, Mathf.SmoothStep(0f, 1f, (float)(g.Passed / g.Seconds)));
+            LookAtGround(at.X, at.Y);
+        }
+        else if (Following?.Invoke() is { } target) LookAtGround(target.X, target.Z);
         Vector3 move = new Vector3(pan.X, 0, pan.Y).LimitLength(1f).Rotated(Vector3.Up, yaw) * distance * 0.9f * (float)delta;
         LookAtGround(Position.X + move.X, Position.Z + move.Z);
     }

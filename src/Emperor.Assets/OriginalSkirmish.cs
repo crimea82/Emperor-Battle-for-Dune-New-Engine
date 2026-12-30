@@ -80,27 +80,32 @@ public sealed class OriginalSkirmish
         House[] houses = players.Select(p => p.House).ToArray();
         for (int i = 0; i < players.Count; i++)
         {
-            OriginalRules rules = sides[i];
-            BuildingType yard = rules.Building(houses[i].Code + "ConYard");
-            Player player = world.AddPlayer(5000, yard, techLevel, players[i].Team);
-            Cell? keepFree = null;
-            if (fullBase)
-            {
-                foreach (string building in new[] { "ConYard", "Refinery", "Barracks", "Factory", "SmWindtrap" })
-                    Place(world, player, rules.Building(houses[i].Code + building), starts[i]);
-            }
-            else
-            {
-                // Where it can be deployed at once, and with room for more buildings around it.
-                keepFree = Placement.Find(world, yard, starts[i], 2, 40) ?? Placement.Find(world, yard, starts[i], 0, 40) ??
-                    throw new InvalidDataException($"No room for {yard.Name} near {starts[i]}.");
-                world.AddUnit(player, yard.PacksInto!, new Cell(keepFree.Value.X + yard.Width / 2, keepFree.Value.Y + yard.Height / 2));
-            }
-            foreach (string unit in (fullBase ? new[] { "Harvester", "Harvester" } : []).Concat(houses[i].Escort))
-                Place(world, player, rules.Unit(unit), starts[i], c => keepFree is not { } k ||
-                    c.X < k.X || c.Y < k.Y || c.X >= k.X + yard.Width || c.Y >= k.Y + yard.Height);
+            Player player = world.AddPlayer(5000, sides[i].Building(houses[i].Code + "ConYard"), techLevel, players[i].Team);
+            Settle(world, player, sides[i], houses[i], starts[i], fullBase);
         }
         return new OriginalSkirmish { World = world, Map = file, Name = Path.GetFileName(folder), Folder = folder, Starts = starts, Worms = sides[0].Worms() };
+    }
+
+    /// <summary>What a player begins with.</summary>
+    internal static void Settle(World world, Player player, OriginalRules rules, House house, Cell start, bool fullBase)
+    {
+        BuildingType yard = player.Yard!;
+        Cell? keepFree = null;
+        if (fullBase)
+        {
+            foreach (string building in new[] { "ConYard", "Refinery", "Barracks", "Factory", "SmWindtrap" })
+                Place(world, player, rules.Building(house.Code + building), start);
+        }
+        else
+        {
+            // Where it can be deployed at once, and with room for more buildings around it.
+            keepFree = Placement.Find(world, yard, start, 2, 40) ?? Placement.Find(world, yard, start, 0, 40) ??
+                throw new InvalidDataException($"No room for {yard.Name} near {start}.");
+            world.AddUnit(player, yard.PacksInto!, new Cell(keepFree.Value.X + yard.Width / 2, keepFree.Value.Y + yard.Height / 2));
+        }
+        foreach (string unit in (fullBase ? new[] { "Harvester", "Harvester" } : []).Concat(house.Escort))
+            Place(world, player, rules.Unit(unit), start, c => keepFree is not { } k ||
+                c.X < k.X || c.Y < k.Y || c.X >= k.X + yard.Width || c.Y >= k.Y + yard.Height);
     }
 
     private static void Place(World world, Player player, BuildingType type, Cell near)

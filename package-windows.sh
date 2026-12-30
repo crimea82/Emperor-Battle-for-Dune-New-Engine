@@ -30,7 +30,16 @@ if [ -n "$suffix" ]; then
   mkdir -p "$data/MAPS0001"
   # Only what the game reads: models, rules, sound and the multiplayer maps.
   cp -r gamedata/extracted/{3DDATA0001,MODEL0001,SOUND} "$data/"
-  cp -r gamedata/extracted/MAPS0001/'#M'* "$data/MAPS0001/"
+  if [ -f gamedata/extracted/MISSIONS0001/header.tok ]; then # the campaign
+    cp -r gamedata/extracted/MAPS0001/. "$data/MAPS0001/"
+    cp -r gamedata/extracted/{CAMPAIGN0001,MISSIONS0001,STRINGS0001} "$data/"
+    if [ -d gamedata/extracted/UI0001/FRONTEND ]; then
+      mkdir -p "$data/UI0001/FRONTEND"
+      cp gamedata/extracted/UI0001/FRONTEND/CAMPAIGN.XBF "$data/UI0001/FRONTEND/"
+    fi
+  else
+    cp -r gamedata/extracted/MAPS0001/'#M'* "$data/MAPS0001/"
+  fi
 fi
 out="$PWD/dist/EmperorEngine-$version$suffix.exe"
 makensis -V2 "-DSOURCE=$stage/app" "-DOUTPUT=$out" "-DVERSION=$version" "-DSIZE_KB=$(du -sk "$stage/app" | cut -f1)" packaging/installer.nsi

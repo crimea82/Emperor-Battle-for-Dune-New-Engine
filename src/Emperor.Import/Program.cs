@@ -91,6 +91,51 @@ if (args is ["sounds", var gameFiles])
     return bad == 0 ? 0 : 1;
 }
 
+if (args is ["missions", var campaign, ..])
+{
+    // Plays the beginning of every mission of the campaign, with a computer in the person's place.
+    int length = args.Length > 2 ? int.Parse(args[2]) : 3000;
+    IReadOnlyList<MissionEntry> missions = MissionEntry.ParseAll(File.ReadAllBytes(Path.Combine(campaign, "MISSIONS0001", "header.tok")));
+    MissionTexts texts = MissionTexts.Load(Path.Combine(campaign, "STRINGS0001"));
+    var lines = new System.Collections.Concurrent.ConcurrentDictionary<int, string>();
+    int bad = 0;
+    Parallel.ForEach(missions.Where(m => m.House != null && m.Phase >= 0), m =>
+    {
+        try
+        {
+            bool battle = m.Phase is >= 1 and <= 3 or 20;
+            House mine = m.House!, foe = m.Enemies.FirstOrDefault(e => e != mine) ?? House.All.First(h => h != mine);
+            string Of(string atreides, string harkonnen, string ordos, House h) => h == House.Atreides ? atreides : h == House.Harkonnen ? harkonnen : ordos;
+            string map = m.Phase switch
+            {
+                0 => Of("U1", "U3", "U2", mine), 10 => Of("H1", "H3", "H2", mine), 11 => Of("D1", "V1", "D2", mine), 12 => Of("A1", "A3", "A2", foe), 13 => "E1", 14 => "C1", 15 => "V1",
+                20 => Of("T33", "T1", "T31", House.All.FirstOrDefault(h => m.Name.StartsWith(h.Code, StringComparison.OrdinalIgnoreCase)) ?? foe),
+                _ => $"T{3 + m.Number % 27}",
+            };
+            var start = new MissionStart(map, m.Name, mine.Code, foe.Code, battle, m.Defends, battle ? 5 : 8, m.Allies.Select(a => a.Name).Take(MinorHouse.Most).ToList(), battle ? [1, 1] : []);
+            World world = OriginalMission.Create(campaign, start, Difficulty.Normal, 7).World;
+            world.SetSight(world.Players[0], Sight.Fog);
+            List<ComputerPlayer> players = OriginalMission.Computers(start).Prepend(new ComputerPlayer(0, OriginalSkirmish.Computer)).ToList();
+            int said = 0, silent = 0;
+            while (world.Tick < length && world.MissionResult == MissionResult.Open)
+            {
+                world.Step(players.SelectMany(p => p.Think(world)).ToList());
+                foreach (MissionMessage message in world.Events.OfType<MissionMessage>())
+                    if (MissionTexts.Of(texts.Messages, message.Text) == null) silent++; else said++;
+            }
+            lines[m.Number] = $"{m.Name} on {map}: {world.MissionResult} after {world.Tick} ticks, {world.Players.Count} sides, {world.AllUnits.Count()} units, {world.Buildings.Count} buildings, {said} messages" + (silent > 0 ? $", {silent} without a text" : "");
+        }
+        catch (Exception e) when (e is InvalidDataException or InvalidOperationException or ArgumentException or NullReferenceException)
+        {
+            Interlocked.Increment(ref bad);
+            lines[m.Number] = $"{m.Name}: FAILED {e}";
+        }
+    });
+    foreach (var (_, line) in lines.OrderBy(l => l.Key)) Console.WriteLine(line);
+    Console.WriteLine($"{lines.Count} missions, {bad} failed");
+    return bad == 0 ? 0 : 1;
+}
+
 if (args is ["skirmish", var game, ..])
 {
     // Lets the computer play itself on every multiplayer map, or on the one given.
@@ -214,7 +259,7 @@ if (args is ["rules", var folder])
 
 if (args is not ["extract", var index, var data, var target])
 {
-    Console.Error.WriteLine("Usage: Emperor.Import extract <index.RFH> <data.RFD> <target folder>\n       Emperor.Import maps <folder> [picture folder]\n       Emperor.Import models <folder>\n       Emperor.Import rules <extracted folder>\n       Emperor.Import skirmish <extracted folder> [map id or all] [tech level] [house] [house] [easy, normal or hard for the first]\n       Emperor.Import sounds <extracted folder>");
+    Console.Error.WriteLine("Usage: Emperor.Import extract <index.RFH> <data.RFD> <target folder>\n       Emperor.Import maps <folder> [picture folder]\n       Emperor.Import models <folder>\n       Emperor.Import rules <extracted folder>\n       Emperor.Import missions <extracted folder> [ticks]\n       Emperor.Import skirmish <extracted folder> [map id or all] [tech level] [house] [house] [easy, normal or hard for the first]\n       Emperor.Import sounds <extracted folder>");
     return 2;
 }
 

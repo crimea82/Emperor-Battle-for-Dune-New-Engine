@@ -25,6 +25,7 @@ public partial class NewGameMenu : CenterContainer
     public Button LoadIt { get; } = new() { Text = "Load", CustomMinimumSize = new Vector2(90, 40) };
     public Button Keep { get; } = new() { Text = "Save this game", CustomMinimumSize = new Vector2(0, 40) };
     public Button Start { get; } = new() { Text = "Start", CustomMinimumSize = new Vector2(0, 40) };
+    public Button Campaign { get; } = new() { Text = "Campaign", CustomMinimumSize = new Vector2(0, 40) };
     public CheckBox FullScreen { get; } = new() { Text = "Full screen (F11)", FocusMode = FocusModeEnum.None };
     public Button Leave { get; } = new() { Text = "Quit", CustomMinimumSize = new Vector2(0, 40) };
     private HBoxContainer extras = null!;
@@ -81,6 +82,11 @@ public partial class NewGameMenu : CenterContainer
         Row("Tech level", Tech);
         var cancel = new Button { Text = "Back (Esc)", CustomMinimumSize = new Vector2(0, 40) };
         Start.Pressed += Begin;
+        Campaign.Pressed += () =>
+        {
+            Hide();
+            Game!.Campaign.Open();
+        };
         cancel.Pressed += Hide;
         Keep.Pressed += () =>
         {
@@ -114,7 +120,7 @@ public partial class NewGameMenu : CenterContainer
             return row;
         }
         extras = Beside(Worms, FullBase, Allied);
-        foreach (Control c in new Control[] { title, grid, others, more, extras, Start, Keep, old, FullScreen, Beside(cancel, Leave) }) column.AddChild(c);
+        foreach (Control c in new Control[] { title, grid, others, more, extras, Beside(Start, Campaign), Keep, old, FullScreen, Beside(cancel, Leave) }) column.AddChild(c);
         var margin = new MarginContainer();
         foreach (string side in new[] { "left", "right", "top", "bottom" }) margin.AddThemeConstantOverride("margin_" + side, 20);
         margin.AddChild(column);
@@ -134,6 +140,7 @@ public partial class NewGameMenu : CenterContainer
     public void Open()
     {
         choices.Visible = extras.Visible = Start.Visible = Main.HasGameData;
+        Campaign.Visible = Main.HasCampaign;
         title.Text = Main.HasGameData ? "New game" : "Emperor engine";
         Saved.Clear();
         foreach (string name in SavedGame.Names) Saved.AddItem(name);

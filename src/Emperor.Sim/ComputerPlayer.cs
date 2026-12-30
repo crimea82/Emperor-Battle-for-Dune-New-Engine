@@ -49,7 +49,7 @@ public sealed partial class ComputerPlayer
     public List<Command> Think(World world)
     {
         var orders = new List<Command>();
-        if (world.Tick % settings.ThinkInterval != 0) return orders;
+        if (world.Tick % settings.ThinkInterval != 0 || player >= world.Players.Count || !world.Players[player].IsComputer) return orders; // a mission may add him later
         var enemies = world.Units.Cast<Entity>().Concat(world.Buildings).Where(e => !world.AreAllies(e.Owner, player) && e is not Building { Type.IsWall: true } && world.CanSee(player, e)).ToList();
         ChooseRival(world, enemies);
         enemies.RemoveAll(e => e.Owner != rival && !(e is Unit u && IsThreat(world, u)));
