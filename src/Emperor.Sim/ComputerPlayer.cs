@@ -9,6 +9,8 @@ namespace Emperor.Sim;
 /// <param name="Deviators">The same for vehicles that turn others.</param>
 /// <param name="Saboteurs">How many to keep at home, waiting for an occasion.</param>
 /// <param name="Bombers">Aircraft that blow themselves up; the same.</param>
+/// <param name="Scouts">To go with the army, once anybody in hiding has been met.</param>
+/// <param name="UsesHighGround">Gathers on higher ground if there is any close by.</param>
 /// <param name="RetreatPercent">Attackers with less than this of their health and shield left go home, if they can recover there. 0 = never.</param>
 /// <param name="FirstAttackTick">No attack is started before this.</param>
 /// <param name="FirstWave">Units needed for the first attack.</param>
@@ -18,13 +20,14 @@ namespace Emperor.Sim;
 /// <param name="NoticeRadius">Tiles in which attackers turn on armed enemies before anything else.</param>
 public sealed record ComputerSettings(int ThinkInterval = 25, int Harvesters = 2, int FirstAttackTick = 3000,
     int FirstWave = 6, int WaveGrowth = 2, int MaxWave = 16, int DefendRadius = 10, int NoticeRadius = 7, int Turrets = 2,
-    int MaxHarvesters = 5, int Refineries = 2, int Helipads = 2, int RepairVehicles = 1, int Deviators = 3, int RetreatPercent = 35, int Saboteurs = 2, int Bombers = 1);
+    int MaxHarvesters = 5, int Refineries = 2, int Helipads = 2, int RepairVehicles = 1, int Deviators = 3, int RetreatPercent = 35, int Saboteurs = 2, int Bombers = 1,
+    int Scouts = 1, bool AvoidsWorms = true, bool UsesHighGround = true);
 
 /// <summary>
 /// A computer opponent. It only reads the world and issues ordinary commands, so it plays by the same rules as a person.
 /// It sees what <see cref="World.CanSee"/> lets it see. Uses no randomness: the same game always gets the same decisions.
 /// </summary>
-public sealed class ComputerPlayer
+public sealed partial class ComputerPlayer
 {
     private readonly int player;
     private readonly ComputerSettings settings;
@@ -51,6 +54,7 @@ public sealed class ComputerPlayer
         Train(world, enemies, orders, reserved);
         Fight(world, enemies, orders);
         Mend(world, orders, reserved);
+        AvoidWorms(world, orders);
         return orders;
     }
 
@@ -319,6 +323,9 @@ public sealed class ComputerPlayer
             int bomber = IndexOf(items, t => t is { Bomb: not null, MoveClass.Flies: true });
             if (bomber >= 0 && order < 0 && credits - reserved >= items[bomber].Cost + SaboteurReserve && world.LockOn(b, bomber) == OrderLock.None && counts.GetValueOrDefault(items[bomber]) < settings.Bombers &&
                 counts.Where(c => c.Key is { Weapon: not null, MoveClass.Flies: false }).Sum(c => c.Value) >= settings.FirstWave) best = bomber;
+            int scout = IndexOf(items, IsScout);
+            if (scout >= 0 && NeedsScout(enemies) && world.LockOn(b, scout) == OrderLock.None && counts.Where(c => IsScout(c.Key)).Sum(c => c.Value) < settings.Scouts &&
+                counts.Where(c => c.Key is { Weapon: not null, MoveClass.Flies: false }).Sum(c => c.Value) >= settings.FirstWave) best = scout;
             if (best < 0 || items[best].Cost + reserved > credits + b.Type.Item(best).Cost / 2) continue; // paid bit by bit, so half is enough to begin
             orders.Add(new TrainCommand(player, b.Id, best));
             credits -= items[best].Cost;
@@ -357,7 +364,7 @@ public sealed class ComputerPlayer
         pathfinder ??= new Pathfinder(world.Map);
         bool[] near = CloseTo(world, enemies);
         var road = pathfinder.FindNearest(b.ExitCell!.Value, c => near[world.Map.Index(c)], MoveClass.Vehicle);
-        return road is { Count: > 0 } ? road[Math.Min(6, road.Count / 4)] : null;
+        return road is { Count: > 0 } ? HighGroundNear(world, road[Math.Min(6, road.Count / 4)]) : null;
     }
 
     private void Fight(World world, List<Entity> enemies, List<Command> orders)
@@ -404,6 +411,7 @@ public sealed class ComputerPlayer
                 orders.Add(new AttackCommand(player, u.Id, threat.Id));
 
         var wave = army.Where(u => attackers.Contains(u.Id)).ToList();
+        Escort(world, wave, enemies, orders);
         if (gathering is { } place)
         {
             int there = wave.Count(u => DistanceSquared(place, u) <= GatherRadius * GatherRadius);
@@ -611,7 +619,7 @@ public sealed class ComputerPlayer
         bool[] near = CloseTo(world, enemies.Where(e => e is Building));
         var road = pathfinder.FindNearest(from.ExitCell!.Value, c => near[world.Map.Index(c)], MoveClass.Vehicle);
         if (road == null || road.Count < 2 * GatherDistance) return;
-        gathering = road[^GatherDistance];
+        gathering = HighGroundNear(world, road[^GatherDistance]);
         gatherUntil = world.Tick + 4 * 20 * road.Count / 10; // plenty for the slowest, but not for ever
     }
 
