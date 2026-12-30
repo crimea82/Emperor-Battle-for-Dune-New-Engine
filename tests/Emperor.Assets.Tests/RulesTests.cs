@@ -34,6 +34,7 @@ public class RulesTests
         Cost = 500
         BuildTime = 90 //was 100
         Speed = 2.5		//game coord per update
+        ViewRange = 4, 9,InfRock //was 3
         Armour = Heavy, 50, InfRock
         Health = 1200
         Size = 2
@@ -114,6 +115,7 @@ public class RulesTests
         ConYard = TRUE
         Occupy = b
         [Hangar]
+        ViewRange = 12  //was 10
         PrimaryBuilding = Yard
         Helipad = true
         Occupy = b
@@ -356,6 +358,14 @@ public class RulesTests
         Assert.Equal(rules.Unit("Tank").MaxHealth, tank.MaxHealth); // and nothing else
         Assert.Equal(1, changed.Unit("Clerk").BuildTicks);
         Assert.Equal(computer, level.ForComputer());
+    }
+
+    [Fact]
+    public void ReadsViewRanges()
+    {
+        Assert.Equal(9, rules.Unit("Tank").SightRange); // the larger one
+        Assert.Equal(12, rules.Building("Hangar").SightRange);
+        Assert.Equal(0, rules.Building("Port").SightRange);
     }
 
     [Fact]

@@ -1,4 +1,5 @@
 using Emperor.Assets;
+using Emperor.Sim;
 using Godot;
 using GridMap = Emperor.Sim.GridMap;
 
@@ -19,6 +20,7 @@ public partial class GroundView : MeshInstance3D
         uniform sampler2D shade : repeat_disable, filter_linear_mipmap;
         uniform sampler2D spice : repeat_disable, filter_linear;
         uniform sampler2D spice_texture : repeat_enable, filter_linear_mipmap;
+        uniform sampler2D seen : repeat_disable, filter_linear, hint_default_white;
         uniform vec3 ambient;
         uniform vec3 sun;
         uniform vec2 map_size;
@@ -36,7 +38,7 @@ public partial class GroundView : MeshInstance3D
             float amount = texture(spice, at / map_size).r;
             float cover = smoothstep(0.25, 0.75, amount + (t.a - 0.4) * 0.3 + grain.a * 0.8);
             colour = mix(colour, grain.rgb * vec3(1.25, 1.1, 1.0), cover * 0.65);
-            colour *= ambient + sun * lit;
+            colour *= (ambient + sun * lit) * texture(seen, at / map_size).r;
             // The Compatibility renderer works in plain colour values like the original; the others are linear.
             if (!OUTPUT_IS_SRGB) colour = mix(colour / 12.92, pow((colour + 0.055) / 1.055, vec3(2.4)), step(0.04045, colour));
             ALBEDO = colour;
@@ -66,6 +68,39 @@ public partial class GroundView : MeshInstance3D
         Mesh = Build(ground, texture);
         CastShadow = ShadowCastingSetting.Off; // hills already have their shadows in the shade picture
     }
+
+    private byte[]? seenBytes;
+    private ImageTexture? seenTexture;
+
+    /// <summary>How bright a tile has become, 0 to 255; for tests.</summary>
+    public int BrightnessAt(Cell c) => seenBytes?[map!.Index(c)] ?? 255;
+
+    /// <summary>Darkens what the player has not seen, and dims what is out of sight. Changes bit by bit from call to call, except for the first.</summary>
+    public void ShowSight(World world, int player)
+    {
+        bool changed = seenBytes == null;
+        byte[] now = seenBytes ??= new byte[map!.CellCount];
+        for (int i = 0; i < now.Length; i++)
+        {
+            Cell c = map!.CellAt(i);
+            int wanted = world.IsVisible(player, c) ? 255 : world.IsExplored(player, c) ? Remembered : 0;
+            int next = seenTexture == null ? wanted : now[i] + Math.Clamp(wanted - now[i], -FadeStep, FadeStep);
+            changed |= next != now[i];
+            now[i] = (byte)next;
+        }
+        if (!changed) return;
+        var picture = Image.CreateFromData(map!.Width, map.Height, false, Image.Format.R8, now);
+        if (seenTexture != null)
+        {
+            seenTexture.Update(picture);
+            return;
+        }
+        seenTexture = ImageTexture.CreateFromImage(picture);
+        for (int s = 0; s < Mesh.GetSurfaceCount(); s++) ((ShaderMaterial)Mesh.SurfaceGetMaterial(s)).SetShaderParameter("seen", seenTexture);
+    }
+
+    public const int Remembered = 115;
+    private const int FadeStep = 32; // per tick
 
     private Image SpiceImage()
     {

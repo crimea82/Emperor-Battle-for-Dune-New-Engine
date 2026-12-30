@@ -20,6 +20,9 @@ public sealed class OriginalSkirmish
     public static ComputerSettings Computer { get; } =
         new(ThinkInterval: 20, FirstAttackTick: 240 * OriginalRules.TicksPerSecond, FirstWave: 8, WaveGrowth: 3, MaxWave: 24, DefendRadius: 24, NoticeRadius: 14);
 
+    /// <summary>The computer sees no more than a person at first, then everything: TicksUntilAISeesIntoShroud in the original's ai.ini.</summary>
+    public const int ComputerSeesAllFrom = 3000;
+
     /// <summary>Ids of the multiplayer maps, such as "M8", with their folder.</summary>
     public static SortedDictionary<string, string> Maps(string data)
     {

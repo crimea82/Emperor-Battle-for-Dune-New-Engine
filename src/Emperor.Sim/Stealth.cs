@@ -28,10 +28,12 @@ public sealed partial class World
         events.Add(new StealthChanged(unit));
     }
 
-    /// <summary>Whether a player can see this. Only hidden units are ever out of sight, and scouts and turrets find those from further away.</summary>
+    /// <summary>Whether a player can see this. Scouts and turrets find hidden units from further away than others.</summary>
     public bool CanSee(int player, Entity e)
     {
-        if (e is not Unit { IsHidden: true } hidden || hidden.Owner == player) return true;
+        if (e.Owner == player) return true;
+        if (!IsInView(player, e)) return false;
+        if (e is not Unit { IsHidden: true } hidden) return true;
         foreach (Unit u in units)
             if (u.Owner == player && InRange(u.Position, hidden, Math.Max(u.Type.DetectionRange, u.Type.MoveClass.Flies ? 0 : NoticeRange))) return true;
         foreach (Building b in buildings)

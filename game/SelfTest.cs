@@ -17,7 +17,7 @@ public partial class SelfTest : Node
     private readonly string[]? parts;
     private int checks;
 
-    /// <param name="parts">Which to run: builtin, original, construction, aircraft, carryalls, mending, damage, shots, sound, houses, shields, deviator, promotions, saboteur, eye, stealth, screen. All when left out; separate runs can go side by side.</param>
+    /// <param name="parts">Which to run: builtin, original, construction, aircraft, carryalls, mending, damage, shots, sound, houses, shields, deviator, promotions, saboteur, eye, stealth, sight, screen. All when left out; separate runs can go side by side.</param>
     public SelfTest(Main game, string folder, string[]? parts = null) => (this.game, this.folder, this.parts) = (game, folder, parts);
     public SelfTest() : this(null!, "") { }
 
@@ -60,6 +60,7 @@ public partial class SelfTest : Node
         if (Wanted("saboteur") && Main.HasGameData) await Saboteurs();
         if (Wanted("eye") && Main.HasGameData) await EyeInTheSky();
         if (Wanted("stealth") && Main.HasGameData) await Stealth();
+        if (Wanted("sight") && Main.HasGameData) await Sights();
         GD.Print($"fps {Engine.GetFramesPerSecond()}, tick {game.World.Tick}");
     }
 
@@ -673,6 +674,77 @@ public partial class SelfTest : Node
     }
 
     /// <summary>Our own hidden units shimmer, the enemy's are gone until somebody finds them.</summary>
+    private async Task Sights()
+    {
+        game.OpponentActive = false;
+        game.Load("M8", fullBase: true, human: House.Atreides, enemy: House.Harkonnen, sight: Sight.Fog);
+        World world = game.World;
+        Player me = world.Players[Scenario.Human], enemy = world.Players[Scenario.Enemy];
+        Building home = world.Buildings.First(b => b.Owner == me.Id), target = world.Buildings.First(b => b.Owner == enemy.Id && b.Type.Name == "HKBarracks");
+        GroundView ground = game.MapView.Ground!;
+        Check("nothing of the enemy shows, not even before the first tick", game.Views.Where(v => v.Entity.Owner == enemy.Id).All(v => !v.Visible) && game.Views.Any(v => v.Entity.Owner == enemy.Id));
+        await Seconds(0.5);
+        Check("the base is bright and the rest of the map black", ground.BrightnessAt(home.Origin) == 255 && ground.BrightnessAt(target.Origin) == 0);
+        Check("the rules' values", home.Type.SightRange == 10 && world.Units.First(u => u.Type.IsHarvester).Type.SightRange == 6);
+        game.Rig.Distance = 40;
+        game.Rig.LookAtGround(home.Origin.X, home.Origin.Y);
+        await Seconds(0.4);
+        Shot("140-home");
+
+        // Next to the enemy's barracks, but not in reach of anything that shoots.
+        UnitType scout = me.Yard!.Builds!.SelectMany(b => b.Produces ?? []).First(u => u.Name == "ATScout") with { SightRange = 9, HidesWhenStill = false };
+        Cell near = Placement.Around(target.Origin, 30).First(c => Math.Abs(c.X - target.Origin.X) + Math.Abs(c.Y - target.Origin.Y) >= 7 && world.Map.CanPass(c, scout.MoveClass) && world.OccupantAt(c) == 0 && world.Map.BuildingAt(c) == 0);
+        game.Rig.Distance = 30;
+        game.Rig.LookAtGround(target.Origin.X, target.Origin.Y);
+        await Seconds(0.3);
+        Shot("141-dark");
+        Unit gunner = world.AddUnit(me, me.Yard.Builds!.SelectMany(b => b.Produces ?? []).First(u => u.Name == "ATSniper"), Placement.Around(home.Origin, 20).First(c => world.Map.CanPass(c, MoveClass.Infantry) && world.OccupantAt(c) == 0 && world.Map.BuildingAt(c) == 0));
+        await Seconds(0.3);
+        Unit eyes = world.AddUnit(me, scout, near);
+        await Until(() => ViewOf(target).Visible, 2);
+        await Seconds(0.5);
+        Shot("142-seen");
+        Check("a scout uncovers it", ViewOf(target) is { Visible: true, Dimmed: false } && ground.BrightnessAt(target.Origin) == 255);
+        Unit foe = world.AddUnit(enemy, scout with { Name = "HKScout" }, Placement.Around(near, 5).First(c => world.Map.CanPass(c, scout.MoveClass) && world.OccupantAt(c) == 0 && world.Map.BuildingAt(c) == 0));
+        await Seconds(0.6);
+        Check("and an enemy next to him", ViewOf(foe).Visible);
+
+        game.Rig.LookAtGround(eyes.Cell.X, eyes.Cell.Y);
+        await Seconds(0.3);
+        Click(MouseButton.Left, game.ScreenPosition(ViewOf(eyes)));
+        await Seconds(0.2);
+        Check("he can be selected", game.IsSelected(eyes.Id));
+        Cell away = Placement.Around(home.Origin, 30).First(c => world.Map.CanPass(c, scout.MoveClass) && world.OccupantAt(c) == 0 && world.Map.BuildingAt(c) == 0);
+        game.Rig.LookAtGround(away.X, away.Y);
+        await Seconds(0.3);
+        Click(MouseButton.Right, ScreenOf(away.X + 0.5f, away.Y + 0.5f));
+        game.Speed = 8;
+        await Until(() => !world.IsVisible(me.Id, target.Origin) && !world.IsVisible(me.Id, foe.Cell) && !world.CanSee(me.Id, target), 30);
+        game.Speed = 1;
+        await Seconds(0.7);
+        game.Rig.LookAtGround(target.Origin.X, target.Origin.Y);
+        await Seconds(0.4);
+        Shot("143-remembered");
+        Check("out of sight the building is remembered and dimmed", ViewOf(target) is { Visible: true, Dimmed: true } && ground.BrightnessAt(target.Origin) == GroundView.Remembered);
+        Check("but the unit is gone", !ViewOf(foe).Visible);
+        Vector2 door = ScreenOf(target.Origin.X + target.Type.Width / 2f, target.Origin.Y + target.Type.Height / 2f);
+        PressKey(Key.X);
+        await Seconds(0.2);
+        game.Rig.LookAtGround(gunner.Cell.X, gunner.Cell.Y);
+        await Seconds(0.3);
+        Click(MouseButton.Left, game.ScreenPosition(ViewOf(gunner)));
+        await Seconds(0.2);
+        game.Rig.LookAtGround(target.Origin.X, target.Origin.Y);
+        await Seconds(0.3);
+        Click(MouseButton.Right, door);
+        await Seconds(0.3);
+        Check("a remembered building can be attacked", gunner.AttackTarget == target.Id);
+
+        game.Load("M8", fullBase: true, human: House.Atreides, enemy: House.Harkonnen, sight: Sight.All);
+        await Seconds(0.3);
+        Check("with the whole map in view everything shows", game.Views.All(v => v.Visible && !v.Dimmed) && game.MapView.Ground!.BrightnessAt(target.Origin) == 255);
+    }
+
     private async Task Stealth()
     {
         game.OpponentActive = false;
@@ -875,7 +947,7 @@ public partial class SelfTest : Node
         Push(new InputEventKey { Keycode = Key.G, Pressed = true });
         await Seconds(0.3);
         tick = game.World.Tick;
-        Check("G opens the menu with the current choices", game.Menu.Visible && House.All[game.Menu.Mine.Selected] == House.Ordos && game.Menu.FullBase.ButtonPressed && game.Menu.Level.Selected == (int)Difficulty.Normal);
+        Check("G opens the menu with the current choices", game.Menu.Visible && House.All[game.Menu.Mine.Selected] == House.Ordos && game.Menu.FullBase.ButtonPressed && game.Menu.Level.Selected == (int)Difficulty.Normal && game.Menu.Sight.Selected == (int)Sight.All);
         Shot("82-menu");
         await Seconds(0.3);
         Check("the game waits meanwhile", game.World.Tick == tick);
@@ -885,9 +957,10 @@ public partial class SelfTest : Node
         game.Menu.FullBase.ButtonPressed = false;
         game.Menu.Tech.Value = 3;
         game.Menu.Level.Select((int)Difficulty.Hard);
+        game.Menu.Sight.Select((int)Sight.Fog);
         Click(MouseButton.Left, game.Menu.Start.GetGlobalRect().GetCenter());
         await Seconds(1);
-        Check("the menu starts what was chosen", !game.Menu.Visible && game.Houses.SequenceEqual(new[] { House.Harkonnen, House.Ordos }) && game.TechLevel == 3 &&
+        Check("the menu starts what was chosen", !game.Menu.Visible && game.Houses.SequenceEqual(new[] { House.Harkonnen, House.Ordos }) && game.TechLevel == 3 && game.Sight == Sight.Fog &&
             game.MapId != "M8" && !game.World.Buildings.Any() && game.World.Units.Any(u => u.Type.Name == "ORDustScout"));
         Check("and it runs", game.World.Tick > 0);
         // The original's numbers: on hard a person pays 125% and waits 125%, the computer 50% and 75%.

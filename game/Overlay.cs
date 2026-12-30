@@ -72,7 +72,7 @@ public partial class Overlay : Control
         var patients = Game.World.Units.Where(u => u.Patient != 0 && Game.World.Units.Any(t => World.IsMending(u, t))).Select(u => u.Patient).ToHashSet();
         foreach (EntityView view in Game.Views)
         {
-            if (!view.Visible) continue;
+            if (!view.Visible || view.Dimmed) continue; // nobody knows how a building out of sight is doing
             bool selected = Game.IsSelected(view.Entity.Id);
             int max = view.Entity is Unit u ? u.Type.MaxHealth : ((Building)view.Entity).Type.MaxHealth;
             Vector3 at = view.Position + Vector3.Up * (view.Top + 0.25f);

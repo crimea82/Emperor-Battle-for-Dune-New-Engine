@@ -25,6 +25,7 @@ namespace Emperor.Sim;
 /// <param name="HidesWhenStill">Enemies cannot see it while it stands still.</param>
 /// <param name="DetectionRange">How far away it finds hidden enemies.</param>
 /// <param name="Spared">A player with nothing else left is beaten. Goes for all aircraft anyway.</param>
+/// <param name="SightRange">How far it sees, in tiles.</param>
 /// <param name="SpiceCapacity">Zero for anything that is not a harvester.</param>
 public sealed record UnitType(string Name, MoveClass MoveClass, int Speed,
     int SpiceCapacity = 0, int HarvestPerTick = 0, int UnloadPerTick = 0,
@@ -36,7 +37,7 @@ public sealed record UnitType(string Name, MoveClass MoveClass, int Speed,
     int MaxShield = 0, int ShieldRepair = 0, int SelfRepair = 0, bool CanBeDeviated = true,
     int Score = 0, int DamageTaken = 100, IReadOnlyList<Promotion>? Promotions = null,
     Weapon? Bomb = null, Weapon? DeathBlast = null, UnitType? Pilot = null,
-    bool HidesWhenStill = false, int DetectionRange = 0, bool Spared = false)
+    bool HidesWhenStill = false, int DetectionRange = 0, bool Spared = false, int SightRange = 6)
 {
     /// <summary>This type with everything that its first promotions bring.</summary>
     public UnitType AtLevel(int level)
@@ -89,7 +90,7 @@ public sealed record BuildingType(string Name, int Width, int Height, Cell? Dock
     Weapon? Weapon = null, bool WeaponNeedsPower = false, UnitType? PacksInto = null,
     int TechLevel = 0, bool NeedsUpgrade = false, int UpgradeCost = 0, int UpgradeTicks = 1, int UpgradeTechLevel = 0,
     bool IsHelipad = false,
-    int Score = 0, int DetectionRange = 0)
+    int Score = 0, int DetectionRange = 0, int SightRange = 6)
 {
     /// <summary>What can be ordered here: units, or buildings.</summary>
     public int ItemCount => Produces?.Count ?? Builds?.Count ?? 0;
@@ -158,6 +159,8 @@ public sealed class Building : Entity
     public BuildingType? Ready => Type.Builds is { } b && Items.Count > 0 && Progress >= Type.Item(Items[0]).Ticks ? b[Items[0]] : null;
     /// <summary>The unit that comes with the building has not appeared yet.</summary>
     internal bool OwesUnit { get; set; }
+    /// <summary>Enemies who have had it in view, see <see cref="World.Knows"/>.</summary>
+    internal SortedSet<int> SeenBy { get; } = new();
     /// <summary>Ticks until a building that a vehicle turned into can be used.</summary>
     public int SetupLeft { get; internal set; }
     /// <summary>Ticks until the building has turned into a vehicle, 0 = not packing.</summary>

@@ -22,7 +22,7 @@ public sealed record ComputerSettings(int ThinkInterval = 25, int Harvesters = 2
 
 /// <summary>
 /// A computer opponent. It only reads the world and issues ordinary commands, so it plays by the same rules as a person.
-/// It sees the whole map, except for hidden units. Uses no randomness: the same game always gets the same decisions.
+/// It sees what <see cref="World.CanSee"/> lets it see. Uses no randomness: the same game always gets the same decisions.
 /// </summary>
 public sealed class ComputerPlayer
 {

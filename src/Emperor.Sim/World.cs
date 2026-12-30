@@ -172,6 +172,7 @@ public sealed partial class World
         ApplyHits();
         Deviate();
         FinishSales();
+        if (visions.Count > 0 && Tick % SightInterval == 0) LookAround();
         Tick++;
     }
 
@@ -254,7 +255,7 @@ public sealed partial class World
                 SetCourse(unit, Activity.Moving, move.Goal, path);
                 break;
             case AttackCommand attack:
-                if (FindEntity(attack.Target) is not { } target || target.Owner == unit.Owner || !unit.Type.CanAttack(target) || !CanSee(unit.Owner, target)) return;
+                if (FindEntity(attack.Target) is not { } target || target.Owner == unit.Owner || !unit.Type.CanAttack(target) || !Knows(unit.Owner, target)) return;
                 Halt(unit);
                 unit.AutoHarvest = false;
                 Engage(unit, target, pursue: true);
@@ -694,7 +695,7 @@ public sealed partial class World
     /// <summary>Runs in mid-step too, so that a pursuer reacts to its target instead of finishing a stale path.</summary>
     private void Attack(Unit unit)
     {
-        if (FindEntity(unit.AttackTarget) is not { } target || target.Owner == unit.Owner || unit.Type.WeaponFor(target) is not { } weapon || !CanSee(unit.Owner, target))
+        if (FindEntity(unit.AttackTarget) is not { } target || target.Owner == unit.Owner || unit.Type.WeaponFor(target) is not { } weapon || !Knows(unit.Owner, target))
         {
             Halt(unit);
             return;
@@ -930,6 +931,11 @@ public sealed partial class World
         Add(Tick);
         Add(nextId);
         foreach (Player p in players) { Add(p.Credits); Add(p.TechLevel); }
+        foreach (var (player, v) in visions)
+        {
+            Add(player); Add((long)v.Mode); Add(v.AllFrom);
+            for (int i = 0; i < Map.CellCount; i++) hash = unchecked((hash ^ (byte)((v.Explored[i] ? 1 : 0) | (v.Visible[i] ? 2 : 0))) * 1099511628211);
+        }
         for (int i = 0; i < Map.CellCount; i++)
         {
             Cell c = Map.CellAt(i);
@@ -947,6 +953,8 @@ public sealed partial class World
             Add(b.OwesUnit ? 1 : 0); Add(b.AttackTarget); Add(b.Reload); Add(b.Bearing);
             Add(b.Items.Count);
             foreach (int item in b.Items) Add(item);
+            Add(b.SeenBy.Count);
+            foreach (int p in b.SeenBy) Add(p);
         }
         foreach (Unit u in units) AddUnit(u);
         Add(falling.Count);

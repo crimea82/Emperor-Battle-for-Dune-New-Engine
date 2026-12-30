@@ -110,6 +110,7 @@ if (args is ["skirmish", var game, ..])
         {
             var match = OriginalSkirmish.Create(game, id, techLevel: tech, first: houses[0], second: houses[1], difficulty: difficulty);
             World world = match.World;
+            foreach (Player p in world.Players) world.SetSight(p, Sight.Fog, OriginalSkirmish.ComputerSeesAllFrom); // as in the game
             var players = new[] { new ComputerPlayer(0, OriginalSkirmish.Computer), new ComputerPlayer(1, OriginalSkirmish.Computer) };
             bool Alive(int p) => !world.IsBeaten(p);
             var earned = new long[2];

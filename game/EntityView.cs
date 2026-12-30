@@ -57,6 +57,21 @@ public partial class EntityView : Node3D
 
     public bool Selected { set => ring.Visible = value; }
 
+    private static StandardMaterial3D? dusk;
+    private bool dimmed;
+    /// <summary>A building that is remembered but out of sight, as dark as the ground around it.</summary>
+    public bool Dimmed
+    {
+        get => dimmed;
+        set
+        {
+            if (dimmed == value) return;
+            dimmed = value;
+            dusk ??= new StandardMaterial3D { AlbedoColor = new Color(0, 0, 0, 1 - GroundView.Remembered / 255f), ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded, Transparency = BaseMaterial3D.TransparencyEnum.Alpha };
+            foreach (MeshInstance3D shape in FindChildren("*", nameof(MeshInstance3D), owned: false).Cast<MeshInstance3D>()) shape.MaterialOverlay = value ? dusk : null;
+        }
+    }
+
     /// <summary>The original model, when there is one.</summary>
     public ModelView? Model { get; private set; }
     private ModelData? modelData;

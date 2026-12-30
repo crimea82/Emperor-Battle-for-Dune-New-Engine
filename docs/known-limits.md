@@ -84,8 +84,15 @@ Values come from the original `Rules.txt` wherever it has them. Where it is sile
 - Prices are paid gradually during production; whether Emperor does the same is not checked.
 - The built-in map's numbers are invented.
 - Two units meeting in a corridor one tile wide block each other until a move order gives up.
-- There is no line of sight: except for hidden units everybody sees everything. Units fire only when standing still.
-- The computer opponent sees the whole map except for hidden units.
+- Units fire only when standing still.
+- Sight: how far everything sees is the rules' `ViewRange`. Many units have two numbers there, such as `4,8,InfRock`, which nobody explains. We take the
+  larger one, as with the smaller one most vehicles would shoot much further than they see. As in the original there is a choice whether explored
+  ground is covered again (fog of war); seeing the whole map is our addition. Our choices: hills and buildings do not block the view and high
+  ground does not widen it, it is updated every 5 ticks, a building that was seen once stays on show and can be attacked, and what happens out of sight is not
+  heard. A remembered building disappears when it is gone, even if nobody saw that. Spice and the way through unexplored ground are known to
+  harvesters and path finding, and spice changes show on explored ground. The built-in map is always in view.
+- The computer opponent has the same sight as the player for the first 3000 ticks and then sees everything except for hidden units: the original's
+  `ai.ini` has `TicksUntilAISeesIntoShroud`.
 - Difficulty: the rules give each level a percentage for prices and building times (easy 50% and 75%, hard 125% both). Comments there say that the computer
   gets the easy prices when the player chooses hard, and the other way round. We take it that the player gets those of the chosen level, and that the times go
   with the prices; upgrades, repairs and sales follow as well. The computer thinks the same way on every level. The original also slows it down

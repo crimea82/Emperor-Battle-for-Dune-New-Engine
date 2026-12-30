@@ -19,13 +19,14 @@ What works:
 - Atreides, Harkonnen and Ordos on the original's 34 multiplayer maps, one player against the computer, tech levels 1 to 8
 - Building a base from a construction vehicle, power, spice harvesting, production, upgrades, repairing and selling
 - Combat with the original's units, weapons, armour, blasts, turning turrets, shields, self-repair, the Deviator's gas, saboteurs, the Eye in the Sky, stealth and promotions
+- Unexplored ground and fog of war
 - Aircraft, helipads, carryalls and repair vehicles
 - The original's animated models, damaged buildings, terrain, light, sound effects, announcer and music
 - A computer opponent that expands, attacks, retreats, repairs and raids, and three difficulty levels
 
 What does not, so far:
 - No campaign, no multiplayer, no saved games, no more than two sides
-- No fog of war or line of sight, no sandworms, no minor houses, superweapons or walls
+- No line of sight (hills do not block the view), no sandworms, no minor houses, superweapons or walls
 - Several special abilities
 - Tested on Linux, and on Windows only a little
 
@@ -42,9 +43,10 @@ official godotengine/godot releases), unpacked into `tools/` or named by `$GODOT
     ./play.sh --base                   # start with a whole base instead of just a construction vehicle
     ./play.sh --tech=3                 # limit both sides to a tech level, 1 to 8 (original maps)
     ./play.sh --difficulty=hard        # easy, normal or hard (original maps)
+    ./play.sh --sight=explored         # what has been explored stays in view; fog (the default) or all (original maps)
     ./play.sh --map=M14                # any multiplayer map, or --map=builtin
     ./play.sh --selftest=/some/folder  # play a scripted game through input events and save screenshots
-                                       # (add --parts=builtin, original, construction, aircraft, carryalls, mending, damage, shots, sound, houses, shields, deviator, promotions, saboteur, eye, stealth or screen for some of it)
+                                       # (add --parts=builtin, original, construction, aircraft, carryalls, mending, damage, shots, sound, houses, shields, deviator, promotions, saboteur, eye, stealth, sight or screen for some of it)
     dotnet test                        # simulation tests
 
 ## Windows

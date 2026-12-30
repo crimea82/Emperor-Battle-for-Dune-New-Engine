@@ -55,7 +55,7 @@ public sealed class OriginalRules(RulesFile rules, Difficulty level = Difficulty
             DeathBlast: saboteur && rules.Text(name, "ExplosionType") is { } blast ? BombOf(blast) : null,
             Pilot: eye ? PilotOf(name) : null,
             HidesWhenStill: rules.Flag(name, "StealthedWhenStill") == true, DetectionRange: DetectionOf(name),
-            Spared: rules.Flag(name, "ExcludeFromSkirmishLose") == true);
+            Spared: rules.Flag(name, "ExcludeFromSkirmishLose") == true, SightRange: SightOf(name));
     }
 
     /// <summary>What goes off where it is instead of being fired. It carries the bullet's own name, as there is no gun.</summary>
@@ -63,6 +63,11 @@ public sealed class OriginalRules(RulesFile rules, Difficulty level = Difficulty
         rules.Has(bullet) && WeaponOf(bullet, 0, bullet, 1, 1) is { } bomb ? bomb with { Speed = 0, Arcs = false } : null;
 
     private int DetectionOf(string name) => (int)(rules.Number(name, "UnstealthRange") * World.CellSize); // given in tiles
+
+    /// <summary>
+    /// "4,8,InfRock" is not explained in the rules. We take the larger number: with the smaller one, most vehicles would shoot much further than they see.
+    /// </summary>
+    private int SightOf(string name) => rules.List(name, "ViewRange").Select(v => (int)RulesFile.Number(v)).DefaultIfEmpty(0).Max();
 
     /// <summary>Not covered: "Elite", which the rules do not explain.</summary>
     private static Promotion PromotionOf(IReadOnlyList<(string Key, string Value)> level)
@@ -116,7 +121,7 @@ public sealed class OriginalRules(RulesFile rules, Difficulty level = Difficulty
             UpgradeTicks: Time((int)rules.Number(name, "UpgradeBuildTime", DefaultUpgradeTicks)),
             UpgradeTechLevel: Whole(name, "UpgradeTechLevel"),
             IsHelipad: rules.Flag(name, "Helipad") == true,
-            Score: Whole(name, "Score"), DetectionRange: DetectionOf(name));
+            Score: Whole(name, "Score"), DetectionRange: DetectionOf(name), SightRange: SightOf(name));
     }
 
     /// <summary>What a construction yard can build, as far as it does something in the simulation.</summary>

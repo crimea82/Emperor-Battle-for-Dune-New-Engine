@@ -47,6 +47,8 @@ public partial class Main : Node3D
     public int TechLevel { get; private set; } = World.MaxTechLevel;
     /// <summary>Original maps: the person's level; the computer gets the opposite.</summary>
     public Difficulty Difficulty { get; private set; } = Difficulty.Normal;
+    /// <summary>Original maps: what the player gets to see.</summary>
+    public Sight Sight { get; private set; } = Sight.All;
     /// <summary>Original maps: who plays, by player number.</summary>
     public IReadOnlyList<House> Houses { get; private set; } = [House.Atreides, House.Harkonnen];
     public NewGameMenu Menu { get; } = new();
@@ -147,13 +149,19 @@ public partial class Main : Node3D
             GD.PrintErr($"There is no difficulty \"{chosen}\". Available: {string.Join(", ", Enum.GetNames<Difficulty>())}");
             GetTree().Quit(1);
         }
+        Sight sight = test != null ? Sight.All : Sight.Fog;
+        if (Option("--sight=") is { } view && (!Enum.GetNames<Sight>().Contains(view, StringComparer.OrdinalIgnoreCase) || !Enum.TryParse(view, true, out sight)))
+        {
+            GD.PrintErr($"There is no sight \"{view}\". Available: {string.Join(", ", Enum.GetNames<Sight>())}");
+            GetTree().Quit(1);
+        }
         House mine = Side("--house=", House.Atreides);
-        Load(wanted, OS.GetCmdlineUserArgs().Contains("--base"), tech, mine, Side("--enemy=", mine == House.Harkonnen ? House.Atreides : House.Harkonnen), difficulty);
+        Load(wanted, OS.GetCmdlineUserArgs().Contains("--base"), tech, mine, Side("--enemy=", mine == House.Harkonnen ? House.Atreides : House.Harkonnen), difficulty, sight);
         if (wanted != BuiltIn && options.All(a => a is "--window" or "--fullscreen")) Menu.Open();
         if (test != null) AddChild(new SelfTest(this, test, Option("--parts=")?.Split(',')));
     }
 
-    public void Load(string mapId, bool fullBase = false, int techLevel = World.MaxTechLevel, House? human = null, House? enemy = null, Difficulty difficulty = Difficulty.Normal)
+    public void Load(string mapId, bool fullBase = false, int techLevel = World.MaxTechLevel, House? human = null, House? enemy = null, Difficulty difficulty = Difficulty.Normal, Sight sight = Sight.All)
     {
         House[] houses = [human ?? House.Atreides, enemy ?? House.Harkonnen];
         if (!houses.SequenceEqual(Houses)) models = null; // its textures have the colours of the old ones
@@ -161,6 +169,7 @@ public partial class Main : Node3D
         EntityView.ColourAs(Houses[Scenario.Human], Houses[Scenario.Enemy]);
         TechLevel = techLevel;
         Difficulty = difficulty;
+        Sight = sight;
         FullBase = fullBase;
         MapId = mapId;
         Restart();
@@ -206,9 +215,11 @@ public partial class Main : Node3D
                 AddChild(sounds = new Sounds(GameData) { Listener = () => (rig.Position, rig.Distance) });
             }
             sounds?.PlayFor(Houses[Scenario.Human]);
-            if (models != null && sounds != null) models.Cued = (at, name) => sounds.PlayAt(name, at);
+            if (models != null && sounds != null) models.Cued = (at, name) => Noise(name, at);
             var game = OriginalSkirmish.Create(GameData, MapId, FullBase, TechLevel, Houses[Scenario.Human], Houses[Scenario.Enemy], Difficulty);
             World = game.World;
+            World.SetSight(World.Players[Scenario.Human], Sight);
+            World.SetSight(World.Players[Scenario.Enemy], Sight, OriginalSkirmish.ComputerSeesAllFrom);
             Heights = new HeightField(World.Map.Width, World.Map.Height, game.Map.Heights);
             Opponent = new ComputerPlayer(Scenario.Enemy, OriginalSkirmish.Computer);
             start = game.Starts[Scenario.Human];
@@ -230,6 +241,7 @@ public partial class Main : Node3D
         mapView = new MapView(World.Map, Heights, ground);
         scene.AddChild(mapView);
         SyncViews();
+        ShowWhatIsSeen();
         rig.MapSize = new Vector2(World.Map.Width, World.Map.Height);
         rig.Heights = Heights;
         rig.LookAtGround(start.X, start.Y);
@@ -299,7 +311,7 @@ public partial class Main : Node3D
                 if (sounds != null && DrawnWeapons && models!.GunSound(weapon.Name, sounds.Has) is { } bang)
                 {
                     if (from.Model != null && !shot.Second) from.Model.QuietFire = true;
-                    sounds.PlayAt(bang, muzzle);
+                    Noise(bang, muzzle);
                 }
                 if (to.Entity is Building { Owner: Scenario.Human }) sounds?.Say("BaseUnderAttack", warning: true);
                 else if (to.Entity is Unit { Owner: Scenario.Human, Type.IsHarvester: true }) sounds?.Say("HarvesterUnderAttack", warning: true);
@@ -307,7 +319,7 @@ public partial class Main : Node3D
                 if (weapon.Speed > 0 && DrawnWeapons)
                 {
                     if (models!.Shot(weapon.Name).Model != null) muzzles[(shot.Attacker, weapon)] = muzzle;
-                    else
+                    else if (InView(muzzle))
                     {
                         CpuParticles3D jet = models.Effects.Jet(towards - muzzle);
                         jet.Position = muzzle;
@@ -318,7 +330,7 @@ public partial class Main : Node3D
                 }
                 else
                 {
-                    overlay.AddShot(muzzle, towards);
+                    if (InView(muzzle) || InView(towards)) overlay.AddShot(muzzle, towards);
                     if (DrawnWeapons) Hit(weapon, to.Surface(muzzle));
                 }
             }
@@ -329,11 +341,11 @@ public partial class Main : Node3D
             }
             else if (e is Promoted { Unit: var hero })
             {
-                if (views.TryGetValue(hero.Id, out var honoured)) sounds?.PlayAt("VeteranUpgrade", honoured.Middle);
+                if (views.TryGetValue(hero.Id, out var honoured)) Noise("VeteranUpgrade", honoured.Middle);
             }
             else if (e is StealthChanged { Unit: { Owner: Scenario.Human } sneak })
             {
-                if (views.TryGetValue(sneak.Id, out var shadow)) sounds?.PlayAt(sneak.IsHidden ? "Stealth" : "UnStealth", shadow.Middle);
+                if (views.TryGetValue(sneak.Id, out var shadow)) Noise(sneak.IsHidden ? "Stealth" : "UnStealth", shadow.Middle);
             }
             else if (e is ShieldHit { Unit: var shielded })
             {
@@ -360,10 +372,10 @@ public partial class Main : Node3D
             else if (e is Destroyed destroyed && views.TryGetValue(destroyed.Entity.Id, out var view))
             {
                 // A saboteur who did what he was told to is no loss worth mentioning.
-                if (destroyed.Entity is Unit { Detonated: true, Type.Pilot: not null }) sounds?.PlayAt("EyeInTheSkyDeploy", view.Middle);
+                if (destroyed.Entity is Unit { Detonated: true, Type.Pilot: not null }) Noise("EyeInTheSkyDeploy", view.Middle);
                 bool intended = World.Events.Any(i => i is Impact { Projectile: { Weapon.Speed: 0 } bomb } && bomb.Attacker == destroyed.Entity.Id);
                 if (!intended && (destroyed.Entity is Unit gone ? gone.Home : destroyed.Entity.Owner) == Scenario.Human) sounds?.Say(destroyed.Entity is Unit ? "UnitLost" : "BuildingLost");
-                view.Visible = true; // even if it died in hiding
+                view.Visible = InView(view.Position); // even if it died in hiding
                 double dying = view.Die();
                 if (dying > 0)
                 {
@@ -392,11 +404,30 @@ public partial class Main : Node3D
         }
         SyncShots();
         SyncViews();
-        foreach (EntityView v in views.Values) v.Visible = World.CanSee(Scenario.Human, v.Entity);
+        ShowWhatIsSeen();
         Announce();
         if (World.Tick % SpiceInterval == 0) mapView.Refresh();
         if (World.IsBeaten(Scenario.Enemy)) overlay.Banner = "Victory";
         else if (World.IsBeaten(Scenario.Human)) overlay.Banner = "Defeat";
+    }
+
+    private bool InView(Vector3 at) => World.IsVisible(Scenario.Human, new Cell(Mathf.FloorToInt(at.X), Mathf.FloorToInt(at.Z)));
+
+    /// <summary>What happens out of sight is not heard either.</summary>
+    private void Noise(string name, Vector3 at)
+    {
+        if (InView(at)) sounds?.PlayAt(name, at);
+    }
+
+    private void ShowWhatIsSeen()
+    {
+        foreach (EntityView v in views.Values)
+        {
+            Entity seen = v.Carrier?.Entity ?? v.Entity; // whoever hangs below a carryall is seen with it
+            v.Visible = World.Knows(Scenario.Human, seen);
+            v.Dimmed = v.Visible && !World.CanSee(Scenario.Human, seen);
+        }
+        if (Sight != Sight.All) mapView.Ground?.ShowSight(World, Scenario.Human);
     }
 
     private bool DrawnWeapons => models != null && MapId != BuiltIn;
@@ -417,6 +448,7 @@ public partial class Main : Node3D
                 scene.AddChild(view);
             }
             view.Ticked(views.TryGetValue(p.Target, out var target) ? target.Middle : null);
+            view.Visible = World.IsVisible(Scenario.Human, new Cell(p.Position.X / World.CellSize, p.Position.Y / World.CellSize));
         }
         muzzles.Clear();
     }
@@ -435,7 +467,7 @@ public partial class Main : Node3D
 
     private void Flash(ModelData? data, Vector3 at, Vector3? towards = null, float scale = 1, double pace = 1)
     {
-        if (data == null) return;
+        if (data == null || !InView(at)) return;
         FlashCount++;
         var flash = new FlashView(models!.Show(data, 0), pace);
         scene.AddChild(flash);
@@ -523,6 +555,7 @@ public partial class Main : Node3D
 
     private void Explode(Vector3 at, float size)
     {
+        if (!InView(at)) return;
         var material = new StandardMaterial3D
         {
             AlbedoColor = new Color(1f, 0.6f, 0.15f, 0.9f),
@@ -836,7 +869,7 @@ public partial class Main : Node3D
         }
         if (best != null || CellAt(screen) is not { } cell) return best;
         int id = World.Map.BuildingAt(cell);
-        return World.Buildings.FirstOrDefault(b => b.Id == id);
+        return World.Buildings.FirstOrDefault(b => b.Id == id && World.Knows(Scenario.Human, b));
     }
 
     private Cell? CellAt(Vector2 screen)
