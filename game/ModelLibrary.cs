@@ -161,6 +161,23 @@ public sealed class ModelLibrary
     public ModelData? Hit(string gun) => BulletOf(gun) is { } bullet ? Effect(rules.Text(bullet, "ExplosionType")) : null;
     /// <param name="size">0 is the large one, then medium, small and extra large.</param>
     public ModelData? WormSign(int size) => Effect($"WormSign{size}");
+    /// <summary>Picture of what an explosion leaves on the ground. Its model is no more than a flat patch with that on it.</summary>
+    public Texture2D? Splat(string name)
+    {
+        if (splats.TryGetValue(name, out var known)) return known;
+        string shape = Path.GetFileNameWithoutExtension((art.Text(name, "Xaf") ?? name).Trim('"'));
+        Image? image = null;
+        try
+        {
+            if (effectFiles.TryGetValue(shape, out string? file) && XbfModel.Parse(File.ReadAllBytes(file)).Textures.FirstOrDefault() is { } picture) image = Picture(picture);
+        }
+        catch (InvalidDataException e)
+        {
+            GD.PushWarning($"{shape}: {e.Message}");
+        }
+        return splats[name] = image == null ? null : ImageTexture.CreateFromImage(image);
+    }
+    private readonly Dictionary<string, Texture2D?> splats = new();
     public ModelData? ExplosionOf(string type) => Effect(rules.Text(type, "ExplosionType"));
 
     private Effects? effects;

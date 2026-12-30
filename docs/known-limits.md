@@ -87,6 +87,14 @@ Values come from the original `Rules.txt` wherever it has them. Where it is sile
 - Big guns: Kindjal, Mortar infantry and Kobra set theirs up on the spot (F) and cannot move until it is packed up; both guns and their ranges are the rules'.
   Our choices: each way takes 60 ticks, about as long as the animations, a move or an attack that is out of range packs up by itself, and nobody sets it up unasked. The computer sets
   guns up wherever they reach somebody, which won it 43 games to 14 against a version that does not.
+- Personnel carriers: five soldiers on foot get in (right click on the vehicle) and out (F); the number is from the original's description. Our choices: they get out on the nearest free
+  tiles, and die with the vehicle. The computer does not use the seats.
+- Inkvine: the pool, its 1000 ticks, its damage and that a shot sets it on fire, after which it is gone five times as fast, are the rules'. We take the damage of
+  its two bullets for damage per tick, and the poison spares the shooter's own side as listed there. Another hit on the same spot renews the pool instead of adding one.
+- Sonic waves go through everything up to the end of their range, friends included at half damage, as the original's description says; that they are one tile wide is ours. The
+  computer takes no care of its own units there. The chemical trooper's `LingerDamage` is not used.
+- The Devastator's reactor (F): the blast is the rules' (5000 damage within 3 tiles, to everybody). That it takes 100 ticks and can be stopped until then is ours. The computer does not use it.
+- Vehicles with `HitSlowDownAmount` lose that much speed for 100 ticks after damage that got through the shield. The Buzzsaw destroys the spice it drives over (`RemoveSpice`).
 - The Dust Scout dives into dustbowls (F) until it is told otherwise. Down there it is hidden like others that stand still: seen from the next tile and by whoever finds hidden units, and
   hurt by blasts. It cannot shoot meanwhile. The computer does not use this.
 - Repairing units: as in the original rules only Atreides can, with a repair vehicle; the Harkonnen repair pad is commented out there. It

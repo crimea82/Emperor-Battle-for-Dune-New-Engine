@@ -79,7 +79,7 @@ public partial class Overlay : Control
             Vector3 at = view.Position + Vector3.Up * (view.Top + 0.25f);
             if (view.Entity is Unit { Level: > 0 } hero && !camera.IsPositionBehind(at) && Game.Models?.Chevrons(hero.Level) is { } chevrons)
                 DrawTextureRect(chevrons, new Rect2(camera.UnprojectPosition(at) + new Vector2(-37, -10), new Vector2(18, 18)), false);
-            if ((!selected && view.Entity.Health == max && !(view.Entity is Unit h && (h.Shield < h.Type.MaxShield || h.IsDeviated || (h.IsDugIn && h.Type.DigsInOn != null)))) || camera.IsPositionBehind(at)) continue;
+            if ((!selected && view.Entity.Health == max && !(view.Entity is Unit h && (h.Shield < h.Type.MaxShield || h.IsDeviated || (h.IsDugIn && h.Type.DigsInOn != null) || h.MeltdownLeft > 0))) || camera.IsPositionBehind(at)) continue;
             float part = view.Entity.Health / (float)max, width = view.Entity is Building ? 70 : 34;
             Vector2 corner = camera.UnprojectPosition(at) - new Vector2(width / 2, 0);
             DrawRect(new Rect2(corner - Vector2.One, new Vector2(width + 2, 6)), selected ? Colors.White : Colors.Black);
@@ -96,6 +96,11 @@ public partial class Overlay : Control
                 float left = Math.Clamp((lent.DeviatedUntil - Game.World.Tick) / DeviationShown, 0, 1);
                 DrawRect(new Rect2(corner + new Vector2(-1, 5), new Vector2(width + 2, 5)), Colors.Black);
                 DrawRect(new Rect2(corner + new Vector2(0, 6), new Vector2(width * left, 3)), new Color(0.85f, 0.4f, 1f));
+            }
+            if (view.Entity is Unit { MeltdownLeft: > 0 and var fuse })
+            {
+                DrawRect(new Rect2(corner + new Vector2(-1, 5), new Vector2(width + 2, 5)), Colors.Black);
+                DrawRect(new Rect2(corner + new Vector2(0, 6), new Vector2(width * fuse / World.MeltdownTicks, 3)), now % 0.4 < 0.2 ? Colors.Red : Colors.Yellow);
             }
             if (view.Entity is Unit man && Game.World.IsPinned(man)) // an arrow pointing down
             {

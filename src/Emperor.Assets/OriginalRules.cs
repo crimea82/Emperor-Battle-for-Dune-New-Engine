@@ -60,7 +60,10 @@ public sealed class OriginalRules(RulesFile rules, Difficulty level = Difficulty
             TastyToWorms: rules.Flag(name, "TastyToWorms") == true, WormAttraction: Whole(name, "WormAttraction"),
             HeightBonus: rules.Flag(name, "GetsHeightAdvantage") != false,
             Crushes: rules.Flag(name, "Crushes") == true, Crushable: rules.Flag(name, "Crushable") == true, CanBePinned: rules.Flag(name, "CanBeSuppressed") == true,
-            Captures: rules.Flag(name, "Engineer") == true);
+            Captures: rules.Flag(name, "Engineer") == true,
+            OnFoot: rules.Flag(name, "Infantry") == true, Seats: rules.Flag(name, "APC") == true ? Seats : 0,
+            HurtSlowdown: Whole(name, "HitSlowDownAmount"), HurtSlowdownTicks: Whole(name, "HitSlowDownDuration"), SpoilsSpice: Whole(name, "RemoveSpice"),
+            Meltdown: rules.Flag(name, "Devastator") == true && rules.Text(name, "Resource") is { } reactor ? BombOf(reactor) : null);
         if (rules.Flag(name, "DeployInf") == true || rules.Flag(name, "Kobra") == true)
         {
             List<Weapon> big = WeaponsOf(name, dugIn: true);
@@ -107,6 +110,8 @@ public sealed class OriginalRules(RulesFile rules, Difficulty level = Difficulty
             (int)Value("ExtraDamage"), (int)Value("ExtraArmour"), (int)Value("ExtraRange"),
             Hides: level.Any(l => l.Key.Equals("StealthedWhenStill", StringComparison.OrdinalIgnoreCase) && l.Value.StartsWith("TRUE", StringComparison.OrdinalIgnoreCase)));
     }
+
+    private const int Seats = 5; // "with space for five foot soldiers", says the description
 
     /// <summary>"Carryalls are provided free with harvesters", says the original's description. Only one kind can be built.</summary>
     private UnitType? HarvesterCarryall() => rules.Section("UnitTypes").Select(l => l.Key)
@@ -218,7 +223,17 @@ public sealed class OriginalRules(RulesFile rules, Difficulty level = Difficulty
             FriendlyPercent: rules.Flag(bullet, "DamageFriendly") == false ? 0 : (int)rules.Number(bullet, "FriendlyDamageAmount", 100),
             Fades: rules.Flag(bullet, "ReduceDamageWithDistance") != false,
             TurnRate: turnRate,
-            DeviateTicks: rules.Flag(bullet, "Deviate") == true ? Whole("General", "DeviateDuration") : 0);
+            DeviateTicks: rules.Flag(bullet, "Deviate") == true ? Whole("General", "DeviateDuration") : 0,
+            Pool: PoolOf(bullet), Ignites: rules.Flag(bullet, "Ignites") != false,
+            Pierces: warhead.Equals("sound_W", StringComparison.OrdinalIgnoreCase)); // "resonates through all targets in its path, enemy or ally"
+    }
+
+    /// <summary>The bullet's explosion can leave an object behind that has a life span and bullets of its own.</summary>
+    private PoolType? PoolOf(string bullet)
+    {
+        if (rules.Text(bullet, "ExplosionType") is not { } explosion || !rules.Has(explosion) || rules.Text(explosion, "ExplosionType") is not { } splat || !rules.Has(splat)) return null;
+        if (rules.Text(splat, "Resource") is not { } poison || BombOf(poison) is not { } always) return null;
+        return new PoolType(splat, Whole(splat, "Lifespan"), always, rules.Text(splat, "ExplosionType") is { } flame ? BombOf(flame) : null, Whole(splat, "Damage"));
     }
 
     /// <summary>Negative in the rules for what hits at once. Lobbed shells have none, because gravity decides; theirs is ours.</summary>

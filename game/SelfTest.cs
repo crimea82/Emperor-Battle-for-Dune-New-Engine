@@ -17,7 +17,7 @@ public partial class SelfTest : Node
     private readonly string[]? parts;
     private int checks;
 
-    /// <param name="parts">Which to run: builtin, original, construction, aircraft, carryalls, mending, damage, shots, sound, houses, shields, deviator, promotions, saboteur, eye, stealth, sight, worms, saving, infantry, digging, screen. All when left out; separate runs can go side by side.</param>
+    /// <param name="parts">Which to run: builtin, original, construction, aircraft, carryalls, mending, damage, shots, sound, houses, shields, deviator, promotions, saboteur, eye, stealth, sight, worms, saving, infantry, digging, abilities, screen. All when left out; separate runs can go side by side.</param>
     public SelfTest(Main game, string folder, string[]? parts = null) => (this.game, this.folder, this.parts) = (game, folder, parts);
     public SelfTest() : this(null!, "") { }
 
@@ -65,6 +65,7 @@ public partial class SelfTest : Node
         if (Wanted("saving") && Main.HasGameData) await Saving();
         if (Wanted("infantry") && Main.HasGameData) await OnFoot();
         if (Wanted("digging") && Main.HasGameData) await Digging();
+        if (Wanted("abilities") && Main.HasGameData) await Abilities();
         GD.Print($"fps {Engine.GetFramesPerSecond()}, tick {game.World.Tick}");
     }
 
@@ -737,6 +738,82 @@ public partial class SelfTest : Node
         await Until(() => world.Units.Count(u => u.Owner == me.Id && u.Type.Name == "ATInfantry") > army, 20);
         game.Speed = 1;
         Check("they now train for us", world.Units.Count(u => u.Owner == me.Id && u.Type.Name == "ATInfantry") > army);
+    }
+
+    private async Task Abilities()
+    {
+        game.OpponentActive = false;
+        game.Load("M8", fullBase: true, human: House.Harkonnen, enemy: House.Atreides);
+        World world = game.World;
+        Player me = world.Players[Scenario.Human], enemy = world.Players[Scenario.Enemy];
+        UnitType catapult = Product(me, "HKInkVine"), devastator = Product(me, "HKDevastator"), saw = Product(me, "HKBuzzsaw"), sonic = Product(enemy, "ATSonicTank"), apc = Product(enemy, "ATAPC");
+        Check("the rules' values", catapult.Weapon!.Pool is { Ticks: 1000, BurnRate: 5, Flame.Damage: 20, Poison: { Damage: 3, Ignites: false } } && !catapult.Weapon.Ignites && devastator.Meltdown is { Damage: 5000 }
+            && saw.SpoilsSpice == 200 && sonic is { Weapon.Pierces: true, HurtSlowdown: 50, HurtSlowdownTicks: 100 } && apc.Seats == 5 && Product(enemy, "ATInfantry").OnFoot);
+        Cell middle = OpenPlace(world, 7);
+        game.Rig.Distance = 20;
+        game.Rig.LookAtGround(middle.X, middle.Y);
+        UnitType sitting = Product(enemy, "ATInfantry") with { Weapon = null, MaxHealth = 5000 };
+        Unit thrower = world.AddUnit(me, catapult, new(middle.X - 7, middle.Y)), man = world.AddUnit(enemy, sitting, new(middle.X + 3, middle.Y));
+        await Until(() => world.Pools.Count > 0, 15);
+        game.Issue(new MoveCommand(me.Id, thrower.Id, new(middle.X - 7, middle.Y - 6)));
+        await Seconds(1.5);
+        Shot("180-pool");
+        Check("inkvine stays on the ground", world.Pools.Count > 0 && game.PoolViews.Values.Any(v => v.IsShown && v.Visible));
+        world.AddUnit(me, Product(me, "HKLightInf"), new(middle.X, middle.Y + 1));
+        await Until(() => world.Pools.Any(p => p.IsBurning), 10);
+        await Seconds(0.6);
+        Shot("181-burning");
+        Check("a shot sets it on fire", world.Pools.Any(p => p.IsBurning));
+
+        // Soldiers get into a carrier with a right click, and out with F.
+        game.Load("M8", fullBase: true, human: House.Atreides, enemy: House.Harkonnen);
+        world = game.World;
+        (me, enemy) = (world.Players[Scenario.Human], world.Players[Scenario.Enemy]);
+        game.Rig.LookAtGround(middle.X, middle.Y);
+        Unit car = world.AddUnit(me, apc, middle);
+        var men = Enumerable.Range(0, 3).Select(i => world.AddUnit(me, Product(me, "ATInfantry"), new(middle.X - 4, middle.Y - 1 + i))).ToList();
+        await Seconds(0.4);
+        Vector2 from = game.ScreenPosition(ViewOf(men[0])) - new Vector2(40, 60), to = game.ScreenPosition(ViewOf(men[2])) + new Vector2(40, 40);
+        Push(new InputEventMouseButton { ButtonIndex = MouseButton.Left, Pressed = true, Position = from, GlobalPosition = from });
+        Push(new InputEventMouseMotion { Position = to, GlobalPosition = to });
+        Push(new InputEventMouseButton { ButtonIndex = MouseButton.Left, Pressed = false, Position = to, GlobalPosition = to });
+        await Seconds(0.2);
+        Check("three men are selected", men.All(m => game.IsSelected(m.Id)));
+        Click(MouseButton.Right, game.ScreenPosition(ViewOf(car)));
+        await Until(() => car.Riders.Count == 3, 10);
+        await Seconds(0.2);
+        Shot("182-aboard");
+        Check("a right click lets them get in", car.Riders.Count == 3 && men.All(m => !ViewOf(m).Visible && !game.IsSelected(m.Id)));
+        Click(MouseButton.Left, game.ScreenPosition(ViewOf(car)));
+        await Seconds(0.2);
+        Check("the status line counts them", game.StatusText().Contains("3 of 5 seats taken"));
+        PressKey(Key.F);
+        await Until(() => car.Riders.Count == 0, 3);
+        await Seconds(0.3);
+        Shot("183-out-again");
+        Check("F lets them out", men.All(m => world.Units.Contains(m) && ViewOf(m).Visible));
+
+        Unit wave = world.AddUnit(me, sonic with { HidesWhenStill = false }, new(middle.X - 6, middle.Y + 4));
+        UnitType target = Product(enemy, "HKAssault") with { Weapon = null, Second = null, MaxHealth = 50000 };
+        Unit near = world.AddUnit(enemy, target, new(middle.X, middle.Y + 4)), behind = world.AddUnit(enemy, target, new(middle.X + 2, middle.Y + 4));
+        await Until(() => behind.Health < 50000, 8);
+        Check("a sonic wave goes through", near.Health < 50000 && behind.Health < 50000 && wave.Reload > 0);
+
+        game.Load("M8", fullBase: true, human: House.Harkonnen, enemy: House.Atreides);
+        world = game.World;
+        (me, enemy) = (world.Players[Scenario.Human], world.Players[Scenario.Enemy]);
+        game.Rig.LookAtGround(middle.X, middle.Y);
+        Unit reactor = world.AddUnit(me, devastator with { Weapon = null, Second = null }, middle), victim = world.AddUnit(enemy, sitting with { MaxHealth = 400 }, new(middle.X + 2, middle.Y));
+        await Seconds(0.4);
+        Click(MouseButton.Left, game.ScreenPosition(ViewOf(reactor)));
+        PressKey(Key.F);
+        await Seconds(1);
+        Shot("184-meltdown");
+        Check("F starts the meltdown", game.StatusText().Contains("MELTDOWN"));
+        await Until(() => reactor.Health == 0, 8);
+        await Seconds(0.25);
+        Shot("185-explosion");
+        Check("nothing is left around it", !world.Units.Contains(reactor) && !world.Units.Contains(victim));
     }
 
     private async Task Digging()

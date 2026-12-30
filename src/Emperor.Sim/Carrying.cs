@@ -11,9 +11,12 @@ public sealed partial class World
     private const int CarryInterval = 10;
 
     /// <summary>Everything a player has, including what is being carried and who hangs on a parachute.</summary>
-    public IEnumerable<Unit> AllUnits => units.Concat(units.Where(u => u.Load != null).Select(u => u.Load!)).Concat(falling);
+    public IEnumerable<Unit> AllUnits => units.Concat(units.SelectMany(Inside)).Concat(falling);
 
     private static int Tiles(Cell a, Cell b) => Math.Max(Math.Abs(a.X - b.X), Math.Abs(a.Y - b.Y));
+
+    /// <summary>All that a unit carries, however deep.</summary>
+    private static IEnumerable<Unit> Inside(Unit unit) => unit.Load is { } load ? Inside(load).Prepend(load) : unit.Riders;
 
     public static bool CanLift(Unit target) => !target.Type.MoveClass.Flies && target.Activity != Activity.Deploying && !target.Detonated && !IsRooted(target);
 

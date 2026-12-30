@@ -17,6 +17,9 @@ public sealed record CarryCommand(int Player, int Unit, int Target) : UnitComman
 /// <summary>Has a carryall take what it holds to the goal and put it down there.</summary>
 public sealed record SetDownCommand(int Player, int Unit, Cell Goal) : UnitCommand(Player, Unit);
 
+/// <summary>For soldiers on foot: get into a vehicle with free seats. <see cref="DeployCommand"/> lets everybody out.</summary>
+public sealed record BoardCommand(int Player, int Unit, int Target) : UnitCommand(Player, Unit);
+
 public abstract record BuildingCommand(int Player, int Building) : Command(Player);
 /// <param name="Item">Index into the building type's <see cref="BuildingType.Produces"/> or <see cref="BuildingType.Builds"/> list.</param>
 public sealed record TrainCommand(int Player, int Building, int Item) : BuildingCommand(Player, Building);

@@ -297,6 +297,7 @@ public partial class Main : Node3D
         foreach (Node child in scene.GetChildren()) child.QueueFree();
         views.Clear();
         this.worms.Clear();
+        pools.Clear();
         shots.Clear();
         spent.Clear();
         selection.Clear();
@@ -346,6 +347,7 @@ public partial class Main : Node3D
         scene.AddChild(mapView);
         SyncViews(everythingIsOld: true);
         SyncWorms();
+        SyncPools();
         ShowWhatIsSeen();
         // In a loaded game: what has been announced already is not announced again.
         foreach (Building b in World.Buildings.Where(b => b.Owner == Scenario.Human))
@@ -542,6 +544,7 @@ public partial class Main : Node3D
             }
         }
         SyncWorms();
+        SyncPools();
         SyncShots();
         SyncViews();
         ShowWhatIsSeen();
@@ -564,7 +567,7 @@ public partial class Main : Node3D
         foreach (EntityView v in views.Values)
         {
             Entity seen = v.Carrier?.Entity ?? v.Entity; // whoever hangs below a carryall is seen with it
-            v.Visible = World.Knows(Scenario.Human, seen);
+            v.Visible = World.Knows(Scenario.Human, seen) && v.Carrier?.Entity is not Unit { Type.Seats: > 0 };
             v.Dimmed = v.Visible && !World.CanSee(Scenario.Human, seen);
         }
         if (Sight != Sight.All) mapView.Ground?.ShowSight(World, Scenario.Human);
@@ -587,7 +590,7 @@ public partial class Main : Node3D
                 shots[p.Id] = view = new ShotView(p, Heights, start, models!, models!.Shot(p.Weapon.Name));
                 scene.AddChild(view);
             }
-            view.Ticked(views.TryGetValue(p.Target, out var target) ? target.Middle : worms.TryGetValue(p.Target, out var worm) ? worm.Middle : null);
+            view.Ticked(p.Weapon.Pierces ? null : views.TryGetValue(p.Target, out var target) ? target.Middle : worms.TryGetValue(p.Target, out var worm) ? worm.Middle : null);
             view.Visible = World.IsVisible(Scenario.Human, new Cell(p.Position.X / World.CellSize, p.Position.Y / World.CellSize));
         }
         muzzles.Clear();
@@ -607,6 +610,24 @@ public partial class Main : Node3D
         {
             worms[id].QueueFree();
             worms.Remove(id);
+        }
+    }
+
+    private readonly Dictionary<int, PoolView> pools = new();
+    public IReadOnlyDictionary<int, PoolView> PoolViews => pools;
+
+    private void SyncPools()
+    {
+        foreach (Pool pool in World.Pools)
+        {
+            if (!DrawnWeapons) break;
+            if (!pools.TryGetValue(pool.Id, out PoolView? view)) scene.AddChild(pools[pool.Id] = view = new PoolView(pool, Heights, models!));
+            view.Visible = World.IsVisible(Scenario.Human, new Cell(pool.Position.X / World.CellSize, pool.Position.Y / World.CellSize));
+        }
+        foreach (int id in pools.Keys.Where(id => World.Pools.All(p => p.Id != id)).ToList())
+        {
+            pools[id].QueueFree();
+            pools.Remove(id);
         }
     }
 
@@ -673,6 +694,7 @@ public partial class Main : Node3D
                 MendCommand m => (m.Unit, "Attack"),
                 MoveCommand m => (m.Unit, "Move"),
                 CarryCommand m => (m.Unit, "Move"),
+                BoardCommand m => (m.Unit, "Move"),
                 SetDownCommand m => (m.Unit, "Move"),
                 _ => (0, null),
             };
@@ -699,6 +721,12 @@ public partial class Main : Node3D
         foreach (EntityView view in views.Values) view.Carrier = null;
         foreach (Unit u in World.Units)
         {
+            foreach (Unit rider in u.Riders)
+            {
+                views[rider.Id].Carrier = views[u.Id];
+                views[rider.Id].Selected = false;
+                selection.Remove(rider.Id);
+            }
             if (u.Load == null) continue;
             views[u.Load.Id].Carrier = views[u.Id];
             views[u.Load.Id].Selected = false;
@@ -741,6 +769,8 @@ public partial class Main : Node3D
         {
             Unit u = units[0];
             text += $"\n{u.Type.Name}" + (u.Level > 0 ? $"  level {u.Level}" : "") + $"  {u.Health}/{u.Type.MaxHealth}" + (u.Type.MaxShield > 0 ? $"  shield {u.Shield}/{u.Type.MaxShield}" : "") + (u.IsDeviated ? $"  deviated, {(u.DeviatedUntil - World.Tick) / OriginalRules.TicksPerSecond + 1} s left" : "") + $"  {u.Activity}" + (u.Type.IsHarvester ? $"  spice {u.Cargo}/{u.Type.SpiceCapacity}" : "") + (u.Type.Ammo > 0 ? $"  shots {u.Ammo}/{u.Type.Ammo}" : "") + (u.Load != null ? $"  carrying {u.Load.Type.Name}" : "") + (u.IsHidden ? "  hidden" : "") + (World.IsPinned(u) ? "  pinned down" : "") + (u.Type.Bomb != null ? "  F: blow up here" : "") +
+                (u.Type.Seats == 0 ? "" : $"  {u.Riders.Count} of {u.Type.Seats} seats taken" + (u.Riders.Count > 0 ? ", F: everybody out" : "")) + (World.IsSlowed(u) ? "  slowed down" : "") +
+                (u.Type.Meltdown == null ? "" : u.MeltdownLeft > 0 ? $"  MELTDOWN in {(u.MeltdownLeft + OriginalRules.TicksPerSecond - 1) / OriginalRules.TicksPerSecond} s, X: stop it" : "  F: meltdown") +
                 (u.BaseType.DugIn == null ? "" : u.BaseType.DigsInOn == null ? (u.DigLeft > 0 ? "  busy with the gun" : u.IsDugIn ? "  gun set up, F: pack up" : "  F: set up the gun")
                     : u.DigLeft > 0 ? "" : u.IsDugIn ? "  under the dust, F: emerge" : World.CanDigIn(u) ? "  F: dive" : "  can dive in dustbowls") +
                 (Deployable != u ? "" : World.CanDeploy(u) ? "  F: deploy" : "  no room to deploy here");
@@ -811,6 +841,8 @@ public partial class Main : Node3D
         }
     }
 
+    private static bool HasAbility(Unit u) => u.Type.Deploys || u.Type.Bomb != null || u.BaseType.DugIn != null || u.Type.Meltdown != null || u.Riders.Count > 0;
+
     private void PressKey(Key key)
     {
         switch (key)
@@ -823,9 +855,9 @@ public partial class Main : Node3D
             case Key.X:
                 foreach (Unit u in Selected()) commands.Add(new StopCommand(Scenario.Human, u.Id));
                 break;
-            case Key.F when Selected().Any(u => u.Type.Deploys || u.Type.Bomb != null || u.BaseType.DugIn != null):
+            case Key.F when Selected().Any(u => HasAbility(u)):
                 if (Selected().All(u => u.BaseType.DugIn != null && !u.IsDugIn && !World.CanDigIn(u))) sounds?.Say("CannotDeployHere");
-                foreach (Unit u in Selected().Where(u => u.Type.Deploys || u.Type.Bomb != null || u.BaseType.DugIn != null)) commands.Add(new DeployCommand(Scenario.Human, u.Id));
+                foreach (Unit u in Selected().Where(HasAbility)) commands.Add(new DeployCommand(Scenario.Human, u.Id));
                 break;
             case Key.Escape when Placing == null && Tool == Tool.None: Menu.Open(); break;
             case Key.Escape:
@@ -999,6 +1031,11 @@ public partial class Main : Node3D
         {
             foreach (Unit u in repairers) commands.Add(new MendCommand(Scenario.Human, u.Id, patient.Id));
             return; // whoever else is selected has nothing to do there
+        }
+        if (EntityAt(screen) is Unit { Type.Seats: > 0 } vehicle && units.Where(u => World.CanBoard(u, vehicle)).ToList() is { Count: > 0 } men)
+        {
+            foreach (Unit u in men) commands.Add(new BoardCommand(Scenario.Human, u.Id, vehicle.Id));
+            return;
         }
         if (EntityAt(screen) is { } target && target.Owner != Scenario.Human)
         {

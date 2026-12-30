@@ -31,6 +31,10 @@ namespace Emperor.Sim;
 /// <param name="Crushes">Runs over enemies that are <paramref name="Crushable"/>.</param>
 /// <param name="DugIn">What it is while it stands still for good, see <see cref="World.CanDigIn"/>.</param>
 /// <param name="DigsInOn">Only on this kind of ground; anywhere if left out.</param>
+/// <param name="OnFoot">May get into vehicles that have <paramref name="Seats"/>.</param>
+/// <param name="HurtSlowdown">Percent of speed lost for a while after damage.</param>
+/// <param name="SpoilsSpice">How much of it is gone from every tile it drives over.</param>
+/// <param name="Meltdown">The blast when it is told to destroy itself.</param>
 /// <param name="Captures">Takes over enemy buildings instead of shooting at them.</param>
 /// <param name="CanBePinned">Under fire, see <see cref="InfantryRules"/>.</param>
 /// <param name="SpiceCapacity">Zero for anything that is not a harvester.</param>
@@ -47,7 +51,8 @@ public sealed record UnitType(string Name, MoveClass MoveClass, int Speed,
     bool HidesWhenStill = false, int DetectionRange = 0, bool Spared = false, int SightRange = 6,
     bool TastyToWorms = false, int WormAttraction = 0, bool HeightBonus = true,
     bool Crushes = false, bool Crushable = false, bool CanBePinned = false, bool Captures = false,
-    UnitType? DugIn = null, Terrain? DigsInOn = null)
+    UnitType? DugIn = null, Terrain? DigsInOn = null,
+    bool OnFoot = false, int Seats = 0, int HurtSlowdown = 0, int HurtSlowdownTicks = 0, int SpoilsSpice = 0, Weapon? Meltdown = null)
 {
     /// <summary>This type with everything that its first promotions bring.</summary>
     public UnitType AtLevel(int level)
@@ -120,7 +125,7 @@ public sealed record BuildingType(string Name, int Width, int Height, Cell? Dock
         x >= 0 && y >= 0 && x < Width && y < Height && (Layout == null || Layout[y][x] == 'b');
 }
 
-public enum Activity : byte { Idle, Moving, SeekingSpice, Harvesting, Returning, Unloading, Attacking, Deploying, ToHelipad, Rearming, Fetching, Lifting, Carrying, Lowering, Repairing, Falling }
+public enum Activity : byte { Idle, Moving, SeekingSpice, Harvesting, Returning, Unloading, Attacking, Deploying, ToHelipad, Rearming, Fetching, Lifting, Carrying, Lowering, Repairing, Falling, Boarding }
 
 /// <summary>Those that carry harvesters do so on their own and take no orders.</summary>
 public enum Carries : byte { Nothing, Harvesters, Anything }
@@ -247,12 +252,21 @@ public sealed class Unit : Entity
     public int Helipad { get; internal set; }
     /// <summary>Id of the unit that a carryall is fetching, 0 = none.</summary>
     public int Passenger { get; internal set; }
+    /// <summary>Id of the vehicle that a soldier is getting into, 0 = none.</summary>
+    public int Vehicle { get; internal set; }
+    /// <summary>Those inside. They are not part of <see cref="World.Units"/> meanwhile.</summary>
+    public IReadOnlyList<Unit> Riders => RiderList;
+    internal List<Unit> RiderList { get; } = new();
+    /// <summary>The tick until which damage slows it down.</summary>
+    public int SlowedUntil { get; internal set; }
     /// <summary>Id of the unit that a repair vehicle takes care of, 0 = none.</summary>
     public int Patient { get; internal set; }
     /// <summary>The unit that a carryall holds. It is not part of <see cref="World.Units"/> meanwhile.</summary>
     public Unit? Load { get; internal set; }
     /// <summary>Ticks until a carryall has picked up or set down its load.</summary>
     public int LiftLeft => IsLow ? RetryIn : 0;
+    /// <summary>Ticks until its reactor goes off, 0 = nobody asked for that.</summary>
+    public int MeltdownLeft => Type.Meltdown != null && Activity == Activity.Deploying ? RetryIn : 0;
     /// <summary>Ticks until somebody on a parachute touches the ground.</summary>
     public int FallLeft => Activity == Activity.Falling ? RetryIn : 0;
     /// <summary>A carryall close to the ground, where any weapon can hit it.</summary>

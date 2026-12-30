@@ -114,7 +114,7 @@ public sealed partial class World
                 Id = nextId++, Owner = unit.Owner, Home = unit.Owner, BaseType = pilot, Cell = unit.Cell, Health = pilot.MaxHealth, Shield = pilot.MaxShield,
                 Activity = Activity.Falling, RetryIn = FallTicks, AttackTarget = unit.AttackTarget,
             });
-        LayBomb(unit, unit.Type.Bomb!, target);
+        LayBomb(unit, (unit.Type.Bomb ?? unit.Type.Meltdown)!, target);
         hits.Add((unit.Id, int.MaxValue, unit.Id));
     }
 

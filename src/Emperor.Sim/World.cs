@@ -153,6 +153,7 @@ public sealed partial class World
             Hide(unit);
         }
         LiftAndLand();
+        GetInAndOut();
         LandPilots();
         DeployVehicles();
         foreach (Building building in buildings)
@@ -171,6 +172,7 @@ public sealed partial class World
         PackYards();
         StirWorms();
         FlyProjectiles();
+        Seep();
         ApplyHits();
         TakeOver();
         Deviate();
@@ -272,10 +274,22 @@ public sealed partial class World
                 Halt(unit);
                 unit.Activity = Activity.Deploying;
                 break;
-            case DeployCommand when unit.Type.Bomb != null:
+            case DeployCommand when unit.Type.Bomb != null || unit.Type.Meltdown != null:
+                if (unit.Type.Meltdown != null && unit.Activity == Activity.Deploying) return; // no need to say it twice
                 Halt(unit);
                 unit.Activity = Activity.Deploying;
-                unit.RetryIn = unit.Type.MoveClass.Flies ? 0 : PrimeTicks; // "may be detonated at any time"
+                unit.RetryIn = unit.Type.MoveClass.Flies ? 0 : unit.Type.Bomb == null ? MeltdownTicks : PrimeTicks; // "may be detonated at any time"
+                break;
+            case DeployCommand when unit.Riders.Count > 0:
+                Halt(unit);
+                unit.Activity = Activity.Deploying; // see GetInAndOut
+                break;
+            case BoardCommand board:
+                if (units.Find(u => u.Id == board.Target) is not { } vehicle || !CanBoard(unit, vehicle)) return;
+                Halt(unit);
+                unit.Activity = Activity.Boarding;
+                unit.Vehicle = vehicle.Id;
+                unit.RetryIn = 0;
                 break;
             case HarvestCommand when unit.Type.IsHarvester:
                 Halt(unit);
@@ -312,6 +326,11 @@ public sealed partial class World
             else Attack(unit);
             return;
         }
+        if (unit.Activity == Activity.Boarding)
+        {
+            Board(unit);
+            return;
+        }
         if (unit.Type.Carries != Carries.Nothing && Carry(unit)) return;
         if (unit.Type.Repairs && Mend(unit)) return;
         if (unit is { Activity: Activity.Deploying, Type: { Bomb: not null, MoveClass.Flies: true } })
@@ -326,7 +345,7 @@ public sealed partial class World
             case Activity.Moving when arrived || unit.BlockedTicks >= GiveUpAfter:
                 Halt(unit);
                 break;
-            case Activity.Deploying when unit.Type.Bomb != null:
+            case Activity.Deploying when unit.Type.Bomb != null || unit.Type.Meltdown != null:
                 if (--unit.RetryIn <= 0) Detonate(unit, null);
                 break;
             case Activity.Idle when unit.AutoHarvest:
@@ -454,7 +473,7 @@ public sealed partial class World
     private void Move(Unit unit)
     {
         if (unit.NextCell == null && !TryStartStep(unit)) return;
-        int budget = unit.Type.Speed * 100 / TerrainRules.Cost(Map.TerrainAt(unit.NextCell!.Value), unit.Type.MoveClass);
+        int budget = SpeedOf(unit) * 100 / TerrainRules.Cost(Map.TerrainAt(unit.NextCell!.Value), unit.Type.MoveClass);
         if (LosesThisTick(unit)) return;
         unit.Progress += Math.Max(1, budget);
         while (unit.NextCell is { } next && unit.Progress >= unit.StepLength)
@@ -462,6 +481,7 @@ public sealed partial class World
             int left = unit.Progress - unit.StepLength;
             Vacate(unit, unit.Cell);
             unit.Cell = next;
+            if (unit.Type.SpoilsSpice > 0) Map.TakeSpice(next, unit.Type.SpoilsSpice);
             unit.NextCell = null;
             unit.Progress = 0;
             // Carry the remainder into the next tile so that speed does not depend on tile boundaries.
@@ -762,7 +782,7 @@ public sealed partial class World
         bool Blocked(Cell c) => IsOccupiedByOther(unit, c);
         var path = pathfinder.FindNearest(unit.PathStart, c => reaches(c) && !Blocked(c) && !IsCrowded(unit, c), unit.Type.MoveClass, Blocked,
             c => Math.Max(0, AxisDistance(Centre(c), target) - range) * Pathfinder.Straight / CellSize);
-        SetCourse(unit, Activity.Attacking, path is { Count: > 0 } ? path[^1] : unit.PathStart, path ?? new List<Cell>());
+        SetCourse(unit, unit.Activity, path is { Count: > 0 } ? path[^1] : unit.PathStart, path ?? new List<Cell>());
         unit.RetryIn = path == null ? RetryInterval : ChaseInterval; // a failed search is the expensive kind
     }
 
@@ -783,7 +803,11 @@ public sealed partial class World
             }
             target.Health = Math.Max(target is Worm ? 1 : 0, target.Health - (damage - absorbed)); // a worm goes away before it dies
             if (target.Health == 0) Credit(attacker, target);
-            else if (target is Unit hurt) Pin(hurt, damage);
+            else if (target is Unit hurt)
+            {
+                Pin(hurt, damage);
+                if (damage > absorbed) SlowDown(hurt);
+            }
             if (target is Unit { Type.IsHarvester: true } harvester) harvester.ThreatenedUntil = Tick + ThreatTicks;
         }
         if (hits.Count == 0) return;
@@ -794,7 +818,7 @@ public sealed partial class World
             Vacate(unit, unit.Cell);
             if (unit.NextCell is { } next) Vacate(unit, next);
             events.Add(new Destroyed(unit));
-            if (unit.Load != null) events.Add(new Destroyed(unit.Load));
+            foreach (Unit inside in Inside(unit)) events.Add(new Destroyed(inside));
             if (unit.Type.DeathBlast is { } blast && !unit.Detonated && !unit.Swallowed) LayBomb(unit, blast, null); // lands in the next tick
         }
         foreach (Building building in buildings)
@@ -915,7 +939,7 @@ public sealed partial class World
         SetCourse(unit, Activity.Idle, unit.PathStart, new List<Cell>());
         unit.Target = null;
         unit.AttackTarget = 0;
-        unit.Helipad = unit.ResumeTarget = unit.Passenger = unit.Patient = 0;
+        unit.Helipad = unit.ResumeTarget = unit.Passenger = unit.Patient = unit.Vehicle = 0;
         unit.RetryIn = retry;
     }
 
@@ -992,6 +1016,11 @@ public sealed partial class World
             Add(p.Id); Add(p.Owner); Add(p.Attacker); Add(p.Target); Add(p.Travelled);
             Add(p.Position.X); Add(p.Position.Y); Add(p.Aim.X); Add(p.Aim.Y);
             Add(p.Weapon.Damage); Add(p.Weapon.Speed);
+            foreach (int id in p.Pierced) Add(id);
+        }
+        foreach (Pool p in pools)
+        {
+            Add(p.Id); Add(p.Owner); Add(p.Position.X); Add(p.Position.Y); Add(p.TicksLeft); Add(p.IsBurning ? 1 : 0);
         }
         return hash;
 
@@ -1006,6 +1035,8 @@ public sealed partial class World
             for (int i = u.PathIndex; i < u.Path.Count; i++) AddCell(u.Path[i]);
             Add(u.IsHidden ? 1 : 0); Add(u.Exposed); Add(u.Passenger); Add(u.Patient); Add(u.ThreatenedUntil); Add(u.Load != null ? 1 : 0);
             if (u.Load != null) AddUnit(u.Load);
+            Add(u.Vehicle); Add(u.SlowedUntil); Add(u.Riders.Count);
+            foreach (Unit rider in u.Riders) AddUnit(rider);
         }
     }
 }

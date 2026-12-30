@@ -10,12 +10,16 @@ namespace Emperor.Sim;
 /// <param name="FriendlyPercent">Part of the blast's damage that the shooter's own side takes.</param>
 /// <param name="TurnRate">How far its turret turns per tick, see <see cref="Bearings"/>. Zero if it aims at once, together with the whole unit.</param>
 /// <param name="DeviateTicks">How long a unit that is hit fights for the shooter's side.</param>
+/// <param name="Pool">What a shot leaves where it lands.</param>
+/// <param name="Ignites">Sets fire to pools.</param>
+/// <param name="Pierces">Goes on through everything in its way, friends included, to the end of its range.</param>
 /// <param name="Fades">The blast's damage falls to nothing at its edge.</param>
 public sealed record Weapon(string Name, int Damage, int Range, int ReloadTicks,
     bool HitsGround = true, bool HitsAir = false, IReadOnlyDictionary<string, int>? ArmourPercent = null,
     int Speed = 0, bool Homing = false, bool Arcs = false,
     int BlastRadius = 0, int FriendlyPercent = 100, bool Fades = false,
-    int TurnRate = 0, int DeviateTicks = 0)
+    int TurnRate = 0, int DeviateTicks = 0,
+    PoolType? Pool = null, bool Ignites = true, bool Pierces = false)
 {
     public bool CanHit(Entity target) => target is Unit { Type.MoveClass.Flies: true } u ? HitsAir || (HitsGround && u.IsLow) : HitsGround;
 

@@ -17,7 +17,7 @@ public sealed partial class World
     private void Credit(int attacker, Entity target)
     {
         if (AllUnits.FirstOrDefault(u => u.Id == attacker) is not { } unit || unit.Owner == target.Owner) return;
-        kills.Add((attacker, target is Unit u ? u.Type.Score + (u.Load?.Type.Score ?? 0) : ((Building)target).Type.Score));
+        kills.Add((attacker, target is Unit u ? u.Type.Score + Inside(u).Sum(i => i.Type.Score) : ((Building)target).Type.Score));
     }
 
     /// <summary>After the dead are gone, so that nobody is promoted in the grave.</summary>

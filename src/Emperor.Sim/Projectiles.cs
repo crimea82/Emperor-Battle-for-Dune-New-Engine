@@ -16,6 +16,8 @@ public sealed class Projectile
     public int Power { get; init; } = 100;
     /// <summary>Distance covered so far.</summary>
     public int Travelled { get; internal set; }
+    /// <summary>Ids of those it has already gone through.</summary>
+    internal List<int> Pierced { get; } = new();
 }
 
 public sealed partial class World
@@ -33,7 +35,7 @@ public sealed partial class World
         if (weapon.Speed == 0) Land(weapon, attacker.Owner, attacker.Id, AimAt(from, target), target, power);
         else projectiles.Add(new Projectile
         {
-            Id = nextId++, Owner = attacker.Owner, Attacker = attacker.Id, Weapon = weapon, Target = target.Id, Position = from, Aim = AimAt(from, target), Power = power,
+            Id = nextId++, Owner = attacker.Owner, Attacker = attacker.Id, Weapon = weapon, Target = target.Id, Position = from, Aim = weapon.Pierces ? EndOf(from, target, weapon) : AimAt(from, target), Power = power,
         });
     }
 
@@ -59,20 +61,50 @@ public sealed partial class World
             {
                 p.Position = ((int)(p.Position.X + dx * p.Weapon.Speed / distance), (int)(p.Position.Y + dy * p.Weapon.Speed / distance));
                 p.Travelled += p.Weapon.Speed;
+                if (p.Weapon.Pierces) Pierce(p);
                 continue;
             }
-            Entity? victim = VictimOf(p);
+            Entity? victim = p.Weapon.Pierces ? null : VictimOf(p);
+            if (p.Weapon.Pierces) Pierce(p);
             Land(p.Weapon, p.Owner, p.Attacker, p.Aim, victim, p.Power);
             events.Add(new Impact(p, victim?.Id ?? 0));
         }
         projectiles.RemoveAll(p => events.Exists(e => e is Impact hit && hit.Projectile == p));
     }
 
+    /// <summary>In the direction of the target, as far as the weapon reaches.</summary>
+    private (int X, int Y) EndOf((int X, int Y) from, Entity target, Weapon weapon)
+    {
+        var to = AimAt(from, target);
+        long dx = to.X - from.X, dy = to.Y - from.Y, distance = Math.Max(1, Root(dx * dx + dy * dy)), length = Math.Max(distance, weapon.Range);
+        return ((int)(from.X + dx * length / distance), (int)(from.Y + dy * length / distance));
+    }
+
+    private void Pierce(Projectile p)
+    {
+        foreach (Entity e in units.Cast<Entity>().Concat(buildings).Concat(worms.Where(w => w.CanBeHit)))
+        {
+            if (e.Id == p.Attacker || p.Pierced.Contains(e.Id) || !p.Weapon.CanHit(e) || DistanceSquared(p.Position, e) > (long)PierceRadius * PierceRadius) continue;
+            p.Pierced.Add(e.Id);
+            int damage = p.Weapon.DamageTo(e.Armour) * p.Power / 100 * (e.Owner == p.Owner ? p.Weapon.FriendlyPercent : 100) / 100;
+            if (damage > 0) hits.Add((e.Id, damage, p.Attacker));
+        }
+    }
+
+    private const int PierceRadius = CellSize / 2; // how wide a wave is; our own choice
+
     /// <summary>What was hit takes the full damage; the blast reaches the others nearby, except whoever fired.</summary>
     private void Land(Weapon weapon, int owner, int attacker, (int X, int Y) at, Entity? victim, int power)
     {
         if (victim != null) hits.Add((victim.Id, weapon.DamageTo(victim.Armour) * power / 100, attacker));
         if (victim is Unit target && CanDeviate(weapon, target)) gassed.Add((target, owner, weapon.DeviateTicks));
+        if (weapon.Ignites) Ignite(at);
+        if (weapon.Pool is { } pool) Spill(pool, owner, attacker, at);
+        Blast(weapon, owner, attacker, at, victim, power);
+    }
+
+    private void Blast(Weapon weapon, int owner, int attacker, (int X, int Y) at, Entity? victim, int power)
+    {
         if (weapon.BlastRadius == 0) return;
         foreach (Entity e in units.Cast<Entity>().Concat(buildings).Concat(worms.Where(w => w.CanBeHit)))
         {
