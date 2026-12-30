@@ -22,7 +22,7 @@ namespace Emperor.Sim;
 public sealed record ComputerSettings(int ThinkInterval = 25, int Harvesters = 2, int FirstAttackTick = 3000,
     int FirstWave = 6, int WaveGrowth = 2, int MaxWave = 16, int DefendRadius = 10, int NoticeRadius = 7, int Turrets = 2,
     int MaxHarvesters = 5, int Refineries = 2, int Helipads = 2, int RepairVehicles = 1, int Deviators = 3, int RetreatPercent = 35, int Saboteurs = 2, int Bombers = 1, int Engineers = 1,
-    int Scouts = 1, bool AvoidsWorms = true, bool UsesHighGround = true);
+    int Scouts = 1, bool AvoidsWorms = true, bool UsesHighGround = true, bool DigsIn = true);
 
 /// <summary>
 /// A computer opponent. It only reads the world and issues ordinary commands, so it plays by the same rules as a person.
@@ -150,7 +150,7 @@ public sealed partial class ComputerPlayer
     /// Grows with both damage and health, so that two of a kind count twice as much as one. Prices would mislead:
     /// some dear units are made for one kind of target. Damage is averaged over soft and heavy armour.
     /// </summary>
-    private static long Strength(UnitType type, int health) => Strength(PerSecond(type.Weapon) + PerSecond(type.Second), health);
+    private static long Strength(UnitType type, int health) => Strength(PerSecond((type.DugIn ?? type).Weapon ?? type.Weapon) + PerSecond((type.DugIn ?? type).Second), health);
     private static long Strength(long perSecond, int health) => World.Root(perSecond * health);
     private static long PerSecond(Weapon? weapon) => weapon == null ? 0 : 500L * (weapon.DamageTo("None") + weapon.DamageTo("Heavy")) / weapon.ReloadTicks;
 
@@ -410,8 +410,9 @@ public sealed partial class ComputerPlayer
             }
         }
 
+        HashSet<int> dug = DigIn(world, army, enemies, orders);
         foreach (Unit u in home)
-            if (!threats.Exists(t => t.Id == u.AttackTarget) && Nearest(u, threats) is { } threat)
+            if (!dug.Contains(u.Id) && !threats.Exists(t => t.Id == u.AttackTarget) && Nearest(u, threats) is { } threat)
                 orders.Add(new AttackCommand(player, u.Id, threat.Id));
 
         var wave = army.Where(u => attackers.Contains(u.Id)).ToList();
@@ -423,6 +424,7 @@ public sealed partial class ComputerPlayer
         }
         foreach (Unit u in wave)
         {
+            if (dug.Contains(u.Id)) continue;
             if (armed.Exists(e => e.Id == u.AttackTarget)) continue; // already fighting something that shoots
             var close = armed.Where(e => DistanceSquared(u.Cell, e) <= settings.NoticeRadius * settings.NoticeRadius).ToList();
             Entity? target = Nearest(u, close);

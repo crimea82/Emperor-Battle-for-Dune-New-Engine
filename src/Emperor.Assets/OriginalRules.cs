@@ -28,7 +28,7 @@ public sealed class OriginalRules(RulesFile rules, Difficulty level = Difficulty
         bool saboteur = rules.Flag(name, "Saboteur") == true;
         bool eye = rules.Flag(name, "EyeInTheSky") == true;
         List<Weapon> weapons = WeaponsOf(name);
-        return units[name] = new UnitType(name,
+        var type = new UnitType(name,
             rules.Flag(name, "CanFly") == true ? MoveClass.Air : MoveClass.Over(rules.List(name, "Terrain").Select(ParseTerrain).ToArray()),
             Speed: ToSim(rules.Number(name, "Speed")),
             SpiceCapacity: harvester ? Whole(name, "SpiceCapacity") : 0,
@@ -61,6 +61,14 @@ public sealed class OriginalRules(RulesFile rules, Difficulty level = Difficulty
             HeightBonus: rules.Flag(name, "GetsHeightAdvantage") != false,
             Crushes: rules.Flag(name, "Crushes") == true, Crushable: rules.Flag(name, "Crushable") == true, CanBePinned: rules.Flag(name, "CanBeSuppressed") == true,
             Captures: rules.Flag(name, "Engineer") == true);
+        if (rules.Flag(name, "DeployInf") == true || rules.Flag(name, "Kobra") == true)
+        {
+            List<Weapon> big = WeaponsOf(name, dugIn: true);
+            type = type with { DugIn = type with { Weapon = big.FirstOrDefault(), Second = big.Skip(1).FirstOrDefault() } };
+        }
+        else if (rules.Flag(name, "DustScout") == true && rules.Text(name, "SpecialGround") is { } ground) // "invisible to the enemy while submerged"
+            type = type with { DigsInOn = ParseTerrain(ground), DugIn = type with { Weapon = null, Second = null, HidesWhenStill = true } };
+        return units[name] = type;
     }
 
     public InfantryRules Infantry() => new(Whole("General", "SuppressionProb"), Whole("General", "SuppressionDelay"));
@@ -186,8 +194,8 @@ public sealed class OriginalRules(RulesFile rules, Difficulty level = Difficulty
     }
 
     /// <summary>The first weapon only; identical ones, such as the buzzsaw's two guns, are added together.</summary>
-    private List<Weapon> WeaponsOf(string unit) => rules.List(unit, "TurretAttach").Select(t => (Turret: t, Gun: GunOf(t)!)).Where(g => g.Gun != null)
-        .Where(g => rules.Flag(g.Gun, "TurretDisableIfUnitUndeployed") != true) // infantry cannot dig in here
+    private List<Weapon> WeaponsOf(string unit, bool dugIn = false) => rules.List(unit, "TurretAttach").Select(t => (Turret: t, Gun: GunOf(t)!)).Where(g => g.Gun != null)
+        .Where(g => rules.Flag(g.Gun, dugIn ? "TurretDisableIfUnitDeployed" : "TurretDisableIfUnitUndeployed") != true)
         .GroupBy(g => (Bullet: rules.Text(g.Gun, "Bullet")!, Reload: Math.Max(1, Whole(g.Gun, "ReloadCount"))))
         .Select(same => WeaponOf(same.First().Gun, TurnRateOf(same.First().Turret), same.Key.Bullet, same.Key.Reload, same.Count())).OfType<Weapon>().ToList();
 

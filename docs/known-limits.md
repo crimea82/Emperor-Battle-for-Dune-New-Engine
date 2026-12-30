@@ -46,7 +46,6 @@ Values come from the original `Rules.txt` wherever it has them. Where it is sile
 - How spice looks is our own: an orange tint made with `spicetga_32.tga`. Spice mounds, dust and fog are not shown, and some terrain
   faces carry flags that we do not understand and ignore.
 - Movement costs per terrain come from CorrinoEngine and are not checked against the game.
-- Not used from the original rules yet: abilities, and weapons that need infantry to dig in (the Kindjal's big gun).
 - Repair speed (12 health every 10 ticks) is the original `RepairRate`. Found no prices in the rules, so these are ours: a full repair costs
   half the building's price, and selling returns half of it in proportion to health, after 60 ticks. Few original models have a `Sell`
   animation; the others show their construction backwards.
@@ -84,7 +83,12 @@ Values come from the original `Rules.txt` wherever it has them. Where it is sile
   descriptions add that hidden units stay so while "moving short distances"; here any step gives them away. Our choices: everybody on the
   ground sees what is on the next tile, whoever has no building left cannot hide, and how fast the shimmer moves; its textures are the original's.
   The computer does not see hidden units either, so once it has met any that can hide
-  it sends a scout along with its attackers. The Dust Scout does not dive into dustbowls yet.
+  it sends a scout along with its attackers.
+- Big guns: Kindjal, Mortar infantry and Kobra set theirs up on the spot (F) and cannot move until it is packed up; both guns and their ranges are the rules'.
+  Our choices: each way takes 60 ticks, about as long as the animations, a move or an attack that is out of range packs up by itself, and nobody sets it up unasked. The computer sets
+  guns up wherever they reach somebody, which won it 43 games to 14 against a version that does not.
+- The Dust Scout dives into dustbowls (F) until it is told otherwise. Down there it is hidden like others that stand still: seen from the next tile and by whoever finds hidden units, and
+  hurt by blasts. It cannot shoot meanwhile. The computer does not use this.
 - Repairing units: as in the original rules only Atreides can, with a repair vehicle; the Harkonnen repair pad is commented out there. It
   takes on vehicles and aircraft within 10 tiles by itself (`RepairTileRange`), but no infantry. Found no speed or price of its own,
   so it works as fast as repairing buildings and costs nothing.

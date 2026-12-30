@@ -34,16 +34,29 @@ public partial class ModelView : Node3D
         }
     }
 
-    private readonly Node3D? turret;
-    private Transform3D turretRest;
+    private readonly Node3D?[] turrets = new Node3D?[2];
+    private readonly Transform3D[] rests = new Transform3D[2];
     private float turretYaw;
+    private int gun;
 
-    /// <summary>Turns the first gun's turret away from where the animation has it.</summary>
+    /// <summary>Which of the guns turns: the first one, or the one that has to be set up.</summary>
+    public bool SecondGun
+    {
+        set
+        {
+            if (gun == (value ? 1 : 0)) return;
+            if (turrets[gun] is { } before) before.Transform = rests[gun];
+            gun = value ? 1 : 0;
+            turretYaw = 0;
+        }
+    }
+
+    /// <summary>Turns the gun's turret away from where the animation has it.</summary>
     public void Turn(float yaw)
     {
-        if (turret == null) return;
+        if (turrets[gun] is not { } turret) return;
         turretYaw = yaw;
-        turret.Transform = turretRest * new Transform3D(new Basis(Vector3.Up, yaw), Vector3.Zero);
+        turret.Transform = rests[gun] * new Transform3D(new Basis(Vector3.Up, yaw), Vector3.Zero);
     }
 
     private XbfAnimation range;
@@ -86,8 +99,11 @@ public partial class ModelView : Node3D
         var first = all.Where(i => Below(i, "::0")).ToList();
         Muzzles = InOrder(first.Count > 0 ? first : all);
         SecondMuzzles = InOrder(all.Where(i => Below(i, "::1")));
-        int joint = data.Parts.ToList().FindIndex(p => p.Node.Name.TrimStart('#').StartsWith("::0"));
-        if (joint >= 0) (turret, turretRest) = (nodes[joint], nodes[joint].Transform);
+        for (int g = 0; g < 2; g++)
+        {
+            int joint = data.Parts.ToList().FindIndex(p => p.Node.Name.TrimStart('#').StartsWith($"::{g}"));
+            if (joint >= 0) (turrets[g], rests[g]) = (nodes[joint], nodes[joint].Transform);
+        }
         Play("Stationary");
     }
 
@@ -171,7 +187,8 @@ public partial class ModelView : Node3D
             if (part.Node.KeyMatrices.Length > 1)
             {
                 node.Transform = ModelLibrary.ToGodot(part.Node.TransformAt(frame));
-                if (node == turret) turretRest = node.Transform;
+                int joint = Array.IndexOf(turrets, node);
+                if (joint >= 0) rests[joint] = node.Transform;
             }
             if (node is MeshInstance3D shape && part.Node.ShapeAt(frame) is > -1 and var index) shape.Mesh = library!.MeshOf(part, data!.Model, player, index);
         }

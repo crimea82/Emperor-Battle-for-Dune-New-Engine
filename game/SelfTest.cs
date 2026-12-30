@@ -17,7 +17,7 @@ public partial class SelfTest : Node
     private readonly string[]? parts;
     private int checks;
 
-    /// <param name="parts">Which to run: builtin, original, construction, aircraft, carryalls, mending, damage, shots, sound, houses, shields, deviator, promotions, saboteur, eye, stealth, sight, worms, saving, infantry, screen. All when left out; separate runs can go side by side.</param>
+    /// <param name="parts">Which to run: builtin, original, construction, aircraft, carryalls, mending, damage, shots, sound, houses, shields, deviator, promotions, saboteur, eye, stealth, sight, worms, saving, infantry, digging, screen. All when left out; separate runs can go side by side.</param>
     public SelfTest(Main game, string folder, string[]? parts = null) => (this.game, this.folder, this.parts) = (game, folder, parts);
     public SelfTest() : this(null!, "") { }
 
@@ -64,6 +64,7 @@ public partial class SelfTest : Node
         if (Wanted("worms") && Main.HasGameData) await Sandworms();
         if (Wanted("saving") && Main.HasGameData) await Saving();
         if (Wanted("infantry") && Main.HasGameData) await OnFoot();
+        if (Wanted("digging") && Main.HasGameData) await Digging();
         GD.Print($"fps {Engine.GetFramesPerSecond()}, tick {game.World.Tick}");
     }
 
@@ -737,6 +738,69 @@ public partial class SelfTest : Node
         game.Speed = 1;
         Check("they now train for us", world.Units.Count(u => u.Owner == me.Id && u.Type.Name == "ATInfantry") > army);
     }
+
+    private async Task Digging()
+    {
+        game.OpponentActive = false;
+        foreach (var (mine, kind) in new[] { (House.Atreides, "ATKindjal"), (House.Ordos, "ORMortar"), (House.Ordos, "ORKobra") })
+        {
+            game.Load("M8", fullBase: true, human: mine, enemy: House.Harkonnen);
+            World world = game.World;
+            Player me = world.Players[Scenario.Human], enemy = world.Players[Scenario.Enemy];
+            UnitType type = Product(me, kind), big = type.DugIn!;
+            Check($"{kind} has a bigger gun", big.Weapon!.Range > type.Weapon!.Range);
+            Cell middle = OpenPlace(world, 7);
+            game.Rig.Distance = 16;
+            game.Rig.LookAtGround(middle.X, middle.Y);
+            Unit gunner = world.AddUnit(me, type, new(middle.X - 5, middle.Y));
+            Unit target = world.AddUnit(enemy, Product(enemy, "HKAssault") with { Weapon = null, Second = null, MaxHealth = 100000 }, new(gunner.Cell.X + type.Weapon.Range / World.CellSize + 3, middle.Y + 1));
+            await Seconds(1);
+            Check("too far for the small one", target.Health == 100000);
+            Click(MouseButton.Left, game.ScreenPosition(ViewOf(gunner)));
+            await Seconds(0.2);
+            Check("the status line says how", game.IsSelected(gunner.Id) && game.StatusText().Contains("F: set up the gun"));
+            PressKey(Key.F);
+            await Until(() => gunner.DigLeft is > 0 and < 30, 4);
+            Shot($"175-{kind}-setting-up");
+            Check("it is seen setting it up", ViewOf(gunner).Model is { Playing: "Deploy Gun" });
+            await Until(() => ViewOf(gunner).Model is { Playing: "Fire 1" }, 8);
+            Check("it is seen firing", ViewOf(gunner).Model is { Playing: "Fire 1" });
+            await Until(() => target.Health < 100000, 8);
+            Shot($"176-{kind}-firing");
+            Check("the big one reaches", target.Health < 100000 && gunner.IsDugIn);
+            game.Issue(new MoveCommand(me.Id, gunner.Id, new(gunner.Cell.X, gunner.Cell.Y + 2)));
+            await Until(() => gunner is { DigLeft: > 0 and < 45, IsDugIn: true }, 4);
+            await Seconds(0.1);
+            Check("it packs up first", ViewOf(gunner).Model is { Playing: "Undeploy Gun" });
+            await Until(() => gunner.Cell.Y == middle.Y + 2, 8);
+            Check("and then goes", gunner.Cell.Y == middle.Y + 2 && !gunner.IsDugIn);
+        }
+
+        game.Load(DustbowlMap, fullBase: true, human: House.Ordos, enemy: House.Harkonnen);
+        var map = game.World.Map;
+        bool Dust(Cell c) => map.Contains(c) && map.TerrainAt(c) == Terrain.Dustbowl;
+        Cell bowl = Enumerable.Range(0, map.CellCount).Select(i => new Cell(i % map.Width, i / map.Width)).First(c => Placement.Around(c, 2).Count(Dust) == 25);
+        Unit scout = game.World.AddUnit(game.World.Players[Scenario.Human], Product(game.World.Players[Scenario.Human], "ORDustScout"), bowl);
+        game.Rig.LookAtGround(bowl.X, bowl.Y);
+        await Seconds(0.4);
+        Shot("177-dustbowl");
+        game.Issue(new DeployCommand(Scenario.Human, scout.Id));
+        await Until(() => scout.DigLeft is > 0 and < 48, 4);
+        await Seconds(0.1);
+        Shot("178-diving");
+        Check("a Dust Scout dives", ViewOf(scout).Model is { Playing: "Dive" });
+        await Until(() => scout.IsHidden, 6);
+        await Seconds(0.3);
+        Shot("179-dived");
+        Check("nobody sees it there", scout is { IsDugIn: true, IsHidden: true } && ViewOf(scout).Model is { Playing: "Dive Hold" });
+        game.Issue(new DeployCommand(Scenario.Human, scout.Id));
+        await Until(() => scout is { IsDugIn: false, DigLeft: 0 }, 6);
+        Check("and comes up again", !scout.IsHidden && scout.Type.Weapon != null);
+    }
+
+    private const string DustbowlMap = "M8";
+
+    private static UnitType Product(Player p, string name) => p.Yard!.Builds!.SelectMany(b => b.Produces ?? []).First(u => u.Name == name);
 
     private async Task Saving()
     {

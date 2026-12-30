@@ -741,6 +741,8 @@ public partial class Main : Node3D
         {
             Unit u = units[0];
             text += $"\n{u.Type.Name}" + (u.Level > 0 ? $"  level {u.Level}" : "") + $"  {u.Health}/{u.Type.MaxHealth}" + (u.Type.MaxShield > 0 ? $"  shield {u.Shield}/{u.Type.MaxShield}" : "") + (u.IsDeviated ? $"  deviated, {(u.DeviatedUntil - World.Tick) / OriginalRules.TicksPerSecond + 1} s left" : "") + $"  {u.Activity}" + (u.Type.IsHarvester ? $"  spice {u.Cargo}/{u.Type.SpiceCapacity}" : "") + (u.Type.Ammo > 0 ? $"  shots {u.Ammo}/{u.Type.Ammo}" : "") + (u.Load != null ? $"  carrying {u.Load.Type.Name}" : "") + (u.IsHidden ? "  hidden" : "") + (World.IsPinned(u) ? "  pinned down" : "") + (u.Type.Bomb != null ? "  F: blow up here" : "") +
+                (u.BaseType.DugIn == null ? "" : u.BaseType.DigsInOn == null ? (u.DigLeft > 0 ? "  busy with the gun" : u.IsDugIn ? "  gun set up, F: pack up" : "  F: set up the gun")
+                    : u.DigLeft > 0 ? "" : u.IsDugIn ? "  under the dust, F: emerge" : World.CanDigIn(u) ? "  F: dive" : "  can dive in dustbowls") +
                 (Deployable != u ? "" : World.CanDeploy(u) ? "  F: deploy" : "  no room to deploy here");
         }
         else if (SelectedBuilding is { } building)
@@ -821,8 +823,9 @@ public partial class Main : Node3D
             case Key.X:
                 foreach (Unit u in Selected()) commands.Add(new StopCommand(Scenario.Human, u.Id));
                 break;
-            case Key.F when Selected().Any(u => u.Type.Deploys || u.Type.Bomb != null):
-                foreach (Unit u in Selected().Where(u => u.Type.Deploys || u.Type.Bomb != null)) commands.Add(new DeployCommand(Scenario.Human, u.Id));
+            case Key.F when Selected().Any(u => u.Type.Deploys || u.Type.Bomb != null || u.BaseType.DugIn != null):
+                if (Selected().All(u => u.BaseType.DugIn != null && !u.IsDugIn && !World.CanDigIn(u))) sounds?.Say("CannotDeployHere");
+                foreach (Unit u in Selected().Where(u => u.Type.Deploys || u.Type.Bomb != null || u.BaseType.DugIn != null)) commands.Add(new DeployCommand(Scenario.Human, u.Id));
                 break;
             case Key.Escape when Placing == null && Tool == Tool.None: Menu.Open(); break;
             case Key.Escape:

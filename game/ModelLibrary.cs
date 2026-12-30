@@ -91,7 +91,14 @@ public sealed class ModelLibrary
         {
             try
             {
-                data = Build(XbfModel.Parse(File.ReadAllBytes(file)), player);
+                XbfModel model = XbfModel.Parse(File.ReadAllBytes(file));
+                if (rules.Flag(type, "DustScout") == true && !model.Animations.ContainsKey("Dive")) // in the model, but without names
+                {
+                    model.Animations["Dive"] = [new(144, 162, 0, 0)];
+                    model.Animations["Dive Hold"] = [new(162, 168, 0, 0)];
+                    model.Animations["Emerge"] = [new(168, 192, 0, 0)];
+                }
+                data = Build(model, player);
             }
             catch (InvalidDataException e)
             {

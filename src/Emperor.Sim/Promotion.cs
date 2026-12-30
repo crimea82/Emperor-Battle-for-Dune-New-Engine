@@ -32,7 +32,7 @@ public sealed partial class World
             if (level == unit.Level) continue;
             int before = unit.Type.MaxHealth;
             unit.Level = level;
-            unit.Type = unit.BaseType.AtLevel(level);
+            unit.Type = TypeOf(unit, level);
             unit.Health += Math.Max(0, unit.Type.MaxHealth - before);
             events.Add(new Promoted(unit));
         }

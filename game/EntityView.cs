@@ -397,16 +397,21 @@ public partial class EntityView : Node3D
         if (Entity is Unit unit)
         {
             if (shooting && Model.Finished) shooting = false;
-            string wanted = unit.NextCell != null ? "Move" : unit.Activity switch
+            bool dives = unit.BaseType.DigsInOn != null;
+            string? posture = unit.DigLeft > 0 ? (unit.IsDugIn, dives) switch { (false, false) => "Deploy Gun", (true, false) => "Undeploy Gun", (false, true) => "Dive", _ => "Emerge" }
+                : unit.IsDugIn ? dives ? "Dive Hold" : "Deploy Gun Hold" : null;
+            if (unit.DigLeft > 0) shooting = false;
+            Model.SecondGun = unit.IsDugIn;
+            string wanted = posture ?? (unit.NextCell != null ? "Move" : unit.Activity switch
             {
                 Activity.Harvesting => "Harv Eat Hold",
                 Activity.Unloading => "Harv Unload Hold",
                 Activity.Deploying when unit.Type.Bomb != null => "Deploy Gun", // that is what the priming is filed under
                 Activity.Repairing when Model.Has("Fire 0") => "Fire 0",
                 _ => "Stationary",
-            };
-            if (wanted != "Stationary") shooting = false;
-            if (!shooting) Model.Play(wanted);
+            });
+            if (posture == null && wanted != "Stationary") shooting = false;
+            if (!shooting) Model.Play(wanted, once: unit.DigLeft > 0);
         }
         Model.Advance(delta);
     }
@@ -427,7 +432,7 @@ public partial class EntityView : Node3D
     /// <summary>Where the next shot leaves; several barrels take turns.</summary>
     public Vector3 Muzzle(bool second)
     {
-        if (second && Model is { SecondMuzzles: { Count: > 0 } pods }) return pods[secondMuzzle++ % pods.Count].GlobalPosition;
+        if ((second || Entity is Unit { IsDugIn: true }) && Model is { SecondMuzzles: { Count: > 0 } pods }) return pods[secondMuzzle++ % pods.Count].GlobalPosition;
         if (Model is { Muzzles: { Count: > 0 } ends }) return ends[muzzle++ % ends.Count].GlobalPosition;
         return Position + Vector3.Up * Top * 0.55f;
     }
@@ -447,9 +452,10 @@ public partial class EntityView : Node3D
     public void Fired()
     {
         // Often longer than the time between shots, so let it play through instead of starting over each time.
-        if (shooting || Model?.Has("Fire 0") != true) return;
+        string animation = Entity is Unit { IsDugIn: true } ? "Fire 1" : "Fire 0";
+        if (shooting || Model?.Has(animation) != true) return;
         shooting = true;
-        Model.Play("Fire 0", once: true, restart: true);
+        Model.Play(animation, once: true, restart: true);
     }
 
     /// <summary>Starts the death animation, if there is one, and says how long it takes.</summary>

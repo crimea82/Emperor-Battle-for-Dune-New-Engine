@@ -29,6 +29,8 @@ namespace Emperor.Sim;
 /// <param name="SightRange">How far it sees, in tiles.</param>
 /// <param name="HeightBonus">Shoots further from above, see <see cref="GroundRules"/>.</param>
 /// <param name="Crushes">Runs over enemies that are <paramref name="Crushable"/>.</param>
+/// <param name="DugIn">What it is while it stands still for good, see <see cref="World.CanDigIn"/>.</param>
+/// <param name="DigsInOn">Only on this kind of ground; anywhere if left out.</param>
 /// <param name="Captures">Takes over enemy buildings instead of shooting at them.</param>
 /// <param name="CanBePinned">Under fire, see <see cref="InfantryRules"/>.</param>
 /// <param name="SpiceCapacity">Zero for anything that is not a harvester.</param>
@@ -44,7 +46,8 @@ public sealed record UnitType(string Name, MoveClass MoveClass, int Speed,
     Weapon? Bomb = null, Weapon? DeathBlast = null, UnitType? Pilot = null,
     bool HidesWhenStill = false, int DetectionRange = 0, bool Spared = false, int SightRange = 6,
     bool TastyToWorms = false, int WormAttraction = 0, bool HeightBonus = true,
-    bool Crushes = false, bool Crushable = false, bool CanBePinned = false, bool Captures = false)
+    bool Crushes = false, bool Crushable = false, bool CanBePinned = false, bool Captures = false,
+    UnitType? DugIn = null, Terrain? DigsInOn = null)
 {
     /// <summary>This type with everything that its first promotions bring.</summary>
     public UnitType AtLevel(int level)
@@ -264,6 +267,10 @@ public sealed class Unit : Entity
     public bool Detonated { get; internal set; }
     /// <summary>Run over in this tick; not part of the state either.</summary>
     public bool Crushed { get; internal set; }
+    /// <summary>Its big gun stands ready, or it has dived.</summary>
+    public bool IsDugIn { get; internal set; }
+    /// <summary>Ticks until that has changed, 0 = nothing going on.</summary>
+    public int DigLeft { get; internal set; }
     /// <summary>The tick until which fire keeps him down.</summary>
     public int PinnedUntil { get; internal set; }
     /// <summary>Gone without a trace in this tick; not part of the state either.</summary>

@@ -35,7 +35,7 @@ public partial class Overlay : Control
         }
         help.Text = "Left: select (drag for a group, Shift adds)   Right: move / attack / harvest   H: harvest   X: stop   B: construction yard\n" +
                     "Building: 1-9 build, U upgrade, right click sets rally point   T: repair buildings   V: sell buildings\n" +
-                    "Construction vehicle: F deploys it, right click with the yard selected packs it up and drives there   Saboteur, Eye in the Sky: right click a target, or F to go off on the spot\n" +
+                    "F: deploy, set up a gun, dive or blow up, see the text above when a unit is selected   Yard selected: right click packs it up and drives there\n" +
                     "Advanced carryall: right click a unit to pick it up, then right click where to set it down   Repair vehicle: right click a damaged vehicle\n" +
                     "WASD, arrows or edge: pan   Wheel: zoom   Q/E or middle drag: turn   Space: pause   +/-: speed   M: music   N: sound\n" +
                     "F5: quick save   F9: quick load   R: restart   Esc: menu   F11: full screen";
@@ -79,7 +79,7 @@ public partial class Overlay : Control
             Vector3 at = view.Position + Vector3.Up * (view.Top + 0.25f);
             if (view.Entity is Unit { Level: > 0 } hero && !camera.IsPositionBehind(at) && Game.Models?.Chevrons(hero.Level) is { } chevrons)
                 DrawTextureRect(chevrons, new Rect2(camera.UnprojectPosition(at) + new Vector2(-37, -10), new Vector2(18, 18)), false);
-            if ((!selected && view.Entity.Health == max && !(view.Entity is Unit h && (h.Shield < h.Type.MaxShield || h.IsDeviated))) || camera.IsPositionBehind(at)) continue;
+            if ((!selected && view.Entity.Health == max && !(view.Entity is Unit h && (h.Shield < h.Type.MaxShield || h.IsDeviated || (h.IsDugIn && h.Type.DigsInOn != null)))) || camera.IsPositionBehind(at)) continue;
             float part = view.Entity.Health / (float)max, width = view.Entity is Building ? 70 : 34;
             Vector2 corner = camera.UnprojectPosition(at) - new Vector2(width / 2, 0);
             DrawRect(new Rect2(corner - Vector2.One, new Vector2(width + 2, 6)), selected ? Colors.White : Colors.Black);

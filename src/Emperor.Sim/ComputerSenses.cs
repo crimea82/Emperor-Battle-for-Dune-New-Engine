@@ -78,4 +78,22 @@ public sealed partial class ComputerPlayer
                 orders.Add(new MoveCommand(player, scout.Id, spot));
         }
     }
+
+    private const int DigInMargin = 2; // tiles that the enemy may move on meanwhile
+
+    /// <summary>Sets up big guns where they reach somebody. Says who is busy with that, or already has somebody to shoot at.</summary>
+    private HashSet<int> DigIn(World world, List<Unit> army, List<Entity> enemies, List<Command> orders)
+    {
+        var busy = new HashSet<int>();
+        if (!settings.DigsIn) return busy;
+        foreach (Unit u in army)
+        {
+            if (u.BaseType.DugIn?.Weapon is not { } gun) continue;
+            int range = gun.Range / World.CellSize - (u.IsDugIn ? 0 : DigInMargin);
+            bool reaches = enemies.Exists(e => gun.CanHit(e) && DistanceSquared(u.Cell, e) <= range * range && (u.IsDugIn || world.CanSee(player, e)));
+            if (u.DigLeft > 0 || reaches) busy.Add(u.Id);
+            if (reaches && u is { IsDugIn: false, DigLeft: 0 } && u.Activity != Activity.Deploying && !recovering.Contains(u.Id)) orders.Add(new DeployCommand(player, u.Id));
+        }
+        return busy;
+    }
 }
