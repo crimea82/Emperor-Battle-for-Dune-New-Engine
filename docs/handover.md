@@ -30,7 +30,7 @@ Saved games and campaign progress are in Godot's folder for user data. Saved gam
 
 ## Checks
 
-With the voices of the campaign: 293 simulation tests, 49 asset tests and 406 checks in the 29 parts of the self-test, all passing. Also useful:
+With the voices of the campaign: 294 simulation tests, 49 asset tests and 407 checks in the 29 parts of the self-test, all passing. Also useful:
 
     dotnet test
     dotnet run --project src/Emperor.Import -- missions gamedata/extracted        # the beginning of all 227 missions, "0 failed"

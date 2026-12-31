@@ -28,6 +28,8 @@ Values come from the original `Rules.txt` wherever it has them. Where it is sile
   of reserves, one every three minutes. The homeworld attacks have no spice in reach, so the player gets a yard and 5000 credits there.
 - Mission scripts: nearly all of the 162 functions work. Not done: freezing the game and turning the camera in cut scenes, hints on units, sounds, nuclear strikes, crates other than money and units, and which way buildings face. Units that follow a script leave unarmed buildings alone until told to attack. The tutorial is left out. Nobody has played all of the missions here
   yet: a tool runs each for some minutes, and that shows no more than that they work, not that each can be won.
+- Fog of war is in every mission. The three landings and the Harkonnen's Heighliner mission call `RemoveMapShroud`, which we take as uncovering only what the camera is sent to in their opening scenes,
+  14 tiles around, for 10 seconds; that is the owner's wish, not known to be the original's behaviour.
 - Voices in the campaign: which recording belongs to which text is in the original's `sounds.txt`; about 95% of the texts have one, the rest is only shown. Ours: messages
   wait for each other and for the announcer, whose news is dropped after 5 seconds of waiting; waiting messages are dropped when more than a minute of speech has piled up, as at high speed;
   a pause holds them; the debriefing comes before the next briefing, and choosing another mission interrupts it. N silences them with the other sounds.

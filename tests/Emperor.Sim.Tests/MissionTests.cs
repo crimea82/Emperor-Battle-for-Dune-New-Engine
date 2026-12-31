@@ -51,6 +51,19 @@ public class MissionTests
     }
 
     [Fact]
+    public void NoScriptTakesTheFogAway()
+    {
+        World world = Start([At(2, Do("RemoveMapShroud"), Do("CameraLookAtPoint", Point(2)))]);
+        world.SetSight(world.Players[0], Sight.Fog);
+        world.Run(5);
+        Assert.True(world.IsVisible(0, new Cell(30, 20))); // where the camera is sent
+        Assert.False(world.IsExplored(0, new Cell(5, 5)));
+        world.Run(300);
+        Assert.False(world.IsVisible(0, new Cell(30, 20)));
+        Assert.True(world.IsExplored(0, new Cell(30, 20)));
+    }
+
+    [Fact]
     public void WithoutAGoalOfItsOwnThereIsNothingToMiss() => Assert.True(Start([]).ReachedGoal);
 
     [Fact]

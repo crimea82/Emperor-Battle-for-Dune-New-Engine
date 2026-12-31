@@ -196,6 +196,11 @@ public sealed partial class World
         static long Truth(bool b) => b ? 1 : 0;
         long Done(Action act) { act(); return 0; }
         long Tell(SimEvent e) { events.Add(e); return 0; }
+        long Look(Cell at, SimEvent e)
+        {
+            if (showsAround) ShowPlace(at, LookRadius);
+            return Tell(e);
+        }
         MissionThing? Thing(int i) => mission!.Things.GetValueOrDefault((int)Arg(i));
         long Order(SideMode mode, Cell? goal = null, int target = 0) => known ? Done(() => orders[side] = new SideOrder { Mode = mode, Goal = goal, Target = target, Ignores = orders.GetValueOrDefault(side)?.Ignores ?? false }) : 0;
 
@@ -391,10 +396,10 @@ public sealed partial class World
             case "RadarEnabled": return Truth(HasRadar(0));
             case "RemoveShroud": return CellAt(Arg(0)) is { } dark ? Done(() => ShowPlace(dark, (int)Math.Clamp(Arg(1), 1, 60))) : 0;
             case "ReplaceShroud": return CellAt(Arg(0)) is { } light ? Done(() => HidePlace(light, (int)Math.Clamp(Arg(1), 1, 60))) : 0;
-            case "RemoveMapShroud": return Done(() => visions.Remove(0));
-            case "CameraLookAtPoint" or "PIPCameraLookAtPoint": return CellAt(Arg(0)) is { } look ? Tell(new MissionCamera(CameraMove.LookAt, function[0] == 'P', look)) : 0;
+            case "RemoveMapShroud": return Done(() => showsAround = true); // see Look
+            case "CameraLookAtPoint" or "PIPCameraLookAtPoint": return CellAt(Arg(0)) is { } look ? Look(look, new MissionCamera(CameraMove.LookAt, function[0] == 'P', look)) : 0;
             case "CameraPanToPoint" or "CameraScrollToPoint" or "PIPCameraPanToPoint" or "PIPCameraScrollToPoint":
-                return CellAt(Arg(0)) is { } pan ? Tell(new MissionCamera(CameraMove.PanTo, function[0] == 'P', pan, Ticks: (int)Math.Clamp(Arg(1), 1, 1000))) : 0;
+                return CellAt(Arg(0)) is { } pan ? Look(pan, new MissionCamera(CameraMove.PanTo, function[0] == 'P', pan, Ticks: (int)Math.Clamp(Arg(1), 1, 1000))) : 0;
             case "CameraTrackObject" or "PIPCameraTrackObject": return Tell(new MissionCamera(CameraMove.Track, function[0] == 'P', Target: (int)Arg(0)));
             case "CameraStopTrack": return Tell(new MissionCamera(CameraMove.Release, false));
             case "CameraStore": return Tell(new MissionCamera(CameraMove.Store, false));
@@ -570,6 +575,10 @@ public sealed partial class World
 
     private readonly List<(Cell At, int Radius, int Until)> shownPlaces = new();
 
+    private const int LookRadius = 14; // about what the camera shows; our own choice
+    /// <summary>Four missions uncover the whole map for their opening scene. There is fog in ours: only the places that the camera is sent to are shown.</summary>
+    private bool showsAround;
+
     private void ShowPlace(Cell at, int radius)
     {
         if (!visions.TryGetValue(0, out Vision? v)) return;
@@ -589,6 +598,7 @@ public sealed partial class World
         if (mission == null) yield break;
         foreach (long v in variables) yield return v;
         yield return usedBases;
+        yield return showsAround ? 1 : 0;
         yield return MissionGoal is { } goal ? goal ? 1 : 2 : 0;
         yield return (long)MissionResult;
         foreach (int n in reservesLeft) yield return n;

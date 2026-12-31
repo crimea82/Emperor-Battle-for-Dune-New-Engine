@@ -916,6 +916,7 @@ public partial class SelfTest : Node
         World world = game.World;
         await Seconds(1);
         Shot("232-landing");
+        Check("there is fog of war from the first mission on", Enumerable.Range(0, world.Map.CellCount).Count(i => world.IsVisible(0, world.Map.CellAt(i))) < world.Map.CellCount / 2);
         Check("the script brings everybody", world.IsMission && world.Players.Count > 3 && world.AllUnits.Any(u => u.Owner == 0) && world.Buildings.Any(b => b.Owner > 1));
         Check("everybody has a model", game.Views.All(v => v.Model != null));
         game.Speed = 8;
