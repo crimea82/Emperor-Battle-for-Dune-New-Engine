@@ -723,7 +723,6 @@ public partial class Main : Node3D
             {
                 if (MissionTexts.Of(Campaign.Texts.Messages, message.Text) is not { } text) continue;
                 double spoken = sounds?.Speak(Campaign.Texts.SpokenMessage(message.Text)) ?? 0;
-                if (sounds is { Dropped: true }) Mission.Write(); // what will not be heard has to be read
                 Mission.Say(text, spoken);
             }
             else if (e is MissionClock clock) Mission.SetClock(clock.Seconds);
@@ -1120,6 +1119,7 @@ public partial class Main : Node3D
         if (e is InputEventKey { Pressed: true, Echo: false, Keycode: Key.F2 })
         {
             Screen.ToggleSubtitles();
+            Campaign.Rewrite();
             return;
         }
         if (IsLoading) return;

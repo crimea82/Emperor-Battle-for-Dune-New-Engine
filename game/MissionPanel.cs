@@ -9,7 +9,7 @@ public partial class MissionPanel : Control
     private const int Most = 3; // messages at a time
     private readonly VBoxContainer messages = new();
     private readonly Label clock = new() { HorizontalAlignment = HorizontalAlignment.Center };
-    private readonly Queue<(Label Label, double Until, bool Spoken)> shown = new();
+    private readonly Queue<(Label Label, double Until)> shown = new();
     private readonly SubViewportContainer frame = new() { Stretch = true, Position = new Vector2(10, 318), Size = new Vector2(240, 170), Visible = false };
     private readonly SubViewport second = new() { RenderTargetUpdateMode = SubViewport.UpdateMode.WhenVisible };
     private readonly Camera3D eye = new() { Fov = 45f, Far = 400f };
@@ -17,7 +17,7 @@ public partial class MissionPanel : Control
 
     public Main? Game { get; set; }
     public IReadOnlyList<string> Messages => shown.Select(m => m.Label.Text).ToList();
-    /// <summary>Those that are written on the screen: all, or without subtitles only what nobody says.</summary>
+    /// <summary>Those that are written on the screen: none without subtitles.</summary>
     public IReadOnlyList<string> Written => shown.Where(m => m.Label.Visible).Select(m => m.Label.Text).ToList();
     public string Clock => clock.Visible ? clock.Text : "";
     public bool ShowsInset => frame.Visible;
@@ -57,17 +57,9 @@ public partial class MissionPanel : Control
         var label = new Label { Text = text, AutowrapMode = TextServer.AutowrapMode.WordSmart, CustomMinimumSize = new Vector2(560, 0), HorizontalAlignment = HorizontalAlignment.Center, MouseFilter = MouseFilterEnum.Ignore };
         label.AddThemeStyleboxOverride("normal", new StyleBoxFlat { BgColor = new Color(0.08f, 0.06f, 0.05f, 0.78f), ContentMarginLeft = 12, ContentMarginRight = 12, ContentMarginTop = 6, ContentMarginBottom = 6 });
         messages.AddChild(label);
-        shown.Enqueue((label, now + Math.Max(5 + text.Length / 14.0, spoken + 1), spoken > 0)); // time to read it
-        label.Visible = IsWritten(spoken > 0);
+        shown.Enqueue((label, now + Math.Max(5 + text.Length / 14.0, spoken + 1))); // time to read it
+        label.Visible = Game is { Screen.Subtitles: true };
         while (shown.Count > Most) shown.Dequeue().Label.QueueFree();
-    }
-
-    private bool IsWritten(bool spoken) => !spoken || Game is not { Screen.Subtitles: false, Sounds.EffectsOn: true };
-
-    /// <summary>Nobody will say the messages that are here now, so they are written.</summary>
-    public void Write()
-    {
-        for (int i = shown.Count; i > 0; i--) shown.Enqueue(shown.Dequeue() with { Spoken = false });
     }
 
     public void SetClock(int? seconds)
@@ -88,7 +80,7 @@ public partial class MissionPanel : Control
     {
         if (Game is { InMenu: false, Paused: false }) now += delta;
         while (shown.TryPeek(out var first) && first.Until < now) shown.Dequeue().Label.QueueFree();
-        foreach (var (label, _, spoken) in shown) label.Visible = IsWritten(spoken);
+        foreach (var (label, _) in shown) label.Visible = Game is { Screen.Subtitles: true };
     }
 
     public override void _Draw()

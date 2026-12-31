@@ -31,7 +31,7 @@ Values come from the original `Rules.txt` wherever it has them. Where it is sile
 - Voices in the campaign: which recording belongs to which text is in the original's `sounds.txt`; about 95% of the texts have one, the rest is only shown. Ours: messages
   wait for each other and for the announcer, whose news is dropped after 5 seconds of waiting; waiting messages are dropped when more than a minute of speech has piled up, as at high speed;
   a pause holds them; the debriefing comes before the next briefing, and choosing another mission interrupts it. N silences them with the other sounds.
-  Subtitles are off until F2 turns them on, but messages are still written when nobody says them: no recording, sound switched off, or dropped from the queue.
+  Subtitles are off until F2 turns them on. Without them no message is written during a mission, not even the few that have no recording; briefings and debriefings are written only if they cannot be heard.
 - Sandworms: how often they come, how long the surface worm stays, how far it feels units, its speed, health and bite and how much worms like each unit are
   the rules' values. Our choices, as nothing explains them: a worm comes only if somebody is on the sand, near one of those units, picked by how much worms
   like them; the sign shows for 75 ticks; those that burst out from below bite once, after 70 ticks, and swallow everything worms like within 1.5 tiles

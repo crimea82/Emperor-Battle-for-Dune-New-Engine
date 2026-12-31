@@ -27,7 +27,7 @@ public partial class CampaignScreen : CenterContainer
     public MissionOffer? Chosen { get; private set; }
     public Campaign? Campaign { get; private set; }
     private MissionTexts? texts;
-    private string afterwards = "";
+    private string afterwards = "", told = ""; // the part of it that somebody says
     private IReadOnlyList<string> debriefing = []; // what is still to be heard about the last mission
     public MissionTexts Texts => texts ??= MissionTexts.Load(Path.Combine(Main.GameData, "STRINGS0001"), Path.Combine(Main.GameData, "SOUND", "sounds.txt"));
 
@@ -89,7 +89,7 @@ public partial class CampaignScreen : CenterContainer
     {
         Campaign fresh = Assets.Campaign.Load(Main.GameData, null!);
         Campaign = Assets.Campaign.Begin(fresh.Rules, fresh.Missions, house, difficulty, seed);
-        afterwards = "";
+        afterwards = told = "";
         debriefing = [];
         Keep();
         Refresh();
@@ -121,6 +121,7 @@ public partial class CampaignScreen : CenterContainer
         Campaign.Finish(offer, won, goal);
         CampaignState now = Campaign.State;
         debriefing = Texts.SpokenDebriefing((won ? offer.Entry?.Win : offer.Entry?.Lose) ?? -1);
+        told = IsHeard(debriefing) ? MissionTexts.Of(Texts.Debriefings, (won ? offer.Entry?.Win : offer.Entry?.Lose) ?? -1) ?? "" : "";
         afterwards = (won ? "Victory. " : "Defeat. ") + (MissionTexts.Of(Texts.Debriefings, (won ? offer.Entry?.Win : offer.Entry?.Lose) ?? -1) ?? (won ? "The enemy is beaten." : before.Phase is >= 1 and <= 3 ? $"{offer.Enemy.Name} holds the territory." : "Try again."));
         if (now.Won) afterwards += "\n\nArrakis is yours. The campaign is won.";
         else if (now.Lost) afterwards += "\n\nThe campaign is lost.";
@@ -198,7 +199,7 @@ public partial class CampaignScreen : CenterContainer
         Chosen = null;
         Attack.Disabled = Offers.Count == 0;
         if (Offers.Count > 0) Display(Offers[0]);
-        else Story.Text = afterwards;
+        else Story.Text = Afterwards;
     }
 
     private string What(MissionOffer offer) => offer.Territory < 0 ? NameOf(offer.Entry!.Phase) : $"{(offer.Start.Defends ? "Defend" : "Attack")} {Main.MapName(offer.Start.Map)} ({offer.Enemy.Name})";
@@ -221,6 +222,17 @@ public partial class CampaignScreen : CenterContainer
     public IReadOnlyList<string> Briefing => MissionTexts.Of(Texts.Briefings, Chosen?.Entry?.Briefing ?? -1) != null
         ? Texts.SpokenBriefing(Chosen!.Entry!.Briefing) : Texts.SpokenHint(Chosen?.Entry?.Hint ?? -1);
 
+    private bool IsHeard(IReadOnlyList<string> recordings) => Game?.OpenSounds()?.CanSay(recordings) == true;
+    /// <summary>Without subtitles, what is heard is not written.</summary>
+    private bool IsWritten(IReadOnlyList<string> recordings) => Game is not { Screen.Subtitles: false } || !IsHeard(recordings);
+    private string Afterwards => told != "" && Game is { Screen.Subtitles: false } ? afterwards.Replace(" " + told, "") : afterwards;
+
+    /// <summary>After subtitles were switched on or off.</summary>
+    public void Rewrite()
+    {
+        if (Visible && Chosen != null) Display(Chosen);
+    }
+
     private void Display(MissionOffer offer)
     {
         Chosen = offer;
@@ -228,10 +240,16 @@ public partial class CampaignScreen : CenterContainer
         Arrakis.Chosen = offer.Territory;
         Arrakis.QueueRedraw();
         var parts = new List<string>();
-        if (afterwards != "") parts.Add(afterwards);
+        if (Afterwards != "") parts.Add(Afterwards);
         parts.Add(What(offer));
-        if (MissionTexts.Of(Texts.Briefings, offer.Entry?.Briefing ?? -1) is { } briefing) parts.Add(briefing);
-        else if (MissionTexts.Of(Texts.Hints, offer.Entry?.Hint ?? -1) is { } hint) parts.Add(hint);
+        if (MissionTexts.Of(Texts.Briefings, offer.Entry?.Briefing ?? -1) is { } briefing)
+        {
+            if (IsWritten(Briefing)) parts.Add(briefing);
+        }
+        else if (MissionTexts.Of(Texts.Hints, offer.Entry?.Hint ?? -1) is { } hint)
+        {
+            if (IsWritten(Briefing)) parts.Add(hint);
+        }
         else parts.Add(offer.Start.Defends ? $"{NameOf(offer.Enemy)} attacks our territory. Destroy all of its forces." : $"Take this territory from {NameOf(offer.Enemy)}: destroy its base and all of its forces.");
         if (offer.Start.Minor.Count > 0) parts.Add($"On our side: {string.Join(", ", offer.Start.Minor)}.");
         Story.Text = string.Join("\n\n", parts);

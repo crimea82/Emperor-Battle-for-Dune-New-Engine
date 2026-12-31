@@ -15,7 +15,7 @@ public partial class ScreenMode : Node
     public bool Full { get; private set; }
     /// <summary>Whether the list of keys is shown.</summary>
     public bool ShowsHelp { get; private set; }
-    /// <summary>Whether messages that are spoken are written too.</summary>
+    /// <summary>Whether what is said in the campaign is written too.</summary>
     public bool Subtitles { get; private set; }
 
     public override void _Ready()

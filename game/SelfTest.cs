@@ -894,10 +894,21 @@ public partial class SelfTest : Node
         Click(MouseButton.Left, screen.Begin.GetGlobalRect().GetCenter());
         await Seconds(0.4);
         Shot("231-start");
-        Check("it begins with a landing", screen.Campaign!.State.Phase == 0 && screen.Offers.Count == 1 && screen.Chosen?.Start.Map == "U1" && screen.Story.Text.Length > 50);
+        Check("it begins with a landing", screen.Campaign!.State.Phase == 0 && screen.Offers.Count == 1 && screen.Chosen?.Start.Map == "U1" && screen.Story.Text.Length > 0);
         bool voices = game.Sounds != null && File.Exists(Path.Combine(Main.GameData, "SOUND", "DIALOG2.BAG")) && File.Exists(Path.Combine(Main.GameData, "SOUND", "sounds.txt"));
         bool Said(IReadOnlyList<string> parts) => parts.Count > 0 && parts.All(p => game.Sounds!.Played.ContainsKey(p));
         if (voices) Check($"the briefing is spoken ({string.Join(' ', screen.Briefing)})", Said(screen.Briefing) && game.Sounds!.IsSpeaking);
+        if (voices)
+        {
+            string briefing = MissionTexts.Of(screen.Texts.Briefings, screen.Chosen!.Entry!.Briefing) ?? screen.Texts.Hints[screen.Chosen.Entry.Hint];
+            Check("but not written", !screen.Story.Text.Contains(briefing));
+            PressKey(Key.F2);
+            await Seconds(0.2);
+            Check("F2 writes the briefing", screen.Story.Text.Contains(briefing));
+            PressKey(Key.F2);
+            await Seconds(0.2);
+            Check("and takes it away", !screen.Story.Text.Contains(briefing));
+        }
         Check("the screen fits", GetViewport().GetVisibleRect().Encloses(screen.Leave.GetGlobalRect()) && GetViewport().GetVisibleRect().Encloses(screen.Arrakis.GetGlobalRect()));
 
         Click(MouseButton.Left, screen.Attack.GetGlobalRect().GetCenter());
@@ -926,7 +937,7 @@ public partial class SelfTest : Node
             Check("F2 takes the subtitles away again, not the voice", game.Mission.Written.Count == 0 && game.Mission.Messages.Count > 0 && game.Sounds!.IsSpeaking);
             game.Mission.Say("Nobody says this.");
             await Seconds(0.2);
-            Check("what nobody says is still written", game.Mission.Written.SequenceEqual(["Nobody says this."]));
+            Check("nor is anything written that nobody says", game.Mission.Written.Count == 0);
             PressKey(Key.Space);
             await Seconds(0.3);
             Check("a pause holds the voice", game.Sounds!.Held);
