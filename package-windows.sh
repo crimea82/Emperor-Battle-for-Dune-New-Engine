@@ -33,6 +33,10 @@ if [ -n "$suffix" ]; then
   if [ -f gamedata/extracted/MISSIONS0001/header.tok ]; then # the campaign
     cp -r gamedata/extracted/MAPS0001/. "$data/MAPS0001/"
     cp -r gamedata/extracted/{CAMPAIGN0001,MISSIONS0001,STRINGS0001} "$data/"
+    if [ -d gamedata/extracted/UI0001/SIDEBAR ]; then
+      mkdir -p "$data/UI0001/SIDEBAR"
+      cp gamedata/extracted/UI0001/SIDEBAR/SIDEBAR1.XBF "$data/UI0001/SIDEBAR/"
+    fi
     if [ -d gamedata/extracted/UI0001/FRONTEND ]; then
       mkdir -p "$data/UI0001/FRONTEND"
       cp gamedata/extracted/UI0001/FRONTEND/CAMPAIGN.XBF "$data/UI0001/FRONTEND/"

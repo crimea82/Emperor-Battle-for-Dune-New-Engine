@@ -152,6 +152,9 @@ Values come from the original `Rules.txt` wherever it has them. Where it is sile
   advanced ones.
 - The harvesting rate, starting escort and starting credits are ours.
 - Deploying and packing up take as long as the original animations (192 frames). Damage carries over in proportion; that is our guess.
+- The sidebar is the original's own model (`SIDEBAR1.XBF`) with its textures, pictures, names and tabs, laid out as in screenshots of the original. Our own choices: pictures of what cannot be ordered yet are grey
+  instead of missing, and none keeps a fixed place; the colours rise in the picture while something is made; with several buildings of a kind the selected one gets the order, or the one with the least to do; the marker at the
+  power scale is in the middle when all power is used; the map does not turn with the view. Guard mode, retreat and waypoints are there in blue, but do nothing. The mouse wheel, or a click on the open tab, turns the page. The built-in map, and games without the original's files, keep the plain lists.
 - The yard only offers buildings that do something here: windtrap, barracks, factory, refinery and turrets, hangar and helipad, starport, outpost, walls and what the minor houses have. No extra refinery pads. Buildings cannot be turned.
 - Low power stops the turrets that the original rules name (`DisableWithLowPower`). That it also halves production speed is our choice.
 - Building and placing: at most 6 tiles from an own building (`MaxBuildingPlacementTileDist`); we measure between footprints.

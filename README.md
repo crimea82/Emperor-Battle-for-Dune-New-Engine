@@ -51,7 +51,7 @@ official godotengine/godot releases), unpacked into `tools/` or named by `$GODOT
     ./play.sh --no-worms               # leaves the sandworms out (original maps)
     ./play.sh --map=M14                # any multiplayer map, or --map=builtin
     ./play.sh --selftest=/some/folder  # play a scripted game through input events and save screenshots
-                                       # (add --parts=builtin, original, construction, aircraft, carryalls, mending, damage, shots, sound, houses, shields, deviator, promotions, saboteur, eye, stealth, sight, worms, saving, infantry, digging, abilities, starport, radar, palace, sides, minor, campaign or screen for some of it)
+                                       # (add --parts=builtin, original, construction, aircraft, carryalls, mending, damage, shots, sound, houses, shields, deviator, promotions, saboteur, eye, stealth, sight, worms, saving, infantry, digging, abilities, starport, radar, palace, sides, minor, sidebar, campaign or screen for some of it)
     dotnet test                        # simulation tests
 
 ## Windows

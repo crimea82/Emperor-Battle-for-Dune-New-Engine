@@ -116,6 +116,20 @@ public sealed class ModelLibrary
         return ImageTexture.CreateFromImage(image);
     }
 
+    /// <summary>The tab of the original's sidebar that something is on: "Buildings", "Units" or "Infantry".</summary>
+    public string? SidebarType(string type) => art.Text(type, "SideBarType")?.Trim('"');
+
+    /// <summary>The original's picture of a unit or building in the sidebar.</summary>
+    /// <param name="grey">For what cannot be ordered now.</param>
+    public Texture2D? Icon(string type, bool grey)
+    {
+        if (icons.TryGetValue((type, grey), out var known)) return known;
+        string? path = art.Has(type) ? art.Text(type, grey ? "IconGrey" : "Icon")?.Trim('"') : null;
+        Texture2D? icon = path == null ? null : Texture(path[(path.LastIndexOfAny(['\\', '/']) + 1)..]);
+        return icons[(type, grey)] = icon ?? (grey ? Icon(type, false) : null);
+    }
+    private readonly Dictionary<(string, bool), Texture2D?> icons = new();
+
     /// <summary>The original's one to three chevrons for promoted units. They are made to glow on black; here the black is see-through.</summary>
     public Texture2D? Chevrons(int level)
     {

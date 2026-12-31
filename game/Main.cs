@@ -97,6 +97,8 @@ public partial class Main : Node3D
     public int ShotCount { get; private set; }
 
     public BuildPanel Panel { get; } = new();
+    /// <summary>The original's, in place of the panel and the tools when its files are there.</summary>
+    public Sidebar Sidebar { get; } = new();
     public MiniMap Map { get; } = new();
     public ToolBar Tools { get; } = new();
     public Tool Tool { get; private set; }
@@ -136,6 +138,8 @@ public partial class Main : Node3D
         layer.AddChild(Panel);
         Tools.Game = this;
         layer.AddChild(Tools);
+        Sidebar.Game = this;
+        layer.AddChild(Sidebar);
         Map.Game = this;
         layer.AddChild(Map);
         Mission.Game = this;
@@ -1058,10 +1062,11 @@ public partial class Main : Node3D
 
     public string StatusText()
     {
-        string text = $"Credits: {World.Players[Scenario.Human].Credits}    Speed: {(Paused ? "paused" : $"x{Speed}")}    {Engine.GetFramesPerSecond()} fps";
+        string text = (Sidebar.Active ? "" : $"Credits: {World.Players[Scenario.Human].Credits}    ") + $"Speed: {(Paused ? "paused" : $"x{Speed}")}    {Engine.GetFramesPerSecond()} fps";
         if (Notice != "") text += $"    {Notice}";
         Player me = World.Players[Scenario.Human];
-        text += $"\nPower: {me.PowerUsed} of {me.PowerGenerated} used" + (me.LowPower ? "    LOW POWER - build windtraps" : "");
+        if (Sidebar.Active) text += me.LowPower ? "\nLOW POWER - build windtraps" : "";
+        else text += $"\nPower: {me.PowerUsed} of {me.PowerGenerated} used" + (me.LowPower ? "    LOW POWER - build windtraps" : "");
         if (Placing is { IsWall: true }) return text + (wallFrom == null ? "\nWall: left click where it starts, right click or Esc to wait" : $"\nWall: left click where it ends, {World.Stretch(wallFrom.Value, CellAt(mouse) ?? wallFrom.Value).Count} pieces, right click to start elsewhere");
         if (Placing is { } waiting) return text + $"\nPlace the {waiting.Name}: left click, right click or Esc to wait";
         var units = Selected().ToList();
@@ -1279,9 +1284,15 @@ public partial class Main : Node3D
     private Unit? Deployable => selection.Count == 1 && Selected().FirstOrDefault() is { Type.Deploys: true, NextCell: null, Activity: Activity.Idle } u &&
         World.Players[u.Owner].Yard != null ? u : null;
 
+    /// <summary>With the selected building; without one, the picture with this number in the sidebar.</summary>
     public void Train(int item)
     {
-        if (SelectedBuilding is not { } b) return;
+        if (SelectedBuilding is { } b) Train(b, item);
+        else if (Sidebar.Active && selection.Count == 0 && Sidebar.Items.ElementAtOrDefault(item) is { } wanted) Sidebar.Order(wanted);
+    }
+
+    public void Train(Building b, int item)
+    {
         if (b.Type.Sells != null)
         {
             commands.Add(new BuyCommand(Scenario.Human, b.Id, item));
@@ -1332,8 +1343,10 @@ public partial class Main : Node3D
 
     public void Upgrade(bool on)
     {
-        if (SelectedBuilding is { } b) commands.Add(new UpgradeCommand(Scenario.Human, b.Id, on));
+        if (SelectedBuilding is { } b) Upgrade(b, on);
     }
+
+    public void Upgrade(Building b, bool on) => commands.Add(new UpgradeCommand(Scenario.Human, b.Id, on));
 
     /// <summary>For the self-test: as if it had been clicked.</summary>
     public void IssueSelect(int id)
@@ -1344,14 +1357,23 @@ public partial class Main : Node3D
 
     public void SendFrigate()
     {
-        if (SelectedBuilding is not { Type.Sells: not null } b || World.TradeOf(Scenario.Human) is not { Phase: FrigatePhase.None, Basket.Count: > 0 }) return;
+        if (SelectedBuilding is { } b) SendFrigate(b);
+    }
+
+    public void SendFrigate(Building b)
+    {
+        if (b.Type.Sells == null || World.TradeOf(Scenario.Human) is not { Phase: FrigatePhase.None, Basket.Count: > 0 }) return;
         commands.Add(new SendFrigateCommand(Scenario.Human, b.Id));
         sounds?.Say("OrderPlaced");
     }
 
     public void CancelTrain(int item)
     {
-        if (SelectedBuilding is not { } b) return;
+        if (SelectedBuilding is { } b) CancelTrain(b, item);
+    }
+
+    public void CancelTrain(Building b, int item)
+    {
         if (b.Type.Sells != null)
         {
             commands.Add(new PutBackCommand(Scenario.Human, b.Id, item));

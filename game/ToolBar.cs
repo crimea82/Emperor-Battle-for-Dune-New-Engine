@@ -38,6 +38,7 @@ public partial class ToolBar : HBoxContainer
 
     public override void _Process(double delta)
     {
+        Visible = Game is { Sidebar.Active: false };
         foreach (var (tool, button) in buttons) button.SetPressedNoSignal(Game?.Tool == tool);
         Button strike = buttons[Tool.Strike];
         bool visible = Game?.Palace != null;

@@ -28,6 +28,23 @@ public class CampaignTests
     }
 
     [Fact]
+    public void NamesAreFoundByTheirKeys()
+    {
+        string folder = Directory.CreateTempSubdirectory().FullName;
+        try
+        {
+            File.WriteAllText(Path.Combine(folder, "a.txt"), "Tips\nSell\t{Sell it}\n[END]\nNames\nBox\t{Big Box}\t\nEmpty\t\n[END]\n");
+            File.WriteAllText(Path.Combine(folder, "b.txt"), "Names\nbox\t{Another}\nCan\t{Can}\n[END]\n");
+            var names = MissionTexts.Section(folder, "Names");
+            Assert.Equal(("Big Box", "Can", 2), (names["BOX"], names["Can"], names.Count));
+        }
+        finally
+        {
+            Directory.Delete(folder, true);
+        }
+    }
+
+    [Fact]
     public void ReadsScripts()
     {
         var steps = MissionFile.Parse(Script("int ( v0 )", "v0 = Random ( 3 ) + 10", "if ( ( ModelTick ( ) == 5 ) && ( v0 > 2 ) )", "v1 = NewObject ( GetPlayerSide ( ) , #300 , 7 )", "else", "v1 = TRUE", "endif"));

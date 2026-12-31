@@ -40,6 +40,22 @@ public sealed class MissionTexts
         };
     }
 
+    /// <summary>The texts under one heading by their keys, such as the names of units and buildings under "ObjectTips".</summary>
+    public static IReadOnlyDictionary<string, string> Section(string folder, string heading)
+    {
+        var found = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (string file in Directory.GetFiles(folder).Where(f => f.EndsWith(".txt", StringComparison.OrdinalIgnoreCase)).OrderBy(Path.GetFileName, StringComparer.OrdinalIgnoreCase))
+        {
+            var lists = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
+            var keys = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
+            Add(lists, Read(File.ReadAllBytes(file)), keys);
+            if (!lists.TryGetValue(heading, out var texts)) continue;
+            foreach (var (key, text) in keys[heading].Zip(texts))
+                if (text.Length > 0) found.TryAdd(key, text);
+        }
+        return found;
+    }
+
     private static string Read(byte[] file) => file is [0xFF, 0xFE, ..] ? Encoding.Unicode.GetString(file, 2, file.Length - 2) : Encoding.Latin1.GetString(file);
 
     /// <summary>A heading, then "key, tab, text" on each line until [END].</summary>

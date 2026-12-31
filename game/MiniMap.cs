@@ -10,6 +10,8 @@ public partial class MiniMap : Control
     private const double Refresh = 0.25;  // seconds
     private const float AlertSeconds = 6;
 
+    private static readonly Vector2 Corner = new(10, 118); // below the status text
+
     private Image? picture;
     private ImageTexture? texture;
     private byte[] pixels = [];
@@ -25,7 +27,6 @@ public partial class MiniMap : Control
     public override void _Ready()
     {
         MouseFilter = MouseFilterEnum.Stop;
-        Position = new Vector2(10, 118); // below the status text
         Visible = false;
         ClipContents = true;
     }
@@ -48,6 +49,8 @@ public partial class MiniMap : Control
             world = Game.World;
             GridMapReady();
         }
+        var shape = new Vector2(world.Map.Width, world.Map.Height);
+        (Position, Size) = Game.Sidebar.Active && Game.Sidebar.MapArea(shape) is var ring ? (ring.Position, ring.Size) : (Corner, shape * (Longest / Math.Max(shape.X, shape.Y)));
         if ((due -= delta) <= 0)
         {
             due = Refresh;
@@ -63,7 +66,6 @@ public partial class MiniMap : Control
         pixels = new byte[map.CellCount * 3];
         picture = null;
         due = 0;
-        Size = new Vector2(map.Width, map.Height) * (Longest / (float)Math.Max(map.Width, map.Height));
         Alert = null;
     }
 
@@ -109,7 +111,7 @@ public partial class MiniMap : Control
         var corners = new[] { Vector2.Zero, new Vector2(screen.X, 0), screen, new Vector2(0, screen.Y) }.Select(Game!.GroundAt).Select(p => p * PerTile).ToArray();
         for (int i = 0; i < 4; i++) DrawLine(corners[i], corners[(i + 1) % 4], Colors.White, 1);
         if (Alert is { } alert && now < alertUntil) DrawArc(alert * PerTile, 5 + 12 * (float)(now % 1), 0, Mathf.Tau, 24, Colors.Red, 2);
-        DrawRect(new Rect2(Vector2.Zero, Size), new Color(0.1f, 0.08f, 0.05f), false, 2);
+        if (!Game.Sidebar.Active) DrawRect(new Rect2(Vector2.Zero, Size), new Color(0.1f, 0.08f, 0.05f), false, 2);
     }
 
     public override void _GuiInput(InputEvent e)

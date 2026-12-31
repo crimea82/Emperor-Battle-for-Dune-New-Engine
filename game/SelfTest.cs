@@ -6,7 +6,7 @@ namespace Emperor.Game;
 
 /// <summary>
 /// Plays a short scripted game through real input events, saves screenshots and exits with 0 or 1.
-/// Run with: ./play.sh --selftest=/some/folder [--parts=builtin,original,construction,aircraft,carryalls,mending,damage,shots,sound,houses,shields,deviator,promotions,saboteur,eye,stealth,screen]
+/// Run with: ./play.sh --selftest=/some/folder [--parts=builtin,original,construction,aircraft,carryalls,mending,damage,shots,sound,houses,shields,deviator,promotions,saboteur,eye,stealth,sidebar,screen]
 /// </summary>
 public partial class SelfTest : Node
 {
@@ -17,7 +17,7 @@ public partial class SelfTest : Node
     private readonly string[]? parts;
     private int checks;
 
-    /// <param name="parts">Which to run: builtin, original, construction, aircraft, carryalls, mending, damage, shots, sound, houses, shields, deviator, promotions, saboteur, eye, stealth, sight, worms, saving, infantry, digging, abilities, starport, radar, palace, sides, minor, campaign, screen. All when left out; separate runs can go side by side.</param>
+    /// <param name="parts">Which to run: builtin, original, construction, aircraft, carryalls, mending, damage, shots, sound, houses, shields, deviator, promotions, saboteur, eye, stealth, sight, worms, saving, infantry, digging, abilities, starport, radar, palace, sides, minor, sidebar, campaign, screen. All when left out; separate runs can go side by side.</param>
     public SelfTest(Main game, string folder, string[]? parts = null) => (this.game, this.folder, this.parts) = (game, folder, parts);
     public SelfTest() : this(null!, "") { }
 
@@ -71,6 +71,7 @@ public partial class SelfTest : Node
         if (Wanted("palace") && Main.HasGameData) await Palaces();
         if (Wanted("sides") && Main.HasGameData) await ManySides();
         if (Wanted("minor") && Main.HasGameData) await MinorHouses();
+        if (Wanted("sidebar") && Main.HasGameData) await OriginalSidebar();
         if (Wanted("campaign") && Main.HasCampaign) await CampaignOfAtreides();
         GD.Print($"fps {Engine.GetFramesPerSecond()}, tick {game.World.Tick}");
     }
@@ -242,7 +243,7 @@ public partial class SelfTest : Node
         await Seconds(0.3);
         Click(MouseButton.Left, game.ScreenPosition(ViewOf(factory)));
         await Seconds(0.3);
-        Check("the original factory lists its vehicles", game.Panel.Buttons.Count > 5 && GetViewport().GetVisibleRect().Encloses(game.Panel.GetGlobalRect()));
+        Check("the original factory lists its vehicles", OfferedBy(factory) > 5 && MenuFits());
         Shot("10-original-factory");
         // Counted by type: harvesters leave the map and come back while carryalls take them around.
         int Trained() => world.Units.Count(u => u.Owner == Scenario.Human && u.Type == factory.Type.Produces![0]);
@@ -347,19 +348,18 @@ public partial class SelfTest : Node
         int plant = builds.ToList().FindIndex(t => t.PowerGenerated > 0), refinery = builds.ToList().FindIndex(t => t.Dock != null);
         Push(new InputEventKey { Keycode = Key.B, Pressed = true });
         await Seconds(0.3);
-        Check("B opens the construction yard", game.SelectedBuilding == yard && game.Panel.Buttons.Count == builds.Count &&
-            GetViewport().GetVisibleRect().Encloses(game.Panel.GetGlobalRect()));
-        if (Main.HasGameData) Check("the refinery is locked without a windtrap", game.Panel.Buttons[refinery].Disabled);
+        Check("B opens the construction yard", game.SelectedBuilding == yard && OfferedBy(yard) == builds.Count && MenuFits());
+        if (Main.HasGameData) Check("the refinery is locked without a windtrap", IsLocked(refinery));
         Shot("15-yard");
 
         async Task<Building?> Build(int item, string shot)
         {
-            Click(MouseButton.Left, game.Panel.Buttons[item].GetGlobalRect().GetCenter());
+            Click(MouseButton.Left, ButtonOf(item));
             game.Speed = 8;
             await Until(() => yard.Ready != null, 60);
             game.Speed = 1;
             await Seconds(0.3);
-            Click(MouseButton.Left, game.Panel.Buttons[item].GetGlobalRect().GetCenter());
+            Click(MouseButton.Left, ButtonOf(item));
             await Seconds(0.2);
             Check($"{builds[item].Name}: a finished building follows the mouse", game.Placing == builds[item]);
 
@@ -513,7 +513,7 @@ public partial class SelfTest : Node
         Click(MouseButton.Left, ScreenOf(barracks.Origin.X + 2.5f, barracks.Origin.Y + 5.5f));
         await Seconds(0.2);
         int item = barracks.Type.Produces!.ToList().IndexOf(saboteur);
-        Check("he needs the upgrade", game.SelectedBuilding == barracks && game.Panel.Buttons[item].Disabled);
+        Check("he needs the upgrade", game.SelectedBuilding == barracks && IsLocked(item));
         PressKey(Key.U);
         game.Speed = 8;
         await Until(() => barracks.Upgraded, 30);
@@ -618,7 +618,7 @@ public partial class SelfTest : Node
         Click(MouseButton.Left, ScreenOf(hangar.Origin.X + 3.5f, hangar.Origin.Y + 5.5f));
         await Seconds(0.2);
         int item = hangarType.Produces!.ToList().IndexOf(eye);
-        Check("it needs the upgrade", game.SelectedBuilding == hangar && game.Panel.Buttons[item].Disabled);
+        Check("it needs the upgrade", game.SelectedBuilding == hangar && IsLocked(item));
         PressKey(Key.U);
         game.Speed = 8;
         await Until(() => hangar.Upgraded, 30);
@@ -1001,6 +1001,52 @@ public partial class SelfTest : Node
         Check("an ordinary game is still one", !game.World.IsMission && game.Playing == null && game.World.Players.Count == 2);
     }
 
+    /// <summary>What the whole base can make, without selecting anything.</summary>
+    private async Task OriginalSidebar()
+    {
+        Sidebar bar = game.Sidebar;
+        foreach (House house in House.All)
+        {
+            game.Load("M8", fullBase: true, human: house, enemy: house == House.Harkonnen ? House.Atreides : House.Harkonnen, minor: MinorHouse.All);
+            bar.Open(SidebarTab.Buildings);
+            await Seconds(0.6);
+            World world = game.World;
+            Check($"{house.Name}: the sidebar is there and fits", bar is { Active: true, Visible: true } && !game.Panel.Visible && !game.Tools.Visible && MenuFits());
+            int offered = bar.Items.Count;
+            string first = bar.Items[0].Name;
+            Click(MouseButton.Left, bar.AreaOf("rarrow").GetCenter() + new Vector2(20, 0));
+            await Seconds(0.2);
+            Check($"{house.Name}: an arrow turns the page", offered > Sidebar.Slots && bar.Page == 1);
+            Shot($"232-{house.Code}-second-page");
+            Click(MouseButton.Left, bar.TabArea(SidebarTab.Buildings).GetCenter());
+            await Seconds(0.2);
+            Check($"{house.Name}: the open tab turns it too", bar.Page == 0 && bar.Items[0].Name == first);
+            foreach (SidebarTab tab in new[] { SidebarTab.Infantry, SidebarTab.Vehicles, SidebarTab.Buildings, SidebarTab.Upgrade })
+            {
+                Click(MouseButton.Left, bar.TabArea(tab).GetCenter());
+                await Seconds(0.2);
+                Check($"{house.Name}: {tab} has pictures and names", bar.Tab == tab && bar.Items.Count > 0 && bar.Items.All(i => game.Models!.Icon(i.Name, false) != null && (bar.NameOf(i.Name) != i.Name || i.Name == "MCV")));
+                foreach (SidebarItem bare in bar.Items.Where(i => game.Models!.Icon(i.Name, false) == null || bar.NameOf(i.Name) == i.Name)) GD.Print($"     {bare.Name}");
+                Shot($"230-{house.Code}-{tab}");
+            }
+            bar.Open(SidebarTab.Infantry);
+            SidebarItem soldier = bar.Items.First(bar.CanOrder);
+            long before = world.Players[Scenario.Human].Credits;
+            Vector2 at = bar.SlotArea(bar.Items.ToList().IndexOf(soldier)).GetCenter();
+            Click(MouseButton.Left, at);
+            Click(MouseButton.Left, at);
+            await Seconds(0.8);
+            Check($"{house.Name}: clicks order without a selection", game.Selection.Count == 0 && bar.CountOf(bar.Find(soldier.Name)!) == 2);
+            Push(new InputEventMouseMotion { Position = at, GlobalPosition = at });
+            await Seconds(0.2);
+            Shot($"231-{house.Code}-training");
+            Click(MouseButton.Right, at);
+            Click(MouseButton.Right, at);
+            await Seconds(0.3);
+            Check($"{house.Name}: right clicks cancel", bar.CountOf(bar.Find(soldier.Name)!) == 0 && world.Players[Scenario.Human].Credits >= before);
+        }
+    }
+
     private async Task MinorHouses()
     {
         game.OpponentActive = false;
@@ -1020,7 +1066,7 @@ public partial class SelfTest : Node
         string[] Offered(int player) => game.World.Buildings.First(b => b.Owner == player && b.Type.Builds != null).Type.Builds!.Where(b => b.IsMinor).Select(b => b.Name).Order().ToArray();
         game.IssueSelect(game.World.Buildings.First(b => b.Owner == 0 && b.Type.Builds != null).Id);
         await Seconds(0.3);
-        Check("the longer list leaves room for the tools", !game.Panel.GetGlobalRect().Intersects(game.Tools.GetGlobalRect()));
+        Check("the longer list leaves room for the tools", MenuFits());
         Shot("220-yard");
         Check("the yard offers their buildings", Offered(0).SequenceEqual(new[] { "FRCamp", "TLFleshVat" }) && Offered(1).Length == 2);
 
@@ -1040,7 +1086,7 @@ public partial class SelfTest : Node
             await Seconds(0.3);
             Shot($"22{i + 1}-{camps[i].Type.Name}");
         }
-        Check("the yard's list fits on the screen", GetViewport().GetVisibleRect().Encloses(game.Panel.GetGlobalRect()));
+        Check("the yard's list fits on the screen", MenuFits());
         UnitType Kind(string name) => kinds.SelectMany(k => k.Produces!).First(u => u.Name == name);
         Check("each trains two kinds of units", kinds.All(k => k.Produces!.Count == 2));
         Check("the rules give them their abilities", Kind("FRFremen").AlwaysHides && Kind("FRADVFremen").Mount?.Name == "WormRider" && Kind("IMADVSardaukar").Second != null && Kind("IXInfiltrator") is { Bomb: not null, RevealRange: 10 * World.CellSize } &&
@@ -1149,15 +1195,15 @@ public partial class SelfTest : Node
             Building yard = world.Buildings.First(b => b.Owner == me.Id && b.Type.Builds != null);
             BuildingType Kind(Func<BuildingType, bool> match) => yard.Type.Builds!.First(match);
             await Seconds(0.3);
-            Check($"{house.Name}: no button without a palace", !game.Tools.ButtonFor(Tool.Strike).Visible);
+            Check($"{house.Name}: no button without a palace", !game.Sidebar.Items.Any(i => i.IsStrike));
             BuildingType plant = Kind(b => b.PowerGenerated > 0), kind = Kind(b => b.Special != null);
             kind = kind with { Special = kind.Special! with { ChargeTicks = 100 } }; // nobody wants to wait for minutes
             Building palace = world.AddBuilding(me, kind, Placement.Find(world, kind, yard.Origin, 1, 40)!.Value);
             for (int i = 0; i < 4; i++) world.AddBuilding(me, plant, Placement.Find(world, plant, yard.Origin, 1, 40)!.Value);
             await Until(() => World.IsCharged(palace), 10);
             await Seconds(0.3);
-            Rect2 bar = game.Tools.GetGlobalRect();
-            Check($"{house.Name}: {kind.Special.Name} is ready and its button fits", game.Tools.ButtonFor(Tool.Strike) is { Visible: true, Disabled: false } && GetViewport().GetVisibleRect().Encloses(bar) && !bar.Intersects(game.Overlay.HelpArea));
+            game.Sidebar.Open(SidebarTab.Buildings);
+            Check($"{house.Name}: {kind.Special.Name} is ready and its button fits", game.Sidebar.Items.FirstOrDefault(i => i.IsStrike) is { } strikes && game.Sidebar.CanOrder(strikes) && MenuFits());
             Cell spot = OpenPlace(world, 7);
             UnitType tank = OriginalTank(world, enemy);
             var victims = Enumerable.Range(0, 4).Select(i => world.AddUnit(enemy, tank, new(spot.X + i % 2 * 2, spot.Y + i / 2 * 2))).ToList();
@@ -1224,18 +1270,22 @@ public partial class SelfTest : Node
         await Seconds(0.3);
         Click(MouseButton.Left, game.ScreenPosition(ViewOf(port)));
         await Seconds(0.3);
-        Check("the panel lists the goods", game.Panel.Visible && game.Panel.Buttons.Count == type.Sells!.Count && game.Panel.SendButton.Visible);
-        Vector2 end = game.Panel.GetGlobalRect().End;
-        Check("and fits on the screen", end.Y <= game.GetViewport().GetVisibleRect().Size.Y);
+        Check("the panel lists the goods", game.Sidebar.Tab == SidebarTab.Starport && game.Sidebar.Items.Count == type.Sells!.Count);
+        Check("and fits on the screen", MenuFits());
         int item = Enumerable.Range(0, trade.Goods.Count).Where(i => trade.PriceOf(i) <= me.Credits / 2).First(i => trade.Goods[i].Name != "Carryall");
         long before = me.Credits;
-        Click(MouseButton.Left, game.Panel.Buttons[item].GetGlobalRect().GetCenter());
+        Click(MouseButton.Left, ButtonOf(item));
         await Seconds(0.2);
         PressKey(Key.Key1 + item);
         await Seconds(0.2);
         Check("two are in the basket", trade.Basket.Count == 2 && me.Credits == before - 2 * trade.PriceOf(item));
         Shot("190-starport");
-        Click(MouseButton.Left, game.Panel.SendButton.GetGlobalRect().GetCenter());
+        Click(MouseButton.Left, game.Sidebar.AreaOf("cancel").GetCenter());
+        await Seconds(0.2);
+        Check("all of it can be put back", trade.Basket.Count == 0 && me.Credits == before);
+        for (int i = 0; i < 2; i++) Click(MouseButton.Left, ButtonOf(item));
+        await Seconds(0.2);
+        Click(MouseButton.Left, game.Sidebar.AreaOf("purchase").GetCenter());
         await Seconds(0.3);
         Check("the order is out", trade.Phase == FrigatePhase.Ordered && (game.Sounds == null || game.Sounds.Played.ContainsKey("OrderPlaced")));
         game.Speed = 8;
@@ -2231,7 +2281,7 @@ public partial class SelfTest : Node
         await Seconds(0.3);
         Click(MouseButton.Left, ScreenOf(hangar.Origin.X + 2.5f, hangar.Origin.Y + 6.5f));
         await Seconds(0.3);
-        Check("the hangar lists its aircraft", game.SelectedBuilding == hangar && game.Panel.Buttons.Any(b => b.Text.Contains("ATOrni")));
+        Check("the hangar lists its aircraft", game.SelectedBuilding == hangar && game.Sidebar.Find("ATOrni") != null);
         Shot("31-hangar");
         Push(new InputEventKey { Keycode = Key.U, Pressed = true });
         await Until(() => hangar.Upgraded, 60);
@@ -2292,11 +2342,18 @@ public partial class SelfTest : Node
         }
         Building factory = await Open(World.MaxTechLevel);
         int Item(string name) => factory.Type.Produces!.ToList().FindIndex(u => u.Name == name);
-        Button Row(string name) => game.Panel.Buttons[Item(name)];
-        Check("the factory offers an upgrade", game.Panel.UpgradeButton.Visible && Row("ATMinotaurus").Disabled && !Row("ATMongoose").Disabled);
-        Check("a unit names the building it needs", Row("ATSonicTank").Text.Contains("needs ATStarport"));
-        Check("the longer panel is on screen", GetViewport().GetVisibleRect().Encloses(game.Panel.GetGlobalRect()) && !game.Panel.GetGlobalRect().Intersects(game.Tools.GetGlobalRect()));
-        Click(MouseButton.Left, game.Panel.UpgradeButton.GetGlobalRect().GetCenter());
+        Check("the factory offers an upgrade", game.World.CanUpgrade(factory) && IsLocked(Item("ATMinotaurus")) && !IsLocked(Item("ATMongoose")));
+        Vector2 sonic = ButtonOf(Item("ATSonicTank"));
+        Push(new InputEventMouseMotion { Position = sonic, GlobalPosition = sonic });
+        await Seconds(0.2);
+        Check("a unit names the building it needs", game.Sidebar.Tip().Contains("Needs Atreides Starport"));
+        if (!game.Sidebar.Tip().Contains("Needs Atreides Starport")) GD.Print("     " + game.Sidebar.Tip());
+        Check("the pictures are on screen", MenuFits());
+        Shot("27-tip");
+        Click(MouseButton.Left, game.Sidebar.TabArea(SidebarTab.Upgrade).GetCenter());
+        await Seconds(0.2);
+        Check("the upgrade tab shows the factory", game.Sidebar.Tab == SidebarTab.Upgrade && game.Sidebar.Find("ATFactory") != null);
+        Click(MouseButton.Left, game.Sidebar.SlotArea(game.Sidebar.Items.ToList().FindIndex(i => i.Name == "ATFactory")).GetCenter());
         await Until(() => factory.UpgradeProgress > 40, 5);
         Shot("27-upgrading");
         Check("a click starts it", factory.Upgrading);
@@ -2304,25 +2361,27 @@ public partial class SelfTest : Node
         await Until(() => factory.Upgraded, 60);
         game.Speed = 1;
         await Seconds(0.3);
-        Check("then the better units can be built", factory.Upgraded && !Row("ATMinotaurus").Disabled && !game.Panel.UpgradeButton.Visible);
+        Check("then it is gone from there", game.Sidebar.Find("ATFactory") == null);
+        Click(MouseButton.Left, game.Sidebar.TabArea(SidebarTab.Vehicles).GetCenter());
+        await Seconds(0.2);
+        Check("then the better units can be built", factory.Upgraded && !IsLocked(Item("ATMinotaurus")));
         Shot("28-upgraded");
-        Click(MouseButton.Left, Row("ATMinotaurus").GetGlobalRect().GetCenter());
+        Click(MouseButton.Left, ButtonOf(Item("ATMinotaurus")));
         await Until(() => factory.Queue.Count == 1, 2);
         Check("and ordered", factory.Queue.SequenceEqual(new[] { Item("ATMinotaurus") }));
 
         Building yard = game.World.Buildings.First(b => b.Type.Name == "ATConYard");
         Push(new InputEventKey { Keycode = Key.B, Pressed = true });
         await Seconds(0.3);
-        Check("the yard offers the hangar and the starport", new[] { "ATHanger", "ATStarport" }.All(n => game.Panel.Buttons.Any(b => b.Visible && b.Text.Contains(n))));
-        Check("its panel is on screen", GetViewport().GetVisibleRect().Encloses(game.Panel.GetGlobalRect()) && !game.Panel.GetGlobalRect().Intersects(game.Tools.GetGlobalRect()));
+        Check("the yard offers the hangar and the starport", new[] { "ATHanger", "ATStarport" }.All(n => game.Sidebar.Find(n) != null));
+        Check("its pictures are on screen", MenuFits());
         Push(new InputEventKey { Keycode = Key.U, Pressed = true });
         await Until(() => yard.Upgrading, 2);
         Check("U upgrades too", yard.Upgrading);
         Shot("29-yard-upgrade");
 
         factory = await Open(3);
-        Check("a low tech level hides the better units and the upgrade", !Row("ATMinotaurus").Visible && Row("ATMongoose").Visible && !game.Panel.UpgradeButton.Visible);
-        Check("and the panel has no empty space", game.Panel.Size.Y <= game.Panel.GetCombinedMinimumSize().Y + 1);
+        Check("a low tech level hides the better units and the upgrade", game.Sidebar.Find("ATMinotaurus") == null && game.Sidebar.Find("ATMongoose") != null && !game.World.CanUpgrade(factory));
         Shot("30-tech-3");
     }
 
@@ -2346,7 +2405,7 @@ public partial class SelfTest : Node
         game.Rig.LookAtGround(plant.Origin.X, plant.Origin.Y);
         await Seconds(0.3);
         Vector2 at = ScreenOf(plant.Origin.X + plant.Type.Width / 2f, plant.Origin.Y + plant.Type.Height / 2f);
-        Click(MouseButton.Left, game.Tools.ButtonFor(Tool.Repair).GetGlobalRect().GetCenter());
+        Click(MouseButton.Left, game.Sidebar.Active ? game.Sidebar.AreaOf("spannerbackground").GetCenter() : game.Tools.ButtonFor(Tool.Repair).GetGlobalRect().GetCenter());
         Push(new InputEventMouseMotion { Position = at, GlobalPosition = at });
         await Seconds(0.3);
         Check("the repair button names a price", game.Tool == Tool.Repair && game.Overlay.Hint.StartsWith("Repair "));
@@ -2484,6 +2543,19 @@ public partial class SelfTest : Node
 
     private EntityView ViewOf(Entity e) => game.Views.First(v => v.Entity == e);
     private Vector2 ScreenOf(float x, float z) => game.Camera.UnprojectPosition(game.Heights.OnGround(x, z));
+
+    // The menu is the original's sidebar, or a plain list on the built-in map.
+    private string NameOf(int item) => game.SelectedBuilding is { } b ? b.Type.Sells?[item].Name ?? b.Type.Item(item).Name : "";
+    private Vector2 ButtonOf(int item)
+    {
+        if (!game.Sidebar.Active) return game.Panel.Buttons[item].GetGlobalRect().GetCenter();
+        return game.Sidebar.SlotArea(game.Sidebar.Items.ToList().FindIndex(i => i.Name == NameOf(item))).GetCenter();
+    }
+    private bool IsLocked(int item) => game.Sidebar.Active ? game.Sidebar.Find(NameOf(item)) is not { } it || !game.Sidebar.CanOrder(it) : game.Panel.Buttons[item].Disabled;
+    private int OfferedBy(Building b) => game.Sidebar.Active ? game.Sidebar.Items.Count(i => i.Makers.Any(m => m.Building == b)) : game.Panel.Visible ? game.Panel.Buttons.Count : 0;
+    private bool MenuFits() => game.Sidebar.Active
+        ? Enumerable.Range(0, Sidebar.Slots).Select(game.Sidebar.SlotArea).Concat(Enum.GetValues<SidebarTab>().Select(game.Sidebar.TabArea)).Append(game.Sidebar.AreaOf("flareradar")).All(a => a.HasArea() && GetViewport().GetVisibleRect().Encloses(a) && !a.Intersects(game.Overlay.HelpArea))
+        : GetViewport().GetVisibleRect().Encloses(game.Panel.GetGlobalRect()) && !game.Panel.GetGlobalRect().Intersects(game.Tools.GetGlobalRect());
 
     private void Check(string what, bool ok)
     {

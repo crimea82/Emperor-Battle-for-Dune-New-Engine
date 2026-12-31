@@ -30,7 +30,7 @@ Saved games and campaign progress are in Godot's folder for user data. Saved gam
 
 ## Checks
 
-With the voices of the campaign: 294 simulation tests, 49 asset tests and 407 checks in the 29 parts of the self-test, all passing. Also useful:
+With the voices of the campaign: 294 simulation tests, 50 asset tests and 436 checks in the 30 parts of the self-test, all passing. Also useful:
 
     dotnet test
     dotnet run --project src/Emperor.Import -- missions gamedata/extracted        # the beginning of all 227 missions, "0 failed"
@@ -54,7 +54,7 @@ one() {
   fi > "$OUT/log-$1" 2>&1
 }
 export -f one
-parts=${*:-sound houses saving construction builtin eye saboteur promotions stealth sight worms original shots deviator shields damage aircraft carryalls mending screen infantry digging abilities starport radar palace sides campaign minor}
+parts=${*:-sound houses saving construction builtin eye saboteur promotions stealth sight worms original shots deviator shields damage aircraft carryalls mending screen infantry digging abilities starport radar palace sides campaign minor sidebar}
 echo $parts | tr ' ' '\n' | xargs -P 6 -I{} bash -c 'sleep 0.$((RANDOM % 9)); one {}'
 bad=0
 for p in $parts; do

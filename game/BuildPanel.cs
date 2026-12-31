@@ -41,7 +41,7 @@ public partial class BuildPanel : PanelContainer
     public override void _Process(double delta)
     {
         Building? building = Game?.SelectedBuilding;
-        Visible = building is { PackingLeft: 0, SellingLeft: 0 } && ItemsOf(building) > 0;
+        Visible = !Game!.Sidebar.Active && building is { PackingLeft: 0, SellingLeft: 0 } && ItemsOf(building) > 0;
         if (building == null || !Visible)
         {
             shown = 0;
@@ -68,7 +68,7 @@ public partial class BuildPanel : PanelContainer
             string note = active && building.Ready != null ? "   PLACE IT" : count > 0 ? $"   x{count}" : "";
             OrderLock reason = world.LockOn(building, i);
             if (reason == OrderLock.Upgrade) note = "   needs upgrade";
-            if (reason == OrderLock.Building) note = "   needs " + OwnName(building, building.Type.Needs(i).Buildings!);
+            if (reason == OrderLock.Building) note = "   needs " + OwnName(world, building, building.Type.Needs(i).Buildings!);
             rows[i].Button.Visible = rows[i].Bar.Visible = reason != OrderLock.TechLevel; // not in this game at all
             rows[i].Button.Disabled = reason != OrderLock.None && count == 0;
             rows[i].Button.Text = $"{i + 1}. {name}  {cost}{note}";
@@ -107,8 +107,8 @@ public partial class BuildPanel : PanelContainer
     }
 
     /// <summary>Any house's building will do; name the one that this player can build.</summary>
-    private string OwnName(Building building, IReadOnlyList<string> names) =>
-        Game!.World.Players[building.Owner].Yard?.Builds?.FirstOrDefault(b => names.Contains(b.Name, StringComparer.OrdinalIgnoreCase))?.Name ?? names[0];
+    public static string OwnName(World world, Building building, IReadOnlyList<string> names) =>
+        world.Players[building.Owner].Yard?.Builds?.FirstOrDefault(b => names.Contains(b.Name, StringComparer.OrdinalIgnoreCase))?.Name ?? names[0];
 
     private void Rebuild(Building building)
     {
