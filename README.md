@@ -11,6 +11,11 @@ Godot 4 for the display. It reads the maps, rules, models, textures and sounds f
 > the Dune rights. All names and trademarks belong to their owners. You need a legal copy of the original game to play with its content.
 > Please do not post original game files, or installers that contain them, in issues or pull requests.
 
+## Download
+
+**[Get the Windows installer from the releases page](https://github.com/crimea82/Emperor-Battle-for-Dune-New-Engine/releases)** (64-bit, no game files included).
+On first start, choose the disc images of your own copy and the game imports what it needs. The installer is not signed, so Windows warns about an unknown publisher.
+
 ## Status
 
 An early work in progress. Skirmishes against the computer are playable from the first building to the last, and there is the campaign.
@@ -37,7 +42,7 @@ What does not, so far:
 
 ## Running
 
-You need Linux (for Windows see below), the .NET 10 SDK and the Linux .NET build of Godot 4.8 (`Godot_v4.8-stable_mono_linux_x86_64.zip` from the
+To build it yourself, you need Linux (for Windows use the installer above), the .NET 10 SDK and the Linux .NET build of Godot 4.8 (`Godot_v4.8-stable_mono_linux_x86_64.zip` from the
 official godotengine/godot releases), unpacked into `tools/` or named by `$GODOT`.
 
     ./play.sh                          # build and play: a menu for house, opponent and map if the original files are there, else the built-in map
