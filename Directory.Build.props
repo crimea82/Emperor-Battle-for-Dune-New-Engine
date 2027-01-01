@@ -1,0 +1,7 @@
+<Project>
+  <!-- Keeps the builder's own folders, and with them their user name, out of the programs and their debug information. -->
+  <PropertyGroup>
+    <PathMap>$(MSBuildThisFileDirectory)=/emperor-engine/</PathMap>
+    <EnableSourceLink>false</EnableSourceLink>
+  </PropertyGroup>
+</Project>

@@ -6,7 +6,7 @@ namespace Emperor.Game;
 
 /// <summary>
 /// Plays a short scripted game through real input events, saves screenshots and exits with 0 or 1.
-/// Run with: ./play.sh --selftest=/some/folder [--parts=builtin,original,construction,aircraft,carryalls,mending,damage,shots,sound,houses,shields,deviator,promotions,saboteur,eye,stealth,sidebar,screen]
+/// Run with: ./play.sh --selftest=/some/folder [--parts=builtin,original,construction,aircraft,carryalls,mending,damage,shots,sound,houses,shields,deviator,promotions,saboteur,eye,stealth,sidebar,import,screen]
 /// </summary>
 public partial class SelfTest : Node
 {
@@ -17,7 +17,7 @@ public partial class SelfTest : Node
     private readonly string[]? parts;
     private int checks;
 
-    /// <param name="parts">Which to run: builtin, original, construction, aircraft, carryalls, mending, damage, shots, sound, houses, shields, deviator, promotions, saboteur, eye, stealth, sight, worms, saving, infantry, digging, abilities, starport, radar, palace, sides, minor, sidebar, campaign, screen. All when left out; separate runs can go side by side.</param>
+    /// <param name="parts">Which to run: builtin, original, construction, aircraft, carryalls, mending, damage, shots, sound, houses, shields, deviator, promotions, saboteur, eye, stealth, sight, worms, saving, infantry, digging, abilities, starport, radar, palace, sides, minor, sidebar, campaign, import, screen. All when left out; separate runs can go side by side.</param>
     public SelfTest(Main game, string folder, string[]? parts = null) => (this.game, this.folder, this.parts) = (game, folder, parts);
     public SelfTest() : this(null!, "") { }
 
@@ -72,6 +72,7 @@ public partial class SelfTest : Node
         if (Wanted("sides") && Main.HasGameData) await ManySides();
         if (Wanted("minor") && Main.HasGameData) await MinorHouses();
         if (Wanted("sidebar") && Main.HasGameData) await OriginalSidebar();
+        if (Wanted("import")) await ImportingDiscs();
         if (Wanted("campaign") && Main.HasCampaign) await CampaignOfAtreides();
         GD.Print($"fps {Engine.GetFramesPerSecond()}, tick {game.World.Tick}");
     }
@@ -457,6 +458,55 @@ public partial class SelfTest : Node
         Check("Esc closes the menu", !game.Menu.Visible);
         window.Size = new Vector2I(1280, 720);
         await Seconds(0.5);
+    }
+
+    /// <summary>The way in for the original's files. Set EMPEROR_DISCS to the image of a disc, with the others beside it, to import them for real.</summary>
+    private async Task ImportingDiscs()
+    {
+        game.OpponentActive = false;
+        ImportScreen screen = game.Import;
+        screen.Target = Path.Combine(folder, "imported");
+        if (Directory.Exists(screen.Target)) Directory.Delete(screen.Target, true);
+        screen.Open();
+        await Until(() => !screen.Busy, 20);
+        await Seconds(0.3);
+        Shot("110-import");
+        Check("the import fits on the screen and the game stands still", game.InMenu && new Control[] { screen.Choose, screen.Import, screen.Leave, screen.Quit }.All(c => GetViewport().GetVisibleRect().Encloses(c.GetGlobalRect())));
+        if (screen.Found.Count == 0) Check("without discs there is nothing to import", screen.Import.Disabled);
+        string odd = Path.Combine(folder, "odd");
+        Directory.CreateDirectory(odd);
+        File.WriteAllText(Path.Combine(odd, "holiday.iso"), "not a disc");
+        screen.Search([Path.Combine(odd, "holiday.iso")], true);
+        await Until(() => !screen.Busy, 20);
+        await Seconds(0.2);
+        Check("another file is refused with a reason", screen.State.Text.StartsWith("None of"));
+        Shot("111-not-a-disc");
+        if (OS.GetEnvironment("EMPEROR_DISCS") is { Length: > 0 } discs)
+        {
+            screen.Search([discs], true);
+            await Until(() => !screen.Busy, 30);
+            await Seconds(0.2);
+            Check("one image leads to all four", screen.Found.Count == 4 && !screen.Import.Disabled);
+            Shot("112-found");
+            Click(MouseButton.Left, screen.Import.GetGlobalRect().GetCenter());
+            await Seconds(0.4);
+            Shot("113-importing");
+            Check("it can be stopped", screen.Busy);
+            Click(MouseButton.Left, screen.Leave.GetGlobalRect().GetCenter());
+            await Until(() => !screen.Busy, 30);
+            await Seconds(0.2);
+            Check("which leaves nothing behind", screen.Visible && !Directory.Exists(screen.Target) && !Directory.Exists(screen.Target + ".importing"));
+            Click(MouseButton.Left, screen.Import.GetGlobalRect().GetCenter());
+            await Until(() => !screen.Busy, 200);
+            await Seconds(0.3);
+            Shot("114-imported");
+            Check("all discs are imported", Enumerable.Range(1, 4).All(n => DiscImport.Has(screen.Target, n)) && screen.Import.Disabled);
+            Directory.Delete(screen.Target, true);
+        }
+        else GD.Print("skip importing real discs: EMPEROR_DISCS is not set");
+        PressKey(Key.Escape);
+        await Seconds(0.2);
+        Check("Esc leads back to the game", !game.InMenu);
     }
 
     /// <summary>A tank earns its chevrons.</summary>

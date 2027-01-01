@@ -33,6 +33,30 @@ if (args is ["maps", var maps, ..])
     return bad == 0 ? 0 : 1;
 }
 
+if (args is ["discs", var place, .. var images] && images.Length > 0)
+{
+    // Does everything at once: finds the discs among the images, drives and folders, and brings in what the engine reads.
+    IReadOnlyList<GameDisc> discs = GameDisc.FindAll(images);
+    foreach (GameDisc disc in discs) Console.WriteLine($"Disc {disc.Number}: {disc.Path}{(DiscImport.Has(place, disc.Number) ? " (already there)" : "")}");
+    int shown = 0;
+    try
+    {
+        DiscImport.Run(discs, place, part =>
+        {
+            if ((int)(part * 10) <= shown) return;
+            shown = (int)(part * 10);
+            Console.WriteLine($"{shown * 10}%");
+        });
+    }
+    catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException)
+    {
+        Console.Error.WriteLine(e.Message);
+        return 1;
+    }
+    Console.WriteLine($"Done: {string.Join(", ", Enumerable.Range(1, 4).Select(n => $"disc {n} {(DiscImport.Has(place, n) ? "is there" : "is missing")}"))}");
+    return 0;
+}
+
 if (args is ["sounds", var gameFiles])
 {
     // Decodes every sound, and checks that what the scripts and the models ask for is there.
@@ -272,7 +296,7 @@ if (args is ["rules", var folder])
 
 if (args is not ["extract", var index, var data, var target])
 {
-    Console.Error.WriteLine("Usage: Emperor.Import extract <index.RFH> <data.RFD> <target folder>\n       Emperor.Import maps <folder> [picture folder]\n       Emperor.Import models <folder>\n       Emperor.Import rules <extracted folder>\n       Emperor.Import missions <extracted folder> [ticks]\n       Emperor.Import skirmish <extracted folder> [map id or all] [tech level] [house] [house] [easy, normal or hard for the first]\n       Emperor.Import sounds <extracted folder>");
+    Console.Error.WriteLine("Usage: Emperor.Import discs <extracted folder> <disc images, drives or folders>\n       Emperor.Import extract <index.RFH> <data.RFD> <target folder>\n       Emperor.Import maps <folder> [picture folder]\n       Emperor.Import models <folder>\n       Emperor.Import rules <extracted folder>\n       Emperor.Import missions <extracted folder> [ticks]\n       Emperor.Import skirmish <extracted folder> [map id or all] [tech level] [house] [house] [easy, normal or hard for the first]\n       Emperor.Import sounds <extracted folder>");
     return 2;
 }
 

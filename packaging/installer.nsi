@@ -27,6 +27,7 @@ BrandingText "Emperor engine ${VERSION}"
   Delete "$INSTDIR\EmperorEngine.console.exe"
   Delete "$INSTDIR\EmperorEngine.pck"
   Delete "$INSTDIR\LICENSE.txt"
+  Delete "$INSTDIR\THIRD-PARTY.txt"
   RMDir /r "$INSTDIR\data_EmperorGame_windows_x86_64"
 !macroend
 
@@ -59,6 +60,7 @@ SectionEnd
 Section Uninstall
   !insertmacro RemoveProgram
   RMDir /r "$INSTDIR\gamedata\extracted"
+  RMDir /r "$INSTDIR\gamedata\extracted.importing"
   RMDir "$INSTDIR\gamedata"
   Delete "$INSTDIR\Uninstall.exe"
   RMDir "$INSTDIR"

@@ -12,6 +12,8 @@ starts at `metaEnd + 8`. Tile types: 0 sand, 1 rock (the only one to build on), 
 
 ## Findings
 
+- Disc 1 is an ISO 9660 image whose long names are only in the Joliet list. `INSTALL/Game1.cab` is a plain Microsoft cabinet with MSZIP and has the indexes of the large archives beside it. Discs 2 to 4
+  are alike but for their contents; the names in `MUSIC.BAG` start with `AT_`, `HK_` or `OR_`.
 - The BAG archives hold plain samples, IMA ADPCM and MP3. `Sfx.txt`, `UIDialog.txt` and `Music.txt` say what is played when. Guns
   sound under their name in the rules, units answer under theirs. Steps, building noises and explosions are cues in the models' effect
   data; about 40% of those name something the lists do not have. We try such names without the house and number; about 30% of all cues remain silent.

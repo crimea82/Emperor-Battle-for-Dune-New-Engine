@@ -25,6 +25,21 @@ mkdir "$stage/app"
 "$godot" --headless --path game --export-release Windows "$stage/app/EmperorEngine.exe" > "$stage/log" 2>&1 || { cat "$stage/log" >&2; exit 1; }
 [ -f "$stage/app/data_EmperorGame_windows_x86_64/EmperorGame.dll" ] || { cat "$stage/log" >&2; exit 1; }
 cp LICENSE "$stage/app/LICENSE.txt"
+# The licences of Godot and .NET ask for their notices to come along. The runtime's version is the one that was packed.
+"$godot" --headless --path game --script "$PWD/packaging/notices.gd" -- "$stage/godot.txt" > "$stage/log" 2>&1 || { cat "$stage/log" >&2; exit 1; }
+runtime="$(grep -oP '"Microsoft\.NETCore\.App",?\s*"version":\s*"\K[^"]+|runtimepack\.Microsoft\.NETCore\.App\.Runtime\.win-x64/\K[0-9.]+' "$stage/app/data_EmperorGame_windows_x86_64/EmperorGame.deps.json" | head -1)"
+notices="${NUGET_PACKAGES:-$HOME/.nuget/packages}/microsoft.netcore.app.runtime.win-x64/$runtime"
+[ -s "$stage/godot.txt" ] && [ -n "$runtime" ] && [ -f "$notices/LICENSE.TXT" ] && [ -f "$notices/THIRD-PARTY-NOTICES.TXT" ] || { echo "The licence notices of Godot or .NET were not found." >&2; exit 1; }
+{
+  printf 'Emperor engine is free software under the GNU General Public License, version 3; see LICENSE.txt.\nIts source code: https://github.com/crimea82/Emperor-Battle-for-Dune-New-Engine (this build: %s)\n' "$version"
+  printf 'Parts are adapted from CorrinoEngine (GPL-3.0), https://github.com/cookgreen/CorrinoEngine\n\nIt contains the following software.\n\n'
+  cat "$stage/godot.txt"
+  printf '\n.NET %s\n====\n\n' "$runtime"
+  cat "$notices/LICENSE.TXT"
+  printf '\n\nParts of .NET by others\n=======================\n\n'
+  cat "$notices/THIRD-PARTY-NOTICES.TXT"
+} > "$stage/app/THIRD-PARTY.txt"
+if grep -rlaF "$HOME/" "$stage/app"; then echo "These files contain the path of your home folder; nothing was packed." >&2; exit 1; fi
 if [ -n "$suffix" ]; then
   data="$stage/app/gamedata/extracted"
   mkdir -p "$data/MAPS0001"

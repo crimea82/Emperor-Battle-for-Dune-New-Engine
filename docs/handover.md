@@ -1,6 +1,6 @@
 # Handover
 
-For whoever goes on with the development on another machine. State of 2026-12-30, with the voices of the campaign: everything is on `main`, nothing is half done.
+For whoever goes on with the development on another machine. State of 2027-01-01, with the import of the discs: everything is on `main`, nothing is half done.
 What the game can do is in the [README](../README.md), what is original and what is our guess in [known-limits.md](known-limits.md), what we know about the original's files in [file-formats.md](file-formats.md).
 
 ## Setting up
@@ -30,7 +30,7 @@ Saved games and campaign progress are in Godot's folder for user data. Saved gam
 
 ## Checks
 
-With the voices of the campaign: 294 simulation tests, 50 asset tests and 436 checks in the 30 parts of the self-test, all passing. Also useful:
+With the import of the discs: 294 simulation tests, 63 asset tests and 440 checks in the 31 parts of the self-test, all passing. Also useful:
 
     dotnet test
     dotnet run --project src/Emperor.Import -- missions gamedata/extracted        # the beginning of all 227 missions, "0 failed"
@@ -54,7 +54,7 @@ one() {
   fi > "$OUT/log-$1" 2>&1
 }
 export -f one
-parts=${*:-sound houses saving construction builtin eye saboteur promotions stealth sight worms original shots deviator shields damage aircraft carryalls mending screen infantry digging abilities starport radar palace sides campaign minor sidebar}
+parts=${*:-sound houses saving construction builtin eye saboteur promotions stealth sight worms original shots deviator shields damage aircraft carryalls mending screen infantry digging abilities starport radar palace sides campaign minor sidebar import}
 echo $parts | tr ' ' '\n' | xargs -P 6 -I{} bash -c 'sleep 0.$((RANDOM % 9)); one {}'
 bad=0
 for p in $parts; do
@@ -63,12 +63,14 @@ done
 echo "$(cat "$OUT"/log-* | grep -c '^ok') checks ok"; exit $bad
 ```
 
+With `EMPEROR_DISCS` set to the image of disc 1, the others beside it, the part `import` also imports the real discs: 4 checks more.
+
 Look at the screenshots too when something about the display has changed; the checks do not notice what looks wrong.
 
 ## Rules of the project
 
 - C# and Godot 4, everything has to run on Linux. True 3D. GPL-3.0; code may be adapted from CorrinoEngine, with attribution.
-- **Never commit or publish original game files**, nor pictures of them, texts or scripts. Unit tests use invented data. An installer with `PERSONAL` in its name contains the original's files and is for the owner's own computers only.
+- **Never commit or publish original game files**, nor pictures of them, texts or scripts. The one exception is the screenshot `docs/battle.jpg` in the README, which the owner asked for. Unit tests use invented data. An installer with `PERSONAL` in its name contains the original's files and is for the owner's own computers only.
 - No names, addresses or details of anybody's machines or network in files or commit messages.
 - Stage files by name rather than with `git add -A`. Commits written with Claude end with a `Co-Authored-By` line and nothing else: no links to sessions.
 - Commit and push when the owner has agreed to it.
@@ -89,7 +91,7 @@ Where to look: `World.cs` has the order of a tick in `Step`; `ComputerPlayer.cs`
 
 ## What is next
 
-1. Play. Nobody has played the campaign through; missions may be too hard, too easy or impossible to finish. Large battles have not been tried on a real graphics card. The last installer has not been tried on Windows.
-2. An installer that can be passed on: it needs the licence notices of Godot and .NET first.
+1. Play. Nobody has played the campaign through; missions may be too hard, too easy or impossible to finish. Large battles have not been tried on a real graphics card.
+2. An installer without the original's files can be passed on (`./package-windows.sh`, never with `--with-data`); it carries the licence notices of Godot and .NET. Importing the discs works on Windows, tried by the owner.
 3. Multiplayer. The simulation is made for it (commands only, a hash of the state), but that it gives the same result on different machines has not been tested.
 4. Smaller gaps: no button to delete saved games, about 30% of the sound cues in the models are silent, no videos or tutorial in the campaign, cut scenes without freezing the game or turning the camera, and the maps M45 to M48, M50 and M51 have no spice.

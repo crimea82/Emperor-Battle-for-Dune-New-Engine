@@ -29,6 +29,8 @@ public partial class NewGameMenu : CenterContainer
     public CheckBox FullScreen { get; } = new() { Text = "Full screen (F11)", FocusMode = FocusModeEnum.None };
     public CheckBox Keys { get; } = new() { Text = "List of keys (F1)", FocusMode = FocusModeEnum.None };
     public CheckBox Subtitles { get; } = new() { Text = "Subtitles (F2)", FocusMode = FocusModeEnum.None };
+    /// <summary>To the import, as long as something is missing.</summary>
+    public Button Files { get; } = new() { Text = "Original game files…", CustomMinimumSize = new Vector2(0, 40) };
     public Button Leave { get; } = new() { Text = "Quit", CustomMinimumSize = new Vector2(0, 40) };
     private HBoxContainer extras = null!;
     private GridContainer more = null!;
@@ -90,6 +92,11 @@ public partial class NewGameMenu : CenterContainer
             Game!.Campaign.Open();
         };
         cancel.Pressed += Hide;
+        Files.Pressed += () =>
+        {
+            Hide();
+            Game!.Import.Open();
+        };
         Keep.Pressed += () =>
         {
             if (Game!.Save()) Hide();
@@ -124,7 +131,7 @@ public partial class NewGameMenu : CenterContainer
             return row;
         }
         extras = Beside(Worms, FullBase, Allied);
-        foreach (Control c in new Control[] { title, grid, others, more, extras, Beside(Start, Campaign), Keep, old, Beside(FullScreen, Keys, Subtitles), Beside(cancel, Leave) }) column.AddChild(c);
+        foreach (Control c in new Control[] { title, grid, others, more, extras, Beside(Start, Campaign), Keep, old, Beside(FullScreen, Keys, Subtitles), Beside(cancel, Files, Leave) }) column.AddChild(c);
         var margin = new MarginContainer();
         foreach (string side in new[] { "left", "right", "top", "bottom" }) margin.AddThemeConstantOverride("margin_" + side, 20);
         margin.AddChild(column);
@@ -149,6 +156,7 @@ public partial class NewGameMenu : CenterContainer
     {
         choices.Visible = extras.Visible = Start.Visible = Main.HasGameData;
         Campaign.Visible = Main.HasCampaign;
+        Files.Visible = Enumerable.Range(1, 4).Any(n => !DiscImport.Has(Main.GameData, n));
         title.Text = Main.HasGameData ? "New game" : "Emperor engine";
         Saved.Clear();
         foreach (string name in SavedGame.Names) Saved.AddItem(name);

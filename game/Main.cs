@@ -60,8 +60,9 @@ public partial class Main : Node3D
     public IReadOnlyList<House> Houses { get; private set; } = [House.Atreides, House.Harkonnen];
     public NewGameMenu Menu { get; } = new();
     public CampaignScreen Campaign { get; } = new();
+    public ImportScreen Import { get; } = new();
     public MissionPanel Mission { get; } = new();
-    public bool InMenu => Menu.Visible || Campaign.Visible;
+    public bool InMenu => Menu.Visible || Campaign.Visible || Import.Visible;
     /// <summary>The mission of the campaign that is being played.</summary>
     public MissionOffer? Playing { get; private set; }
     public static bool HasCampaign => HasGameData && OriginalMission.Available(GameData);
@@ -78,8 +79,8 @@ public partial class Main : Node3D
     /// <summary>The unit that last fell over, still in the scene for a moment.</summary>
     public EntityView? Fallen { get; private set; }
     /// <summary>The extracted original game files; they are optional and never part of the repository.</summary>
-    /// <remarks>An installed game has them next to the program, a checkout in the project folder.</remarks>
-    public static string GameData { get; } = Path.GetFullPath(Path.Combine(
+    /// <remarks>An installed game has them next to the program, a checkout in the project folder; --gamedata= names another place.</remarks>
+    public static string GameData { get; } = Path.GetFullPath(OS.GetCmdlineUserArgs().FirstOrDefault(a => a.StartsWith("--gamedata="))?["--gamedata=".Length..] ?? Path.Combine(
         OS.HasFeature("template") ? Path.GetDirectoryName(OS.GetExecutablePath())! : Path.Combine(ProjectSettings.GlobalizePath("res://"), ".."), "gamedata", "extracted"));
     public static bool HasGameData => File.Exists(Path.Combine(GameData, "MODEL0001", "Rules.txt")) && Directory.Exists(Path.Combine(GameData, "MAPS0001"));
     /// <summary>All the others, allies too.</summary>
@@ -148,6 +149,8 @@ public partial class Main : Node3D
         layer.AddChild(Menu);
         Campaign.Game = this;
         layer.AddChild(Campaign);
+        Import.Game = this;
+        layer.AddChild(Import);
 
         string? Option(string name) => OS.GetCmdlineUserArgs().FirstOrDefault(a => a.StartsWith(name))?[name.Length..];
         string? test = Option("--selftest=");
@@ -200,7 +203,9 @@ public partial class Main : Node3D
         bool worms = test == null && !OS.GetCmdlineUserArgs().Contains("--no-worms");
         Load(wanted, OS.GetCmdlineUserArgs().Contains("--base"), tech, mine, null, difficulty, sight, worms,
             [new Seat(Side("--enemy=", mine == House.Harkonnen ? House.Atreides : House.Harkonnen), 1, MinorHouse.Draw(minor.Count))], minor);
-        if (wanted != BuiltIn && options.All(a => a is "--window" or "--fullscreen")) Menu.Open();
+        if (wanted != BuiltIn && options.All(Harmless)) Menu.Open();
+        else if (test == null && !HasGameData && options.All(Harmless)) Import.Open();
+        static bool Harmless(string option) => option is "--window" or "--fullscreen" || option.StartsWith("--gamedata=");
         if (test != null) AddChild(new SelfTest(this, test, Option("--parts=")?.Split(',')));
     }
 
@@ -361,6 +366,20 @@ public partial class Main : Node3D
     {
         var fresh = new GameSetup(MapId, FullBase, TechLevel, Houses[Scenario.Human].Name, Houses.Zip(Teams, Minors).Skip(1).Select(o => new Rival(o.First.Name, o.Second, o.Third.Select(m => m.Name).ToList())).ToList(), Difficulty, Sight, Worms, (ulong)System.Random.Shared.NextInt64(), Minors[0].Select(m => m.Name).ToList(), Mission: Playing?.Start);
         Begin(fresh, fresh.Create(), new Recording());
+    }
+
+    /// <summary>After an import: begins again if these are the first files, else only the voices and the music are new.</summary>
+    public void FilesArrived(string folder)
+    {
+        if (folder != GameData) return; // the self-test's own
+        if (MapId == BuiltIn)
+        {
+            GetTree().ReloadCurrentScene();
+            return;
+        }
+        sounds?.QueueFree();
+        sounds = null;
+        OpenSounds()?.PlayFor(Houses[Scenario.Human]);
     }
 
     /// <summary>Null without the original's sound files.</summary>
@@ -1131,6 +1150,11 @@ public partial class Main : Node3D
         if (Campaign.Visible)
         {
             if (e is InputEventKey { Pressed: true, Keycode: Key.Escape }) Campaign.Hide();
+            return;
+        }
+        if (Import.Visible)
+        {
+            if (e is InputEventKey { Pressed: true, Keycode: Key.Escape } && !Import.Busy) Import.Back();
             return;
         }
         if (Menu.Visible)

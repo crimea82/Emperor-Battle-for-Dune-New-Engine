@@ -3,9 +3,9 @@
 An open source engine for the real-time strategy game *Emperor: Battle for Dune* (Westwood Studios, 2001), written from scratch in C# with
 Godot 4 for the display. It reads the maps, rules, models, textures and sounds from **your own copy of the game**; none of them are included here.
 
-![The built-in map, which needs no original files](docs/built-in-map.png)
+![Harkonnen tanks and walkers attack an Atreides base](docs/battle.jpg)
 
-*The built-in map with placeholder shapes, playable without the original files. With them you get the original's maps, models, terrain and sound.*
+*The engine with the files of an original copy of the game: the Harkonnen attack an Atreides base. The artwork in the picture belongs to its owners and is not part of this project.*
 
 > **Unofficial fan project.** It is not affiliated with, endorsed by or supported by Electronic Arts, Westwood Studios or the holders of
 > the Dune rights. All names and trademarks belong to their owners. You need a legal copy of the original game to play with its content.
@@ -51,7 +51,7 @@ official godotengine/godot releases), unpacked into `tools/` or named by `$GODOT
     ./play.sh --no-worms               # leaves the sandworms out (original maps)
     ./play.sh --map=M14                # any multiplayer map, or --map=builtin
     ./play.sh --selftest=/some/folder  # play a scripted game through input events and save screenshots
-                                       # (add --parts=builtin, original, construction, aircraft, carryalls, mending, damage, shots, sound, houses, shields, deviator, promotions, saboteur, eye, stealth, sight, worms, saving, infantry, digging, abilities, starport, radar, palace, sides, minor, sidebar, campaign or screen for some of it)
+                                       # (add --parts=builtin, original, construction, aircraft, carryalls, mending, damage, shots, sound, houses, shields, deviator, promotions, saboteur, eye, stealth, sight, worms, saving, infantry, digging, abilities, starport, radar, palace, sides, minor, sidebar, campaign, import or screen for some of it)
     dotnet test                        # simulation tests
 
 ## Windows
@@ -68,70 +68,39 @@ To build it you need `makensis` (`sudo apt install nsis`) and, from the same God
 It starts in full screen, where the mouse stays inside so that the map scrolls at every edge. F11 or Alt+Enter switches to a window and back, F1 shows or hides the list of keys, F2 the subtitles,
 Esc opens the menu with the way out. From 900 pixels of height on, text and buttons grow with the window.
 
-The installed game looks for the original files in `gamedata\extracted` next to `EmperorEngine.exe`, by default in
+The installed game keeps the original files in `gamedata\extracted` next to `EmperorEngine.exe`, by default in
 `%LOCALAPPDATA%\Programs\EmperorEngine`. Uninstalling removes that folder too. For error messages and options start `EmperorEngine.console.exe`,
 with options after `--`, such as `EmperorEngine.console.exe -- --map=M14`.
 
 ## Original game files
 
 The original maps, rules, models and textures are not part of this repository and must not be added to it or passed on. Without them
-you can still play the built-in map. With your own copy of the game you can import them from its discs.
+you can still play [the built-in map](docs/built-in-map.png) with its placeholder shapes. With your own copy of the game you can import them from its discs.
 
 ### Importing from your own discs
 
-You need **disc 1**, for more music and the voices of the campaign also discs 2 to 4, `7z` (`sudo apt install 7zip` on Ubuntu and Debian) and about 2 GB of space. Nothing on the disc has to be
-installed or run. Tried with ISO images of the English version; other versions may be laid out differently.
+Start the game. Without the original files it opens a screen for them:
 
-1. In the project folder, unpack the installer files from the image. Replace the path with that of your own disc 1 image:
+1. Choose the images of your discs (`.iso`, `.bin`, `.img` or `.mdf`). One is enough if the others are in the same folder. You can also drop them on the window,
+   or put a disc into a drive, real or virtual.
+2. Press Import. It takes about 1.5 GB of space, and usually no more than a few minutes.
 
-       7z x /path/to/disc1.iso -ogamedata/disc1 INSTALL -r
+**Disc 1** is needed: it has the maps, models, sounds and the campaign. Discs 2 to 4 have more music and the voices of the campaign, for the Atreides, Harkonnen and Ordos in this order;
+they can follow later through "Original game files…" in the menu (Esc). Without them the campaign's texts are only shown.
 
-   With a real disc, copy its `INSTALL` folder to `gamedata/disc1/INSTALL` instead.
+Tried with images of the English version on four CDs; others may be laid out differently. Nothing on the discs is installed or run, and nothing leaves your computer.
 
-2. Unpack the cabinet that holds the archives' indexes and the smaller archives:
+The same from the command line, for `./play.sh` and the tools:
 
-       7z x gamedata/disc1/INSTALL/Game1.cab -ogamedata/cab
+    dotnet run --project src/Emperor.Import -- discs gamedata/extracted /path/to/disc1.iso
 
-3. Extract the three archives that the game uses: models and textures, maps, and rules.
+These check the result. The first should end with `82 maps, 0 failed`, the second name no missing sounds, and the third no missions that failed:
 
-       dotnet run --project src/Emperor.Import -- extract gamedata/cab/data/3DDATA0001.RFH gamedata/disc1/INSTALL/DATA/3DDATA0001.RFD gamedata/extracted/3DDATA0001
-       dotnet run --project src/Emperor.Import -- extract gamedata/cab/data/MAPS0001.RFH gamedata/disc1/INSTALL/DATA/MAPS0001.RFD gamedata/extracted/MAPS0001
-       dotnet run --project src/Emperor.Import -- extract gamedata/cab/data/MODEL0001.RFH gamedata/cab/data/MODEL0001.RFD gamedata/extracted/MODEL0001
+    dotnet run --project src/Emperor.Import -- maps gamedata/extracted/MAPS0001
+    dotnet run --project src/Emperor.Import -- sounds gamedata/extracted
+    dotnet run --project src/Emperor.Import -- missions gamedata/extracted
 
-   They should report 3749, 533 and 2 entries, with 0 failed.
-
-4. Check the maps. The third line from the end should say `82 maps, 0 failed`:
-
-       dotnet run --project src/Emperor.Import -- maps gamedata/extracted/MAPS0001
-
-5. For sound, copy the sound archives and their lists. Without them the game is silent.
-
-       mkdir -p gamedata/extracted/SOUND
-       cp gamedata/disc1/INSTALL/DATA/SFX/AUDIO.BAG gamedata/disc1/INSTALL/DATA/DIALOG/DIALOG.BAG gamedata/extracted/SOUND/
-       cp gamedata/disc1/INSTALL/DATA/MUSIC/music.bag gamedata/extracted/SOUND/MUSIC1.BAG
-       cp -r gamedata/cab/data/Sfx gamedata/cab/data/Dialog gamedata/cab/data/Music gamedata/extracted/SOUND/
-
-   Disc 1 has only two pieces of in-game music for each house; ten more are on disc 2 (Atreides), 3 (Harkonnen) and 4 (Ordos):
-
-       for n in 2 3 4; do 7z e /path/to/disc$n.iso -so MUSIC.BAG > gamedata/extracted/SOUND/MUSIC$n.BAG; done
-
-   The same discs have the voices of the campaign, those of the Atreides, Harkonnen and Ordos; a list on disc 1 says which text each belongs to. Without them the texts are only shown:
-
-       cp gamedata/cab/data/Sounds/sounds.txt gamedata/extracted/SOUND/
-       for n in 2 3 4; do 7z e /path/to/disc$n.iso -so DIALOG.BAG > gamedata/extracted/SOUND/DIALOG$n.BAG; done
-
-   `dotnet run --project src/Emperor.Import -- sounds gamedata/extracted` checks them; it should name no missing sounds. The numbers of spoken texts only appear once step 6 is done.
-
-6. For the campaign, extract four more archives: its rules, the missions, the texts and the map of the territories. They should report 19, 230, 9 and 300 entries.
-
-       for a in CAMPAIGN0001 MISSIONS0001 STRINGS0001 UI0001; do dotnet run --project src/Emperor.Import -- extract gamedata/cab/data/$a.RFH gamedata/cab/data/$a.RFD gamedata/extracted/$a; done
-
-   `dotnet run --project src/Emperor.Import -- missions gamedata/extracted` plays the beginning of all 227 missions and should name none that failed.
-
-7. Start the game with `./play.sh`. It finds the files by itself and opens a menu for the first game.
-
-Folder and file names are case-sensitive; the game looks for exactly `gamedata/extracted/3DDATA0001`, `MAPS0001` and `MODEL0001`, and for the campaign the four above.
-Afterwards `gamedata/disc1` and `gamedata/cab` can be deleted. Git ignores everything in `gamedata/`.
+Git ignores everything in `gamedata/`. `--gamedata=/some/folder` makes the game look elsewhere.
 
 What we found out about the files is in [docs/file-formats.md](docs/file-formats.md).
 
