@@ -1,7 +1,8 @@
 # Emperor engine
 
-An open source engine for the real-time strategy game *Emperor: Battle for Dune* (Westwood Studios, 2001), written from scratch in C# with
-Godot 4 for the display. It reads the maps, rules, models, textures and sounds from **your own copy of the game**; none of them are included here.
+An open source engine for the real-time strategy game *Emperor: Battle for Dune* (Westwood Studios, 2001), written in C# with
+Godot 4 for the display. It builds on earlier work by [CorrinoEngine](https://github.com/cookgreen/CorrinoEngine), [ebfd-re](https://github.com/IceReaper/ebfd-re)
+and [xanlib](https://github.com/Lunaji/xanlib), which worked out much of the original's file formats. It reads the maps, rules, models, textures and sounds from **your own copy of the game**; none of them are included here.
 
 ![Harkonnen tanks and walkers attack an Atreides base](docs/battle.jpg)
 
